@@ -38,8 +38,17 @@ export async function POST(request: Request) {
     return Response.json({ error: "Operator authorization required." }, { status: 401 });
   }
   await checkDatabase();
-  const key = await signingKey().catch(() => null);
-  const address = key ? await keyAddress(key).catch(() => undefined) : undefined;
+  const signer = await signingKey()
+    .then(async key => ({ address: key ? await keyAddress(key) : undefined, issue: null as string | null }))
+    .catch((error: unknown) => {
+      const message = error instanceof Error ? error.message : "";
+      return {
+        address: undefined,
+        issue: /^(Bundled gnokey|gnokey:|Could not load the verifier wallet)/.test(message)
+          ? message : "Testnet signer initialization failed.",
+      };
+    });
+  const { address } = signer;
   const [funds, config] = await Promise.all([
     address ? walletFunds(address).catch(() => null) : null,
     getSettings().catch(() => null),
@@ -54,6 +63,7 @@ export async function POST(request: Request) {
     {
       database: "connected",
       signer: address ?? null,
+    signerIssue: signer.issue,
       signerMatchesRealm: Boolean(address && config?.verifier === address),
       funded: Boolean(funds && funds.balance >= requiredFunds(funds, 0) && funds.fee <= 20_000),
       modelResponded: Boolean(result && result.holdKind !== "operational" && result.clauses.length === 1),

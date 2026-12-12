@@ -20,8 +20,14 @@ export function runKey(config: KeyNames, args: string[], secretInput?: string) {
       wsl ? "wsl.exe" : bin,
       wsl ? ["-e", bin, ...args] : args,
       { timeout: 55_000, windowsHide: true, maxBuffer: 256_000 },
-      (error, stdout) => {
-        if (error) reject(new Error("gnokey failed to complete the request."));
+      (error, stdout, stderr) => {
+        if (error) {
+          const reason = /GLIBC_[0-9.]+.*not found/.test(stderr) ? "Linux C library version unavailable"
+            : error.code === "EACCES" ? "process execution denied"
+              : error.code === "ENOENT" ? "binary loader unavailable"
+                : "command failed";
+          reject(new Error("gnokey: " + reason));
+        }
         else resolve(stdout);
       },
     );
@@ -63,7 +69,8 @@ async function importSigner(mnemonic: string) {
   const password = randomBytes(32).toString("hex");
   const key = { home, bin, name, password, wsl: false };
   try {
-    await copyFile(join(/* turbopackIgnore: true */ process.cwd(), ".rubric-tools", "gnokey"), bin);
+    await copyFile(join(/* turbopackIgnore: true */ process.cwd(), ".rubric-tools", "gnokey"), bin)
+      .catch(() => { throw new Error("Bundled gnokey was not found."); });
     await chmod(bin, 0o700);
     await runKey(
       key,
