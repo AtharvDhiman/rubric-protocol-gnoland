@@ -1,7 +1,7 @@
 import type { CircuitNetwork } from "./circuit";
 import { addressPattern, transactionHash, maxDeposit, notePurpose } from "./circuit";
 
-type Result = { status?: string; code?: number | string; message?: string; data?: Record<string, unknown> };
+type Result = { status?: string; code?: number | string; type?: string; message?: string; data?: Record<string, unknown> };
 type Adena = {
   AddEstablish(name: string): Promise<Result>;
   GetAccount(): Promise<Result>;
@@ -37,7 +37,8 @@ async function currentAccount(net: CircuitNetwork) {
 }
 
 export async function connectWallet(net: CircuitNetwork) {
-  assertSuccess(await extension().AddEstablish("Rubric · Proof Circuit"));
+  const result = await extension().AddEstablish("Rubric · Proof Circuit");
+  if (result.type !== "ALREADY_CONNECTED") assertSuccess(result);
   return currentAccount(net);
 }
 
