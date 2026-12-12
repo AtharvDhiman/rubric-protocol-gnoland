@@ -12,7 +12,10 @@ export async function GET(request: Request) {
     return Response.json({ error: "Monitor authorization required." }, { status: 401 });
   }
   try {
-    return Response.json(await runMonitor());
+    const mode = new URL(request.url).searchParams.get("work") ?? "both";
+    if (mode !== "verify" && mode !== "index" && mode !== "both")
+      return Response.json({error: "Invalid monitor workload."}, {status: 400});
+    return Response.json(await runMonitor(mode));
   } catch {
     await heartbeat(scope(), false, "Monitor could not complete the cycle.").catch(() => undefined);
     return Response.json({ error: "Monitor unavailable." }, { status: 503 });

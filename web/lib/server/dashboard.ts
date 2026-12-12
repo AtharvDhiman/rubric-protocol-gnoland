@@ -1,21 +1,8 @@
-import { dailyLimit, requiredFunds, type TaskView, type RealmConfig, type Stats, type Receipt } from "../circuit";
+import { dailyLimit, requiredFunds, type TaskView, type RealmConfig, type Receipt } from "../circuit";
 import { confidenceThreshold, judgeModel } from "../verifier";
-import { blockHeight, getTasks, scope, walletFunds } from "./chain";
+import { chainHead, scope, walletFunds } from "./chain";
 import { keyAddress, signingKey, verifierConfigured } from "./gnokey";
-import { judgeAttempt, monitorState, quotaUsed } from "./storage";
-
-export async function allTasks(stats: Stats) {
-  const count = stats.open + stats.submitted + stats.held + stats.settled + stats.refunded;
-  const records = [];
-  for (let offset = 0; offset < count; offset += 48) {
-    const pages = Array.from({ length: Math.min(4, Math.ceil((count - offset) / 12)) }, (_, i) =>
-      getTasks(offset + 12 * i),
-    );
-    records.push(...(await Promise.all(pages)).flat());
-  }
-  if (new Set(records.map((t) => t.id)).size !== count) throw new Error("Grid changed while reading.");
-  return records;
-}
+import { monitorState, quotaUsed, queueCounts, recentJobs } from "./storage";
 
 export function selectTasks(
   tasks: TaskView[],
@@ -114,7 +101,7 @@ export async function health(config: RealmConfig) {
   }
   const funds = await walletFunds(config.verifier).catch(() => null);
   const signer = verifier && cached ? await cached.address : undefined;
-  const [used, monitor] = await Promise.all([quotaUsed(scope()), monitorState(scope())]);
+  const [used, monitor, jobs, head] = await Promise.all([quotaUsed(scope()), monitorState(scope()), queueCounts(scope()), chainHead()]);
   return {
     configured: Boolean(process.env.GEMINI_API_KEY),
     model: judgeModel("gemini"),
@@ -124,14 +111,16 @@ export async function health(config: RealmConfig) {
     funded: !!funds && funds.balance >= requiredFunds(funds, 0) && funds.fee <= 20_000,
     used,
     limit: dailyLimit,
-    height: await blockHeight(),
+    height: head.height,
+    rpcLatency: head.latency,
+    jobs,
     indexed: monitor?.height ?? 0,
     lastRun: monitor?.lastRun ?? null,
     lastWork: monitor?.lastWork ?? null,
     result: monitor?.result ?? null,
     monitor: !monitor?.lastRun
       ? "No heartbeat"
-      : Date.now() - monitor.lastRun > 90_000
+      : Date.now() - monitor.lastRun > (process.env.VERCEL === "1" ? 2 * 3600_000 : 90_000)
         ? "Stale"
         : monitor.healthy
           ? "Running"
@@ -139,21 +128,10 @@ export async function health(config: RealmConfig) {
   };
 }
 
-export async function queue(tasks: TaskView[]) {
-  return Promise.all(
-    tasks
-      .filter((t) => ["SUBMITTED", "HELD"].includes(t.status))
-      .map(async (t) => {
-        const attempt = await judgeAttempt(scope(), t.id);
-        const retry = attempt?.retry_at ?? 0;
-        return {
-          id: t.id,
-          title: t.rubric?.title ?? t.id,
-          status: t.status,
-          note: t.status === "HELD" ? t.hold : t.judgeNote,
-          retry: t.status === "SUBMITTED" && retry > Date.now() && retry < 8_640_000_000_000_000 ? retry : null,
-          pending: t.status === "SUBMITTED" && !!attempt?.pending,
-        };
-      }),
-  );
+export async function queue() {
+  return (await recentJobs(scope())).map(job => ({
+    id: job.task, title: job.task, status: job.status, note: job.detail,
+    retry: job.status === "retry" ? job.due_at : null, pending: job.status === "running",
+    attempts: job.tries, queuedAt: job.queued_at,
+  }));
 }

@@ -1,0 +1,177 @@
+import * as z from "zod";
+import type { ClauseRuling } from "../verifier";
+
+const repository = "[a-zA-Z0-9_.-]{1,100}/[a-zA-Z0-9_.-]{1,100}";
+const rulePattern = new RegExp(
+  `^GitHub (merged pull request|closes issue|passing checks|changed file): (${repository})(?:[# ](.+))?$`,
+);
+const refPattern = new RegExp(
+  `^GitHub pull request: https://github\\.com/(${repository})/pull/([1-9][0-9]{0,8})$`,
+  "m",
+);
+const sha = z.string().regex(/^[a-f0-9]{40}$/);
+const pullSchema = z.object({
+  merged: z.boolean(),
+  merge_commit_sha: sha.nullable(),
+  head: z.object({ sha }),
+  changed_files: z.number().int().nonnegative(),
+});
+
+async function publicGitHub<T>(path: string, schema: z.ZodType<T>, fetcher: typeof fetch) {
+  const response = await fetcher("https://api.github.com" + path, {
+    cache: "no-store",
+    redirect: "error",
+    signal: AbortSignal.timeout(4000),
+    headers: { accept: "application/vnd.github+json", "user-agent": "Rubric-Proof-Circuit" },
+  });
+  if (!response.ok || !response.body) throw new Error("GitHub evidence unavailable.");
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder("utf8", { fatal: true });
+  let raw = "",
+    size = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > 320_000) throw new Error("GitHub response exceeds proof limit.");
+      raw += decoder.decode(value, { stream: true });
+    }
+    return schema.parse(JSON.parse(raw + decoder.decode()));
+  } finally {
+    await reader.cancel().catch(() => undefined);
+    reader.releaseLock();
+  }
+}
+
+export async function githubCriteria(clauses: string[], submission: string, fetcher = fetch) {
+  const matches = clauses
+    .map((clause, index) => ({ index, rule: rulePattern.exec(clause) }))
+    .filter(({ rule }) => rule !== null);
+  if (!matches.length) return new Map<number, ClauseRuling>();
+  const reference = refPattern.exec(submission);
+  const result = new Map<number, ClauseRuling>();
+  const set = (index: number, status: "pass" | "fail" | "uncertain", reason: string, source?: string) => {
+    result.set(index, {
+      index,
+      passed: status === "pass",
+      status,
+      confidence: status === "uncertain" ? 0 : 100,
+      evidence: source ?? "",
+      reason,
+      missing: status === "pass" ? "" : reason,
+      improvement:
+        status === "pass" ? "" : "Provide a public GitHub pull request with independently visible evidence.",
+    });
+  };
+  if (!reference || reference[1].split("/").some((part) => part === "." || part === "..")) {
+    matches.forEach(({ index }) =>
+      set(index, "uncertain", "No canonical public GitHub pull request reference was supplied."),
+    );
+    return result;
+  }
+  const repo = reference[1].toLowerCase();
+  const base = "/repos/" + repo;
+  const pr = base + "/pulls/" + reference[2];
+  let details: z.infer<typeof pullSchema> | undefined;
+  let checks:
+    | Promise<{ total_count: number; check_runs: { status: string; conclusion: string | null }[] }>
+    | undefined;
+  let files: Promise<{ filename: string }[]> | undefined;
+  for (const { index, rule } of matches) {
+    if (!rule || rule[2].toLowerCase() !== repo) {
+      set(index, "uncertain", "The supplied pull request is outside the sealed repository.");
+      continue;
+    }
+    try {
+      details ??= await publicGitHub(pr, pullSchema, fetcher);
+      switch (rule[1]) {
+        case "merged pull request":
+          set(
+            index,
+            details.merged ? "pass" : "fail",
+            details.merged
+              ? "GitHub confirms this pull request was merged."
+              : "GitHub reports the pull request is not merged.",
+            details.merge_commit_sha ?? details.head.sha,
+          );
+          break;
+        case "passing checks": {
+          checks ??= publicGitHub(
+            base + "/commits/" + details.head.sha + "/check-runs?per_page=30",
+            z.object({
+              total_count: z.number(),
+              check_runs: z.array(z.object({ status: z.string(), conclusion: z.string().nullable() })).max(30),
+            }),
+            fetcher,
+          );
+          const page = await checks;
+          const full =
+            page.total_count === page.check_runs.length &&
+            page.total_count > 0 &&
+            page.check_runs.every((check) => check.status === "completed");
+          set(
+            index,
+            full
+              ? page.check_runs.every((check) => check.conclusion === "success")
+                ? "pass"
+                : "fail"
+              : "uncertain",
+            full
+              ? "GitHub provided completed checks for the pull request head."
+              : "A complete set of finished check runs is unavailable.",
+            details.head.sha,
+          );
+          break;
+        }
+        case "changed file": {
+          files ??= publicGitHub(
+            pr + "/files?per_page=30",
+            z.array(z.object({ filename: z.string().max(500) })).max(30),
+            fetcher,
+          );
+          const page = await files;
+          const file = page.find((file) => file.filename === rule[3]);
+          set(
+            index,
+            file ? "pass" : page.length === details.changed_files ? "fail" : "uncertain",
+            file
+              ? "GitHub confirms the exact path appears in the pull request diff."
+              : "The sealed path was absent from the available changed files.",
+            file?.filename,
+          );
+          break;
+        }
+        case "closes issue": {
+          if (!/^[1-9][0-9]{0,8}$/.test(rule[3] ?? "") || !details.merge_commit_sha) {
+            set(index, "uncertain", "A merged pull request and exact issue number are required.");
+            break;
+          }
+          const events = await publicGitHub(
+            base + "/issues/" + rule[3] + "/timeline?per_page=30",
+            z.array(z.object({ event: z.string(), commit_id: sha.nullable().optional() })).max(30),
+            fetcher,
+          );
+          const closed = events.some(
+            (event) => event.event === "closed" && event.commit_id === details?.merge_commit_sha,
+          );
+          set(
+            index,
+            closed ? "pass" : "uncertain",
+            closed
+              ? "The issue closure event matches the pull request merge commit."
+              : "A matching GitHub issue closure event could not be confirmed.",
+            details.merge_commit_sha,
+          );
+        }
+      }
+    } catch {
+      set(
+        index,
+        "uncertain",
+        "GitHub did not provide independently verifiable public evidence within the request limits.",
+      );
+    }
+  }
+  return result;
+}

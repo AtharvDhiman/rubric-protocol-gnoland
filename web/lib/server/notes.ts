@@ -3,7 +3,7 @@ import { ripemd160 } from "@noble/hashes/legacy.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bech32 } from "@scure/base";
 import * as z from "zod";
-import { notePurpose, noteText, type CircuitNetwork, type Task } from "../circuit";
+import { disputePurpose, disputeText, notePurpose, noteText, type CircuitNetwork, type Task } from "../circuit";
 import { stableStringify } from "../hash";
 import { validateReviewHoldReason } from "../review";
 
@@ -20,14 +20,14 @@ const schema = z.strictObject({
   }),
 });
 
-export function signDoc(chainId: string, origin: string, signer: string, data: string) {
+export function signDoc(chainId: string, origin: string, signer: string, data: string, purpose = notePurpose) {
   return {
     chain_id: chainId,
     account_number: "0",
     sequence: "0",
     fee: { amount: [], gas: "0" },
     memo: "",
-    msgs: [{ type: "sign/MsgSignData", value: { signer, data, origin, purpose: notePurpose } }],
+    msgs: [{ type: "sign/MsgSignData", value: { signer, data, origin, purpose } }],
   };
 }
 
@@ -37,13 +37,14 @@ export function canonicalBytes(doc: unknown) {
   );
 }
 
-export function verifiedNote(task: Task, net: CircuitNetwork, origin: string, signer: string, value: unknown) {
+export function verifiedNote(task: Task, net: CircuitNetwork, origin: string, signer: string, value: unknown, purpose = notePurpose) {
   const parsed = schema.safeParse(value);
   if (!parsed.success) return null;
   const { reason, nonce, expires, proof } = parsed.data;
   const time = Date.now();
   if (expires < time || expires > time + 300_000 || validateReviewHoldReason(reason) !== reason) return null;
-  const expected = signDoc(net.chainId, origin, signer, noteText(net.realm, task, reason, nonce, expires));
+  const data = purpose === disputePurpose ? disputeText(net.realm,task,reason,nonce,expires) : noteText(net.realm,task,reason,nonce,expires);
+  const expected = signDoc(net.chainId, origin, signer, data, purpose);
   if (stableStringify(proof.signed) !== stableStringify(expected)) return null;
   const pub = Buffer.from(proof.signature.pubKey.value, "base64");
   const signature = Buffer.from(proof.signature.signature, "base64");

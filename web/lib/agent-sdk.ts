@@ -1,0 +1,90 @@
+import { idPattern, parseSubmission, transactionHash, type CircuitNetwork, type TaskView } from "./circuit";
+import { hashSubmissionHex } from "./hash";
+import { parseBundle, verifyBundle } from "./proof";
+
+export type AgentWallet = {
+  submit(request: {
+    network: CircuitNetwork;
+    method: "SubmitWork";
+    args: [string, string];
+    amount: 0;
+  }): Promise<unknown>;
+};
+
+export function prepareAgentSubmission(id: string, input: string) {
+  if (!idPattern.test(id)) throw new Error("Invalid bounty ID.");
+  const content = parseSubmission(input);
+  if (!content) throw new Error("Provide a nonempty submission of at most 16,000 characters.");
+  return { content, args: [id, hashSubmissionHex(content)] as [string, string] };
+}
+
+export class RubricClient {
+  readonly origin: string;
+
+  constructor(
+    origin: string,
+    private readonly fetcher: typeof fetch = fetch,
+  ) {
+    const url = new URL(origin);
+    if (url.protocol !== "https:" && !(url.protocol === "http:" && url.hostname === "127.0.0.1"))
+      throw new Error("Use HTTPS or the local validator application.");
+    this.origin = url.origin;
+  }
+
+  private async request<T>(path: string, init?: RequestInit) {
+    const response = await this.fetcher(this.origin + path, {
+      redirect: "error",
+      signal: AbortSignal.timeout(20_000),
+      ...init,
+    });
+    const body = await response.json();
+    if (!response.ok) throw new Error(body.error || "Rubric request failed.");
+    return body as T;
+  }
+
+  discover(cursor?: string) {
+    return this.request<{
+      ready: boolean;
+      network: CircuitNetwork;
+      tasks: TaskView[];
+      nextCursor?: string;
+      realmStatus?: string;
+    }>("/api/circuit?" + new URLSearchParams({ status: "OPEN", ...(cursor ? { cursor } : {}) }));
+  }
+
+  status(id: string) {
+    if (!idPattern.test(id)) throw new Error("Invalid bounty ID.");
+    return this.request<{ ready: boolean; network: CircuitNetwork; task: TaskView | null }>(
+      "/api/circuit?id=" + id,
+    );
+  }
+
+  async proof(id: string) {
+    if (!idPattern.test(id)) throw new Error("Invalid bounty ID.");
+    const data = await this.request<{ proof: unknown }>("/api/proof?id=" + id);
+    const bundle = parseBundle(data.proof);
+    if (!bundle) throw new Error("Unrecognized proof bundle.");
+    return { bundle, checks: verifyBundle(bundle) };
+  }
+
+  // Publishing is idempotent and can be retried after a delayed confirmation.
+  publish(id: string, input: string, receipt?: unknown) {
+    const { content } = prepareAgentSubmission(id, input);
+    const tx = transactionHash(receipt);
+    return this.request<{ task: TaskView }>("/api/circuit", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "submission", id, value: content, tx }),
+    });
+  }
+
+  async submit(id: string, input: string, wallet: AgentWallet) {
+    const { args, content } = prepareAgentSubmission(id, input);
+    const { ready, network, task } = await this.status(id);
+    if (!ready || !["dev", "onyx-1"].includes(network.chainId) || task?.status !== "OPEN")
+      throw new Error("This testnet bounty is unavailable for submission.");
+    // The wallet adapter must obtain approval or enforce the caller's bounded policy.
+    const receipt = await wallet.submit({ network, method: "SubmitWork", args, amount: 0 });
+    return { id, content, hash: args[1], transactionHash: transactionHash(receipt) };
+  }
+}

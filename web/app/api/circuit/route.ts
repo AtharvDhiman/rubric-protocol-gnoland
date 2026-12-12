@@ -2,6 +2,7 @@ import { after } from "next/server";
 import * as z from "zod";
 import {
   addressPattern,
+  disputePurpose,
   idPattern,
   matchesRubric,
   matchesSubmission,
@@ -10,10 +11,13 @@ import {
   type Task,
   type TaskView,
 } from "@/lib/circuit";
+import { verifyBundle, type ProofBundle } from "@/lib/proof";
 import { hashVerdictHex } from "@/lib/hash";
 import { buildReviewedVerdict, decisionApproves, reviewHoldHash, validateDecision } from "@/lib/review";
 import {
-  awaitingRealmApproval,
+  chainHead,
+  realmStatus,
+  type RealmState,
   chainTime,
   getSettings,
   getStats,
@@ -23,12 +27,20 @@ import {
   scope,
   walletFunds,
 } from "@/lib/server/chain";
-import { allTasks, analytics, health, queue, selectTasks } from "@/lib/server/dashboard";
+import { health, queue, selectTasks } from "@/lib/server/dashboard";
+import { projectTask, warmTaskIndex, chainTaskCount } from "@/lib/server/task-index";
 import { verifiedNote } from "@/lib/server/notes";
 import { capture, matchesEvent } from "@/lib/server/receipts";
 import {
   checkDatabase,
+  enqueue,
+  disputes,
+  saveDispute,
+  resetRetry,
   reviewActivity,
+  indexAnalytics,
+  taskPage,
+  receiptsForTasks,
   heartbeat,
   receipts,
   holdNotes,
@@ -40,6 +52,7 @@ import {
 import { operator, verify } from "@/lib/server/verify";
 import { runMonitor } from "@/lib/server/monitor";
 import { verifierConfigured } from "@/lib/server/gnokey";
+import { mutationError, throttle } from "@/lib/server/request-policy";
 import { readBoundedJson } from "@/lib/server/bounded-json";
 
 export const runtime = "nodejs";
@@ -79,6 +92,7 @@ async function expand(task: Task): Promise<TaskView> {
 }
 
 export async function GET(request: Request) {
+  if (throttle(request,"circuit-read",150)) return error("Too many circuit requests.",429);
   const params = new URL(request.url).searchParams;
   const id = params.get("id");
   const viewer = params.get("viewer");
@@ -86,28 +100,32 @@ export async function GET(request: Request) {
   if ((id !== null && !idPattern.test(id)) || !Number.isSafeInteger(page) || page < 0 || page > 100_000)
     return error("Invalid query.", 400);
   const net = network();
-  const offline = (awaitingApproval: boolean) =>
+  const offline = (status: RealmState) =>
     reply({
       serverTime: Date.now() / 1000,
       network: net,
       ready: false,
-      awaitingApproval,
+      awaitingApproval: status === "pending",
+      realmStatus: status,
       tasks: [],
       task: null,
       stats: null,
       config: null,
       reviewer: false,
     });
-  if (!net.realm) return offline(false);
+  if (!net.realm) return offline("misconfigured");
   try {
     if (viewer && !addressPattern.test(viewer)) return error("Invalid address.", 400);
+    const status = await realmStatus();
+    if (status !== "active") {
+      if (params.has("funds")) return error("The realm is not accepting transactions.",503);
+      return offline(status);
+    }
     if (params.has("funds") && viewer) {
       if (!(await evidenceStorageAvailable()))
         return error("Bounty signing requires a writable evidence database.", 503);
       return reply(await walletFunds(viewer));
     }
-    const pending = net.chainId === "onyx-1" && (await awaitingRealmApproval().catch(() => false));
-    if (pending) return offline(true);
     const [now, config, stats, detail, reviewer, funds] = await Promise.all([
       chainTime(),
       getSettings(),
@@ -120,36 +138,48 @@ export async function GET(request: Request) {
     if (id && !detail) return error("Task was not found in the realm.", 404);
     const view = params.get("view");
     const overview = view === "stats" || view === "monitor";
-    const records = id || view === "create" ? [] : await Promise.all((await allTasks(stats)).map(expand));
+    if (!id && view !== "create") await warmTaskIndex();
+    if (detail) await projectTask(detail);
+    const isMine = view === "mine";
+    const isReview = view === "review";
+    const cursor = params.get("cursor");
+    if (cursor && !idPattern.test(cursor)) return error("Invalid cursor.",400);
+    const hide = id || view === "create" || (isMine && !viewer) || (isReview && !reviewer);
+    const indexed = hide ? {tasks:[],total:0,more:false,nextCursor:null} : await taskPage(scope(), {
+      status: isReview ? "HELD" : params.get("status") || undefined,
+      category: params.get("category") || undefined,
+      viewer: isMine ? viewer ?? undefined : undefined,
+      role: params.get("role") || undefined,
+      page, cursor: cursor ?? undefined,
+    });
+    const records = await Promise.all(indexed.tasks.map(expand));
     const events = detail
-      ? (await receipts(scope(), detail.id)).filter((r) => matchesEvent(detail, r))
-      : view === "mine" && viewer
-        ? await receipts(scope())
-        : [];
-    const pageData = selectTasks(
-      records,
-      params,
-      viewer,
-      events,
-      view === "mine" && viewer ? await reviewActivity(scope(), viewer) : [],
-    );
+      ? (await receipts(scope(), detail.id)).filter(r => matchesEvent(detail, r))
+      : isMine ? await receiptsForTasks(scope(),records.map(t => t.id)) : [];
+    const activity = isMine && viewer ? selectTasks(records, new URLSearchParams("view=mine"), viewer, events,
+      await reviewActivity(scope(),viewer)).activity : {};
+    const head = await chainHead();
     return reply({
       serverTime: now,
-      network: net,
+      network: { ...net, rpc: head.rpc },
       ready: true,
       config,
       stats,
       reviewer,
       funds,
       task: detail ? await expand(detail) : null,
-      ...pageData,
+      ...indexed,
+      tasks: records,
+      activity,
+      onChainTotal: chainTaskCount(stats),
       receipts: detail ? events : [],
       notes: detail ? await holdNotes(scope(), detail.id) : [],
+      disputes: detail ? await disputes(scope(),detail.id) : [],
       ...(overview
         ? {
-            analytics: analytics(records, config.feeBps),
+            analytics: await indexAnalytics(scope(), config.feeBps),
             health: await health(config),
-            queue: await queue(records),
+            queue: await queue(),
           }
         : {}),
     });
@@ -159,7 +189,7 @@ export async function GET(request: Request) {
 }
 
 const command = z.object({
-  action: z.enum(["rubric", "submission", "review", "hold", "verify", "monitor", "note", "receipt"]),
+  action: z.enum(["rubric", "submission", "review", "hold", "verify", "monitor", "note", "receipt", "recover", "dispute", "retry"]),
   tx: z
     .string()
     .regex(/^[a-f0-9]{64}$/)
@@ -170,41 +200,60 @@ const command = z.object({
 });
 
 export async function POST(request: Request) {
+  const policy = mutationError(request);
+  if (policy) return error("Use an authorized JSON request.",policy);
+  if (!operator(request) && throttle(request,"circuit-write",55)) return error("Too many evidence requests.",429);
   const body = await readBoundedJson(request, 130_000);
   if (!body.ok) return error("Invalid or oversized JSON.", body.status);
   const parsed = command.safeParse(body.value);
   if (!parsed.success) return error("Invalid request.", 400);
   const { action, id, address, value } = parsed.data;
-  if ((action === "verify" || action === "monitor") && !operator(request))
+  if ((["verify","monitor","retry"].includes(action)) && !operator(request))
     return error("Operator authorization required.", 401);
   if (action !== "monitor" && !id) return error("A task ID is required.", 400);
   try {
     if (action === "monitor") return reply(await runMonitor());
     if (action === "verify") return reply({ result: await verify(id!) });
+    if (action === "retry") {
+      if (!await resetRetry(scope(),id!)) return error("No failed job is eligible for retry.",409);
+      return reply({result:"Queued for the next verification cycle."});
+    }
     const task = await getTask(id!);
     if (!task) return error("Wait for the task to be confirmed on Gno.land.", 409);
     const key = scope();
-    if (action === "note") {
-      if (
-        !address ||
-        task.status !== "HELD" ||
-        task.poster === address ||
-        task.worker === address ||
-        !(await isReviewer(address)) ||
-        (await chainTime()) >= task.deadline + (await getSettings()).grace
-      )
-        return error("An independent reviewer and an active hold are required.", 403);
+    if (action === "note" || action === "dispute") {
+      if (!address || task.status !== "HELD" || (await chainTime()) >= task.deadline + (await getSettings()).grace)
+        return error("The independent review window is closed.",403);
+      const isParty = task.poster === address || task.worker === address;
+      if (action === "dispute" ? !isParty : isParty || !(await isReviewer(address)))
+        return error(action === "dispute" ? "A party to this held bounty must sign." : "An authorized independent reviewer must sign.",403);
       const url = new URL(request.url);
       // Next may normalize loopback URLs to localhost. Adena signs the visible origin.
       const host = request.headers.get("host") ?? "";
       const local = /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host) && network().chainId === "dev";
       const origin = process.env.RUBRIC_ORIGIN || (local ? `${url.protocol}//${host}` : url.origin);
-      const verified = verifiedNote(task, network(), origin, address, value);
+      const verified = verifiedNote(task, network(), origin, address, value, action === "dispute" ? disputePurpose : undefined);
       if (!verified) return error("Invalid or expired review signature.", 403);
-      if (!(await saveNote(key, task.id, verified.nonce, verified.note)))
+      const saved = action === "dispute"
+        ? await saveDispute(key,task.id,verified.nonce,verified.note)
+        : await saveNote(key,task.id,verified.nonce,verified.note);
+      if (!saved)
         return error("This signed note was already recorded.", 409);
     }
     if (action === "receipt" && !parsed.data.tx) return error("Missing transaction hash.", 400);
+    if (action === "recover") {
+      const evidence = z.object({rubric:z.unknown(),submission:z.unknown(),hold:z.unknown(),verdict:z.unknown(),
+        assessment:z.unknown().optional()}).safeParse(value);
+      if (!evidence.success) return error("Invalid evidence bundle.",400);
+      const bundle: ProofBundle = {version:1,generatedAt:new Date().toISOString(),network:network(),task,
+        feeBps:0,evidence:evidence.data,receipts:[]};
+      const checks = verifyBundle(bundle);
+      if (checks.some(check=>check.status==="mismatch")) return error("Evidence does not match the live commitments.",409);
+      for (const check of checks.filter(item=>item.status==="matching")) {
+        await saveEvidence(key,task.id,check.field==="assessment" ? "verdict" : check.field,check.digest,evidence.data[check.field]);
+        if (check.field==="submission" && task.status==="SUBMITTED") await enqueue(key,task.id);
+      }
+    }
     if (action === "rubric") {
       const rubric = parseRubric(value);
       if (!matchesRubric(task, rubric)) return error("Criteria do not match the sealed hash.", 409);
@@ -214,6 +263,7 @@ export async function POST(request: Request) {
       const submission = parseSubmission(value);
       if (!matchesSubmission(task, submission)) return error("Work does not match the committed hash.", 409);
       const saved = await saveEvidence(key, task.id, "submission", task.submissionHash, submission);
+      await enqueue(key, task.id);
       if (saved && process.env.VERCEL === "1" && process.env.GEMINI_API_KEY && verifierConfigured()) {
         after(async () => {
           try {
@@ -253,6 +303,7 @@ export async function POST(request: Request) {
         await saveEvidence(key, task.id, "verdict", task.verdictHash, verdict);
       }
     }
+    await projectTask(task, key);
     if (parsed.data.tx) {
       const found = await capture(task, parsed.data.tx).catch(() => false);
       if (action === "receipt" && !found) return error("Transaction does not match this task.", 409);

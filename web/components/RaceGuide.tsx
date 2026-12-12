@@ -52,15 +52,21 @@ export function RaceGuide() {
   }
 
   useEffect(() => {
-    const root = track.current!;
-    const path = road.current!;
+    const root = track.current;
+    const path = road.current;
+    const carElement = car.current;
+    const progressElement = progress.current;
+    const progressBar = bar.current;
+    if (!root || !path || !carElement || !progressElement || !progressBar) return;
     let frame = 0,
       length = 0,
       scale = 1;
+    let active = true;
     let centers: number[] = [];
     const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-    function draw() {
+    const draw = () => {
       frame = 0;
+      if (!active || !root.isConnected) return;
       const rect = root.getBoundingClientRect();
       if (rect.top > innerHeight || rect.bottom < 0 || !length) return;
       const y = innerHeight * 0.5 - rect.top;
@@ -79,14 +85,15 @@ export function RaceGuide() {
       const a = path.getPointAtLength(Math.max(0, low - 5));
       const b = path.getPointAtLength(Math.min(length, low + 5));
       const angle = (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI + 90;
-      car.current!.setAttribute("transform", `translate(${point.x} ${point.y}) rotate(${angle}) scale(${scale})`);
-      progress.current!.setAttribute("stroke-dasharray", `${low} ${length + 1}`);
-      bar.current!.style.width = `${(100 * low) / length}%`;
-    }
-    function schedule() {
-      if (!frame) frame = requestAnimationFrame(draw);
-    }
-    function layout() {
+      carElement.setAttribute("transform", `translate(${point.x} ${point.y}) rotate(${angle}) scale(${scale})`);
+      progressElement.setAttribute("stroke-dasharray", `${low} ${length + 1}`);
+      progressBar.style.width = `${(100 * low) / length}%`;
+    };
+    const schedule = () => {
+      if (active && !frame) frame = requestAnimationFrame(draw);
+    };
+    const layout = () => {
+      if (!active || !root.isConnected) return;
       const width = root.clientWidth;
       const narrow = width <= 760;
       scale = Math.min(1.95, Math.max(1.12, width / 680));
@@ -107,13 +114,14 @@ export function RaceGuide() {
           el.setAttribute("transform", `translate(${side(i * 6)} ${centers[i * 6]}) scale(${scale})`),
         );
       schedule();
-    }
+    };
     const observer = new ResizeObserver(layout);
     observer.observe(root);
     window.addEventListener("scroll", schedule, { passive: true });
     window.addEventListener("resize", layout);
     reduced.addEventListener("change", schedule);
     return () => {
+      active = false;
       observer.disconnect();
       cancelAnimationFrame(frame);
       window.removeEventListener("scroll", schedule);
@@ -129,7 +137,9 @@ export function RaceGuide() {
       position = scrollY;
     const stop = () => setDrive(false);
     const tick = (now: number) => {
-      const end = track.current!.querySelector("article:last-child")!.getBoundingClientRect();
+      const lastStage = track.current?.querySelector("article:last-child");
+      if (!lastStage?.isConnected) return;
+      const end = lastStage.getBoundingClientRect();
       const remaining = end.top + end.height / 2 - innerHeight / 2;
       if (remaining <= 1) return stop();
       position += Math.min(remaining, (Math.min(50, now - last) * Math.max(135, innerHeight / 5)) / 1000);
@@ -295,7 +305,7 @@ export function RaceGuide() {
         <button
           className="autopilot"
           onClick={() => {
-            if (!drive && lap === 6) track.current!.scrollIntoView({ behavior: "instant" });
+            if (!drive && lap === 6) track.current?.scrollIntoView({ behavior: "instant" });
             setDrive(!drive);
           }}
         >

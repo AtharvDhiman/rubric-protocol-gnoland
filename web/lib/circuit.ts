@@ -111,12 +111,17 @@ export const maxDeposit = 5_000_000;
 export const gasWanted = 12_000_000;
 export const dailyLimit = 12;
 export const notePurpose = "rubric/ReviewHold";
+export const disputePurpose = "rubric/OpenDispute";
 export function requiredFunds(funds: Funds, send: number) {
   return send + maxDeposit + funds.fee;
 }
 
 export function noteText(realm: string, task: Task, reason: string, nonce: string, expires: number) {
   return `Keep escrow on hold for ${realm} task ${task.id}. Submission ${task.submissionHash}. Referral ${task.holdHash}. Reason: ${reason} | Nonce ${nonce} | Expires ${expires}`;
+}
+
+export function disputeText(realm: string, task: Task, reason: string, nonce: string, expires: number) {
+  return `Request independent review for ${realm} task ${task.id}. Submission ${task.submissionHash}. Reason: ${reason} | Nonce ${nonce} | Expires ${expires}`;
 }
 
 export function transactionHash(value: unknown) {

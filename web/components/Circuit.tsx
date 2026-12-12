@@ -4,10 +4,13 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNod
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Activity, ArrowRight, ArrowUpRight, Flag, LockKeyhole, Plus, RefreshCw, Wallet } from "lucide-react";
+import { templates } from "@/lib/templates";
 import { connectWallet, callRealm, signNote } from "@/lib/adena";
 import { Telemetry, type Report } from "./Telemetry";
 import {
   noteText,
+  disputeText,
+  disputePurpose,
   requiredFunds,
   maxDeposit,
   type Funds,
@@ -47,9 +50,13 @@ type State = Partial<Report> & {
   funds: Funds | null;
   receipts: Receipt[];
   notes: HoldNote[];
+  disputes?: HoldNote[];
   serverTime: number;
   network: CircuitNetwork;
   ready: boolean;
+  realmStatus?: "active" | "pending" | "rejected" | "unavailable" | "misconfigured";
+  nextCursor?: string | null;
+  onChainTotal?: number;
   awaitingApproval?: boolean;
   tasks: TaskView[];
   task: TaskView | null;
@@ -95,6 +102,7 @@ export function Circuit() {
   const [problem, setProblem] = useState("");
   const [loadError, setLoadError] = useState("");
   const [busy, setBusy] = useState(false);
+  const inProgress = useRef(false);
   const [recovery, setRecovery] = useState<Evidence | null>(null);
   const filters = params.toString();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -109,6 +117,8 @@ export function Circuit() {
   function link(key: string, value: string) {
     const next = new URLSearchParams(filters);
     if (key !== "page") next.delete("page");
+    if (key !== "cursor") next.delete("cursor");
+    if (key === "cursor") next.delete("page");
     if (value) next.set(key, value);
     else next.delete(key);
     return "/circuit?" + next;
@@ -145,9 +155,21 @@ export function Circuit() {
 
   const net = state?.network;
   const task = state?.task?.id === id ? state.task : null;
+  const recoveryKey = net ? `rubric:pending:${net.chainId}:${net.realm}` : "";
+  useEffect(() => {
+    if (!recoveryKey) return;
+    const timer = window.setTimeout(() => {
+      try {
+        const raw = window.sessionStorage.getItem(recoveryKey);
+        if (raw) setRecovery(JSON.parse(raw) as Evidence);
+      } catch { /* Recovery remains available in memory. */ }
+    });
+    return () => window.clearTimeout(timer);
+  },[recoveryKey]);
 
   async function action(work: () => Promise<void>) {
-    if (busy) return;
+    if (inProgress.current) return;
+    inProgress.current = true;
     setBusy(true);
     setProblem("");
     setNotice("");
@@ -156,6 +178,7 @@ export function Circuit() {
     } catch (error) {
       setProblem((error as Error).message);
     } finally {
+      inProgress.current = false;
       setBusy(false);
       await refresh();
     }
@@ -167,11 +190,12 @@ export function Circuit() {
       try {
         await publish(evidence);
         setRecovery(null);
+        try { window.sessionStorage.removeItem(recoveryKey); } catch { /* Optional recovery storage. */ }
         setNotice("Evidence published. Its hash matches the on-chain commitment.");
         return;
       } catch (error) {
         cause = (error as Error).message;
-        await wait(1300);
+        await wait(Math.min(4000, 900 + i * 350));
       }
     }
     throw new Error(cause + " Retry publishing once the transaction confirms.");
@@ -185,6 +209,7 @@ export function Circuit() {
     confirmed?: (t: TaskView) => boolean,
   ) {
     if (!net || !address) throw new Error("Connect an Adena wallet first.");
+    if (recovery) throw new Error("Finish publishing the pending transaction evidence first.");
     const funds = await request<Funds>(`/api/circuit?funds=1&viewer=${address}`);
     if (!Number.isSafeInteger(funds.balance) || !Number.isSafeInteger(funds.fee))
       throw new Error("Wallet balance or gas price could not be checked.");
@@ -214,6 +239,7 @@ export function Circuit() {
     setNotice("Searching for the confirmed transaction on Gno.land…");
     if (evidence) {
       setRecovery(evidence);
+      try { window.sessionStorage.setItem(recoveryKey,JSON.stringify(evidence)); } catch { /* Optional recovery storage. */ }
       await complete(evidence);
       return;
     }
@@ -248,7 +274,7 @@ export function Circuit() {
       });
       const amount = toUgnot(String(data.get("amount")));
       const deadline = Math.floor(new Date(String(data.get("deadline"))).getTime() / 1000);
-      const now = Math.floor(Date.now() / 1000);
+      const now = state?.serverTime ?? Math.floor(Date.now() / 1000);
       if (!rubric) throw new Error("Enter a title and up to eight criteria, one per line.");
       if (!amount || amount > (state?.config?.maxBounty ?? 0))
         throw new Error("Enter a GNOT bounty within the configured cap.");
@@ -332,6 +358,7 @@ export function Circuit() {
     detail: "TASK RECORD",
     stats: "TELEMETRY",
     monitor: "PIT WALL",
+    review: "REVIEW QUEUE",
     mine: "MY WORK",
   };
   const tasks = state?.tasks ?? [];
@@ -433,6 +460,8 @@ export function Circuit() {
         </Link>
         <Link href="/#format">Drive the circuit</Link>
         <Link href="/demo">Guided demo</Link>
+        <Link href="/proof">Proof Explorer</Link>
+        <Link className={view === "review" ? "active" : ""} href="/circuit?view=review">Review</Link>
         <Link className={view === "create" ? "active" : ""} href="/circuit?view=create">
           <Plus size={16} /> New bounty
         </Link>
@@ -482,7 +511,9 @@ export function Circuit() {
         <p className="message" role="status">
           {state.awaitingApproval
             ? "The Onyx realm is uploaded and awaiting package approval. Bounty transactions open when Onyx activates it."
-            : "The escrow realm is awaiting configuration."}{" "}
+            : state.realmStatus === "rejected" ? "The deployment was rejected or is no longer eligible for approval."
+              : state.realmStatus === "unavailable" ? "The configured RPC could not verify the realm."
+              : "The escrow realm path or network needs configuration."}{" "}
           <Link href="/demo">Try the guided demo</Link>
           {state.awaitingApproval && (
             <> · <a href={`https://gpas.onyx.testnets.gno.land/?path=${encodeURIComponent(state.network.realm)}`}>
@@ -494,6 +525,18 @@ export function Circuit() {
       {state?.ready && view === "create" && (
         <form className="panel form" onSubmit={create}>
           <h2>Fund a new task</h2>
+          <label>Start from a template<select defaultValue="" onChange={event=>{
+            if (!event.currentTarget.value) return;
+            const template = templates[Number(event.currentTarget.value)];
+            const form = event.currentTarget.form;
+            const title = form?.elements.namedItem("title");
+            const clauses = form?.elements.namedItem("clauses");
+            if (title instanceof HTMLInputElement && !title.value) title.value = template.title;
+            if (clauses instanceof HTMLTextAreaElement && !clauses.value) clauses.value = template.clauses.join("\n");
+          }}>
+            <option value="">Blank rubric</option>
+            {templates.map((template,index)=><option key={template.name} value={index}>{template.name}</option>)}
+          </select></label>
           <Category />
           <label>
             Task title
@@ -501,7 +544,7 @@ export function Circuit() {
           </label>
           <label>
             Acceptance criteria{" "}
-            <small>One requirement per line. The criteria are public and sealed after signing.</small>
+            <small>One criterion per line. Use Contains exact text: followed by a literal for a deterministic check. Criteria and evidence are public. Keep private information out.</small>
             <textarea
               name="clauses"
               rows={6}
@@ -541,7 +584,7 @@ export function Circuit() {
             monitor={view === "monitor"}
           />
         )}
-      {state?.ready && (view === "grid" || view === "mine") && (
+      {state?.ready && (view === "grid" || view === "mine" || view === "review") && (
         <>
           <div className="grid-toolbar">
             <label>
@@ -589,6 +632,12 @@ export function Circuit() {
               <RefreshCw size={15} /> Refresh
             </button>
           </div>
+          {view === "review" && <p className="message">{state.reviewer
+            ? "Independent reviewers can sign findings for held tasks during the review window."
+            : "Connect an authorized reviewer wallet to open the independent review queue."}</p>}
+          {view === "grid" && state.onChainTotal !== undefined && state.total !== state.onChainTotal &&
+            !params.get("category") && !params.get("status") &&
+            <p className="message">Showing {state.total} indexed bounties of {state.onChainTotal} confirmed on chain.</p>}
           {view === "mine" && !address ? (
             <p className="panel empty">Connect Adena to find tasks you posted or worked on.</p>
           ) : tasks.length ? (
@@ -628,13 +677,14 @@ export function Circuit() {
             </div>
           )}
           <div className="actions pagination">
-            {page > 0 && (
+            {params.get("cursor") && <Link className="button outline" href={link("cursor","")}>First page</Link>}
+            {page > 0 && !params.get("cursor") && (
               <Link className="button outline" href={link("page", String(page - 1))}>
                 Previous page
               </Link>
             )}
             {state.more && (
-              <Link className="button outline" href={link("page", String(page + 1))}>
+              <Link className="button outline" href={link("cursor", state.nextCursor ?? "")}>
                 Next page <ArrowRight size={15} />
               </Link>
             )}
@@ -648,6 +698,7 @@ export function Circuit() {
               {statusLabels[task.status]} · {task.rubric?.category ?? "Uncategorized"} · {gnot(task.amount)} GNOT
             </div>
             <h2>{task.rubric?.title ?? "Sealed bounty"}</h2>
+        <Link className="eyebrow" href={"/proof/"+task.id}>Open public proof ↗</Link>
             <div className="facts">
               <span>
                 Poster <code>{short(task.poster)}</code>
@@ -728,6 +779,7 @@ export function Circuit() {
             {task.method === "expiry" && <p>Escrow returned to the poster after expiry.</p>}
           </section>
           <section className="panel detail proof">
+            <Link className="eyebrow" href={"/proof/"+task.id}>Open public proof ↗</Link>
             <h3>Proof trail</h3>
             <Digest label="Task ID" value={task.id} />
             <Digest label="Rubric hash" value={task.rubricHash} />
@@ -840,6 +892,32 @@ export function Circuit() {
               </button>
             </form>
           )}
+          {task.status === "HELD" && net && [task.worker,task.poster].includes(address) &&
+            now < task.deadline+(state.config?.grace ?? 0) && !state.disputes?.some(note=>note.signer===address) && (
+              <form className="panel form" onSubmit={event=>{
+                event.preventDefault();
+                const data = new FormData(event.currentTarget);
+                void action(async()=>{
+                  const reason = validateReviewHoldReason(data.get("dispute"));
+                  if (!reason) throw new Error("Enter a public review request.");
+                  const nonce = crypto.randomUUID(), expires = Date.now()+240000;
+                  const proof = await signNote(net,address,disputeText(net.realm,task,reason,nonce,expires),disputePurpose);
+                  await publish({action:"dispute",id:task.id,address,value:{reason,nonce,expires,proof}});
+                  setNotice("Signed review request published.");
+                });
+              }}>
+                <h2>Request independent review</h2>
+                <label>Public dispute reason<textarea name="dispute" maxLength={600} required/></label>
+                <small>This request is visible to reviewers. Escrow continues under the existing chain deadline.</small>
+                <button className="button outline" disabled={busy}>Sign review request</button>
+              </form>
+          )}
+          {state.disputes && state.disputes.length > 0 && <section className="panel detail">
+            <h3>Signed review requests</h3>
+            {state.disputes.map(note=><div className="queue-row" key={note.signer}>
+              <p>{note.reason}</p><code>{note.signer}</code><small>{new Date(note.time).toLocaleString()}</small>
+            </div>)}
+          </section>}
           {reviewable && task.status === "HELD" && net && (
             <form
               className="panel form"

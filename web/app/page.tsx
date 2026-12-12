@@ -9,8 +9,8 @@ export default function Home() {
         <div className="hero-copy">
           <div className="eyebrow"><span className="signal" /> RUBRIC PROTOCOL <span className="divider">/</span> GNO.LAND</div>
           <h1 id="hero-title">BUILT FOR<br/><em>PROOF.</em></h1>
-          <p>Seal the criteria. Lock the bounty. Take work from a promise to a verifiable payment.</p>
-          <div className="actions"><Link className="button primary" href="/circuit">Enter the circuit <ArrowRight size={19}/></Link><a className="button ghost" href="#format">Drive the circuit <ArrowDown size={16}/></a></div>
+          <p>AI-powered bounty escrow with verifiable work and on-chain GNOT payments.</p>
+          <div className="actions"><Link className="button primary" href="/circuit">Browse bounties <ArrowRight size={19}/></Link><a className="button ghost" href="#format">Drive the circuit <ArrowDown size={16}/></a></div>
         </div>
         <div className="hero-track"><span className="checkers" /> PROOF CIRCUIT <span className="divider">/</span> STARTING GRID</div>
       </div>

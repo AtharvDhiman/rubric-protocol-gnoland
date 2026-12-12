@@ -1,4 +1,4 @@
-import type { HoldNote, Receipt } from "../circuit";
+import type { HoldNote, Receipt, Task } from "../circuit";
 import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -50,6 +50,40 @@ const schema = `
     CREATE TABLE IF NOT EXISTS quotas (
       scope TEXT PRIMARY KEY, day INTEGER NOT NULL, used INTEGER NOT NULL
     ) STRICT;
+    CREATE TABLE IF NOT EXISTS verification_jobs (
+      scope TEXT NOT NULL, task TEXT NOT NULL, status TEXT NOT NULL, tries INTEGER NOT NULL DEFAULT 0,
+      queued_at INTEGER NOT NULL, due_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+      lease_token TEXT, lease_until INTEGER, detail TEXT NOT NULL DEFAULT '',
+      PRIMARY KEY (scope,task)
+    ) STRICT;
+
+    CREATE TABLE IF NOT EXISTS task_index (
+      scope TEXT NOT NULL, id TEXT NOT NULL, state TEXT NOT NULL, rank INTEGER NOT NULL,
+      poster TEXT NOT NULL, worker TEXT NOT NULL, signer TEXT NOT NULL,
+      rubric_hash TEXT NOT NULL, verdict_hash TEXT NOT NULL, category TEXT,
+      amount INTEGER NOT NULL, method TEXT NOT NULL, confidence INTEGER NOT NULL,
+      body TEXT NOT NULL, PRIMARY KEY (scope,id)
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS disputes (
+      scope TEXT NOT NULL, task TEXT NOT NULL, signer TEXT NOT NULL, nonce TEXT NOT NULL,
+      reason TEXT NOT NULL, time INTEGER NOT NULL, proof TEXT NOT NULL, PRIMARY KEY(scope,task,signer)
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS task_snapshot (
+      scope TEXT PRIMARY KEY, initialized_count INTEGER NOT NULL
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS tasks_state ON task_index(scope,state,id);
+    CREATE INDEX IF NOT EXISTS tasks_category ON task_index(scope,category,id);
+    CREATE INDEX IF NOT EXISTS tasks_poster ON task_index(scope,poster,id);
+    CREATE INDEX IF NOT EXISTS tasks_worker ON task_index(scope,worker,id);
+    CREATE INDEX IF NOT EXISTS tasks_signer ON task_index(scope,signer,id);
+    CREATE INDEX IF NOT EXISTS tasks_rubric ON task_index(scope,rubric_hash,id);
+    CREATE INDEX IF NOT EXISTS tasks_verdict ON task_index(scope,verdict_hash,id);
+    CREATE INDEX IF NOT EXISTS receipts_signer ON receipts(scope,signer,task);
+    CREATE INDEX IF NOT EXISTS jobs_due ON verification_jobs(scope,status,due_at);
+    CREATE INDEX IF NOT EXISTS evidence_hash ON evidence(scope,hash);
+    CREATE INDEX IF NOT EXISTS receipts_hash ON receipts(scope,hash);
+    CREATE INDEX IF NOT EXISTS hold_signer ON notes(scope,signer,task);
+
 `;
 
 let connection: Promise<Database> | undefined;
@@ -90,8 +124,9 @@ async function connect(): Promise<Database> {
   }
 
   if (process.env.VERCEL === "1") throw new Error("Configure a durable Postgres database for Vercel.");
-  const file = resolve(/* turbopackIgnore: true */ process.env.RUBRIC_DB_PATH || "data/rubric.sqlite");
-  mkdirSync(dirname(file), { recursive: true });
+  const localPath = process.env.RUBRIC_DB_PATH || "data/rubric.sqlite";
+  const file = localPath === ":memory:" ? localPath : resolve(/* turbopackIgnore: true */ localPath);
+  if (file !== ":memory:") mkdirSync(dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
   db.exec(`PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; ${schema}`);
   return {
@@ -184,11 +219,11 @@ export async function acquireLease(scope: string) {
     now + 180_000,
     now,
   );
-  return changed
-    ? async () => {
-        await run("DELETE FROM leases WHERE scope=? AND token=?", scope, token);
-      }
-    : null;
+  if (!changed) return null;
+  return {
+    release: () => run("DELETE FROM leases WHERE scope=? AND token=?", scope, token),
+    renew: () => extendLease(scope, token),
+  };
 }
 
 export async function consumeDailyQuota(scope: string, max: number) {
@@ -205,16 +240,76 @@ export async function consumeDailyQuota(scope: string, max: number) {
   );
 }
 
-export function dueSubmissions(scope: string, limit: number) {
-  return rows<{ task: string }>(
-    `SELECT evidence.task FROM evidence
-    LEFT JOIN attempts ON evidence.scope=attempts.scope AND evidence.task=attempts.task
-    WHERE evidence.scope=? AND evidence.kind='submission' AND (attempts.retry_at IS NULL OR attempts.retry_at<=?)
-    ORDER BY COALESCE(attempts.retry_at, 0), evidence.task LIMIT ?`,
-    scope,
-    Date.now(),
-    limit,
-  );
+function extendLease(scope: string, token: string) {
+  const now = Date.now();
+  return run("UPDATE leases SET expires_at=? WHERE scope=? AND token=? AND expires_at>?",
+    now + 180_000, scope, token, now);
+}
+
+const jobLease = 180_000;
+export const maxJobAttempts = 8;
+
+export function retryDelay(tries: number, random = Math.random()) {
+  return Math.round(Math.min(30 * 60_000, 25_000 * 2 ** Math.min(Math.max(0, tries - 1), 7)) * (0.8 + 0.4 * random));
+}
+
+export function enqueue(scope: string, task: string) {
+  const now = Date.now();
+  return run(`INSERT INTO verification_jobs(scope,task,status,queued_at,due_at,updated_at) VALUES (?,?,'queued',?,?,?)
+    ON CONFLICT(scope, task) DO NOTHING`, scope, task, now, now, now);
+}
+
+export async function dueSubmissions(scope: string, limit: number) {
+  const now = Date.now();
+  // Migrate evidence from pre-queue deployments, while preserving existing completed attempts.
+  await run(`INSERT INTO verification_jobs(scope,task,status,queued_at,due_at,updated_at)
+    SELECT e.scope,e.task,'queued',?,COALESCE(a.retry_at,?),? FROM evidence e
+    LEFT JOIN attempts a ON a.scope=e.scope AND a.task=e.task
+    WHERE e.scope=? AND e.kind='submission' AND (a.retry_at IS NULL OR a.retry_at < 8640000000000000)
+    AND NOT EXISTS (SELECT 1 FROM verification_jobs j WHERE j.scope=e.scope AND j.task=e.task)
+    ORDER BY e.task LIMIT ? ON CONFLICT(scope,task) DO NOTHING`,
+    now, now, now, scope, limit * 4);
+  return rows<{task: string}>(`SELECT task FROM verification_jobs WHERE scope=? AND
+    ((status IN ('queued','retry') AND due_at<=?) OR (status='running' AND lease_until<=?))
+    ORDER BY due_at,task LIMIT ?`, scope, now, now, limit);
+}
+
+export async function claimJob(scope: string, task: string) {
+  const token = randomUUID();
+  const now = Date.now();
+  const job = await first<{tries: number}>(`UPDATE verification_jobs SET status='running', tries=tries+1,
+    updated_at=?,lease_token=?,lease_until=? WHERE scope=? AND task=? AND
+    ((status IN ('queued','retry') AND due_at<=?) OR (status='running' AND lease_until<=?))
+    RETURNING tries`, now, token, now + jobLease, scope, task, now, now);
+  if (!job) return null;
+  return {
+    tries: job.tries,
+    renew: () => {
+      const time = Date.now();
+      return run("UPDATE verification_jobs SET lease_until=? WHERE scope=? AND task=? AND lease_token=? AND lease_until>?",
+        time + jobLease, scope, task, token, time);
+    },
+    finish: (status: "completed" | "retry" | "dead", detail: string, dueAt = 0) =>
+      run(`UPDATE verification_jobs SET status=?,detail=?,due_at=?,updated_at=?,lease_token=NULL,lease_until=NULL
+        WHERE scope=? AND task=? AND lease_token=?`, status, detail, dueAt, Date.now(), scope, task, token),
+  };
+}
+
+export type VerificationJob = {task: string; status: string; tries: number; detail: string; queued_at: number; updated_at: number; due_at: number};
+
+export function recentJobs(scope: string) {
+  return rows<VerificationJob>(`SELECT task,status,tries,detail,queued_at,updated_at,due_at FROM verification_jobs
+    WHERE scope=? AND status<>'completed' ORDER BY due_at,task LIMIT 30`, scope);
+}
+
+export function jobStatus(scope: string, task: string) {
+  return first<VerificationJob>(`SELECT task,status,tries,detail,queued_at,updated_at,due_at FROM verification_jobs
+    WHERE scope=? AND task=?`, scope, task);
+}
+
+export function queueCounts(scope: string) {
+  return rows<{status: string; count: number}>(`SELECT status, COUNT(*) AS count FROM verification_jobs
+    WHERE scope=? GROUP BY status`, scope);
 }
 
 export function clearAttempt(scope: string, task: string) {
@@ -321,4 +416,122 @@ export function reviewActivity(scope: string, signer: string) {
     scope,
     signer,
   );
+}
+
+const stateRank = {OPEN: 0, SUBMITTED: 1, HELD: 2, SETTLED: 3, REFUNDED: 3};
+
+export function indexTask(scope: string, task: Task, category: string | null) {
+  return run(`INSERT INTO task_index VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+    ON CONFLICT(scope,id) DO UPDATE SET
+    state=excluded.state,rank=excluded.rank,worker=excluded.worker,signer=excluded.signer,
+    verdict_hash=excluded.verdict_hash,category=COALESCE(excluded.category,task_index.category),
+    method=excluded.method,confidence=excluded.confidence,body=excluded.body
+    WHERE excluded.rank>=task_index.rank`,
+    scope, task.id, task.status, stateRank[task.status], task.poster, task.worker, task.signer,
+    task.rubricHash, task.verdictHash, category, task.amount, task.method, task.confidence, JSON.stringify(task));
+}
+
+type TaskFilter = { status?: string; category?: string; viewer?: string; role?: string; cursor?: string; page?: number; search?: string; limit?: number };
+
+export async function taskPage(scope: string, options: TaskFilter = {}) {
+  const where = ["t.scope=?"];
+  const bindings: Value[] = [scope];
+  function filter(fragment: string, ...args: Value[]) {
+    where.push(fragment);
+    bindings.push(...args);
+  }
+  if (options.status) filter("t.state=?", options.status);
+  if (options.category === "Uncategorized") filter("t.category IS NULL");
+  else if (options.category) filter("t.category=?", options.category);
+  if (options.viewer) {
+    const viewer = options.viewer;
+    const review = `(t.signer=? OR EXISTS(SELECT 1 FROM receipts r WHERE r.scope=t.scope AND r.task=t.id AND r.method='RecordHold' AND r.signer=?)
+        OR EXISTS(SELECT 1 FROM notes n WHERE n.scope=t.scope AND n.task=t.id AND n.signer=?))`;
+    if (options.role === "Posted") filter("t.poster=?", viewer);
+    else if (options.role === "Worked") filter("t.worker=?", viewer);
+    else if (options.role === "Reviewed") filter(review, viewer, viewer, viewer);
+    else filter("(t.poster=? OR t.worker=? OR " + review + ")", viewer, viewer, viewer, viewer, viewer);
+  }
+  if (options.search) {
+    const search = options.search;
+    filter(`(t.id=? OR t.poster=? OR t.worker=? OR t.signer=? OR t.rubric_hash=? OR t.verdict_hash=?
+      OR EXISTS(SELECT 1 FROM receipts r WHERE r.scope=t.scope AND r.task=t.id AND (r.hash=? OR r.signer=?))
+      OR EXISTS(SELECT 1 FROM notes n WHERE n.scope=t.scope AND n.task=t.id AND n.signer=?))`,
+      search, search, search, search, search, search, search, search, search);
+  }
+  const conditions = where.join(" AND ");
+  const limit = options.limit ?? 12;
+  const [count, records] = await Promise.all([
+    first<{count: number}>("SELECT COUNT(*) AS count FROM task_index t WHERE " + conditions, ...bindings),
+    rows<{body: string}>("SELECT body FROM task_index t WHERE " + conditions + (options.cursor ? " AND t.id<?" : "") +
+      " ORDER BY t.id DESC LIMIT ? OFFSET ?", ...bindings, ...(options.cursor ? [options.cursor] : []),
+      limit + 1, options.cursor ? 0 : (options.page ?? 0) * limit),
+  ]);
+  const tasks = records.slice(0, limit).map(row => JSON.parse(row.body) as Task);
+  return {tasks, total: count?.count ?? 0, more: records.length > limit, nextCursor: records.length > limit ? tasks.at(-1)?.id : null};
+}
+
+export async function receiptsForTasks(scope: string, ids: string[]) {
+  if (!ids.length) return [];
+  return rows<Receipt>(`SELECT task,method,hash,height,time,signer,commitment FROM receipts
+    WHERE scope=? AND task IN (${ids.map(() => "?").join(",")}) ORDER BY height,method`, scope, ...ids);
+}
+
+export async function snapshotProgress(scope: string) {
+  return (await first<{initialized_count: number}>("SELECT initialized_count FROM task_snapshot WHERE scope=?", scope))?.initialized_count ?? 0;
+}
+
+export function saveSnapshotProgress(scope: string, count: number) {
+  return run(`INSERT INTO task_snapshot VALUES (?,?)
+    ON CONFLICT(scope) DO UPDATE SET initialized_count=excluded.initialized_count
+    WHERE task_snapshot.initialized_count < excluded.initialized_count`, scope, count);
+}
+
+export async function indexAnalytics(scope: string, feeBps: number) {
+  const projection = await first<{
+    total:number; volume:number; returned:number; fees:number; posters:number; workers:number;
+    ai:number; humans:number; expired:number; decided:number; paid_count:number; confidence:number|null;
+  }>(`SELECT COUNT(*) AS total, COALESCE(SUM(amount),0) AS volume,
+    COALESCE(SUM(CASE WHEN state='REFUNDED' THEN amount ELSE 0 END),0) AS returned,
+    COALESCE(SUM(CASE WHEN state='SETTLED' THEN (amount * ?) / 10000 ELSE 0 END),0) AS fees,
+    COUNT(DISTINCT poster) AS posters, COUNT(DISTINCT NULLIF(worker,'')) AS workers,
+    COUNT(CASE WHEN method='ai' THEN 1 END) AS ai, COUNT(CASE WHEN method='human' THEN 1 END) AS humans,
+    COUNT(CASE WHEN method='expiry' THEN 1 END) AS expired, COUNT(CASE WHEN verdict_hash<>'' THEN 1 END) AS decided,
+    COUNT(CASE WHEN state='SETTLED' THEN 1 END) AS paid_count,
+    AVG(CASE WHEN method='ai' THEN confidence END) AS confidence FROM task_index WHERE scope=?`, feeBps, scope);
+  if (!projection) throw new Error("Task projection unavailable.");
+  const buckets = await rows<{label:string; count:number}>(`SELECT COALESCE(category,'Uncategorized') AS label,COUNT(*) AS count
+    FROM task_index WHERE scope=? GROUP BY COALESCE(category,'Uncategorized')`, scope);
+  const numberFields = Object.fromEntries(Object.entries(projection).map(([key,value])=>[key,Number(value)])) as typeof projection;
+  return {...numberFields, confidence: projection.confidence == null ? null : Math.round(Number(projection.confidence)),
+    approval: projection.decided ? Math.round(Number(projection.paid_count) * 100 / Number(projection.decided)) : null,
+    categories: buckets.map(row => [row.label, row.count] as [string,number])};
+}
+
+export function disputes(scope: string, task: string) {
+  return rows<HoldNote>("SELECT signer,reason,time,proof FROM disputes WHERE scope=? AND task=? ORDER BY time",scope,task);
+}
+
+export function saveDispute(scope: string, task: string, nonce: string, note: HoldNote) {
+  return run("INSERT INTO disputes VALUES (?,?,?,?,?,?,?) ON CONFLICT DO NOTHING",
+    scope,task,note.signer,nonce,note.reason,note.time,note.proof);
+}
+
+export function resetRetry(scope: string, task: string) {
+  return run(`UPDATE verification_jobs SET status='queued',tries=0,due_at=?,updated_at=?,detail=''
+     WHERE scope=? AND task=? AND status='dead'`,Date.now(),Date.now(),scope,task);
+}
+
+export async function reputation(scope: string, address: string) {
+  const counts = await first<{paid:number; gnot:number; counterparties:number; posted:number; expired:number}>
+    (`SELECT COUNT(CASE WHEN t.worker=? AND t.state='SETTLED' THEN 1 END) AS paid,
+    COALESCE(SUM(CASE WHEN t.worker=? AND t.state='SETTLED' THEN t.amount-(t.amount*200)/10000 ELSE 0 END),0) AS gnot,
+    COUNT(DISTINCT CASE WHEN t.worker=? AND t.state='SETTLED' THEN t.poster END) AS counterparties,
+    COUNT(CASE WHEN t.poster=? THEN 1 END) AS posted, COUNT(CASE WHEN (t.poster=? OR t.worker=?) AND t.method='expiry' THEN 1 END) AS expired
+    FROM task_index t WHERE t.scope=? AND t.amount>=100000 AND t.poster<>t.worker AND (t.poster=? OR t.worker=?)`,
+    address,address,address,address,address,address,scope,address,address);
+  const reviews = await first<{count:number}>
+    ("SELECT COUNT(*) AS count FROM task_index WHERE scope=? AND signer=? AND method='human'",scope,address);
+  return {paid:Number(counts?.paid ?? 0),gnot:Number(counts?.gnot ?? 0),counterparties:Number(counts?.counterparties ?? 0),
+    posted:Number(counts?.posted ?? 0),expired:Number(counts?.expired ?? 0),reviews:Number(reviews?.count ?? 0)};
 }

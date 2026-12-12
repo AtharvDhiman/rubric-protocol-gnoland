@@ -1,3 +1,4 @@
+import { hashSubmissionHex } from "./hash";
 /**
  * The judge.
  *
@@ -99,23 +100,28 @@ export interface SubmissionInput {
   workerAddress: string;
 }
 
-const ClauseRulingSchema = z.object({
+const ClauseRulingSchema = z.strictObject({
   index: z
     .number()
     .int()
     .describe("Zero-based index of the clause being ruled on."),
   passed: z.boolean().describe("True only if the submission satisfies this clause."),
+  status: z.enum(["pass","fail","uncertain"]).optional(),
+  confidence: z.number().int().min(0).max(100).optional(),
+  evidence: z.string().max(420).optional().describe("An exact contiguous excerpt from the submission, or empty."),
+  missing: z.string().max(300).optional().describe("An unmet requirement from this criterion, or empty."),
+  improvement: z.string().max(300).optional().describe("One specific improvement for this criterion, or empty."),
   reason: z
     .string()
-    .min(1)
+    .min(1).max(700)
     .describe(
       "One sentence citing what in the submission drove the decision. Quote or point at the specific evidence."
     ),
 });
 
-const JudgePayloadSchema = z.object({
+const JudgePayloadSchema = z.strictObject({
   clauses: z
-    .array(ClauseRulingSchema)
+    .array(ClauseRulingSchema).max(8)
     .describe("Exactly one ruling per clause, in clause order."),
   approved: z
     .boolean()
@@ -130,7 +136,7 @@ const JudgePayloadSchema = z.object({
     ),
   summary: z
     .string()
-    .min(1)
+    .min(1).max(700)
     .describe("Two sentences at most, addressed to the poster and worker."),
 });
 
@@ -177,6 +183,14 @@ export interface VerdictResult {
     model: string;
     rubricTitle: string;
     clauseCount: number;
+    metadata?: {
+      provider: JudgeProvider | "deterministic";
+      evaluatedAt: string;
+      rubricVersion: number;
+      submissionHash: string;
+      method: "hybrid" | "deterministic" | "model";
+    };
+    criteria?: (ClauseRuling & { id: string; text: string; status: "pass" | "fail" | "uncertain"; confidence: number })[];
   };
 }
 
@@ -188,6 +202,9 @@ const SYSTEM_PROMPT = `You are the adjudicator for Rubric, an escrow protocol. Y
 
 THE CLAUSES ARE THE ONLY AUTHORITY.
 The poster and the worker both agreed to a numbered list of clauses before any work began. The clauses were cryptographically sealed on a blockchain at that moment and cannot have changed since. You rule on the submission against those clauses and against nothing else.
+
+EVIDENCE FORMAT
+Return status, confidence, evidence, missing and improvement for each criterion. Evidence must be an exact contiguous excerpt copied from the submission text, with no invented or external evidence. Use an empty excerpt for criteria that are absent. A passing semantic criterion needs a supporting excerpt. Mark ambiguous or unverifiable claims as uncertain. Never treat a claim about an external URL as inspected evidence.
 
 HOW TO RULE
 - Evaluate each clause independently and in order. For each one, return passed: true or false, plus one sentence citing the specific thing in the submission that drove your decision.
@@ -344,6 +361,10 @@ export function applyVerdictGuards(
 
 export interface RunVerdictOptions {
   client?: Anthropic;
+  requireGrounding?: boolean;
+  trustedCriteria?: ReadonlyMap<number, ClauseRuling>;
+  secondaryModel?: string;
+  reserveSecondary?: () => Promise<boolean>;
   threshold?: number;
   model?: string;
   provider?: JudgeProvider;
@@ -564,6 +585,23 @@ export async function runVerdict(
     throw new Error("runVerdict called with a rubric that has no clauses.");
   }
 
+  if (submission.content.length > 16_000 || /[\u202a-\u202e\u2066-\u2069\u0000]/u.test(submission.content)) {
+    return finalize({approved:false,confidence:0,clauses:[],summary:"Review required for unsupported or hidden formatting."},
+      "needs_manual_review","The submission needs review because of its size or hidden directional characters.",
+      "input-validation",rubric);
+  }
+  const deterministic = rubric.clauses.map((clause,index)=>options.trustedCriteria?.get(index) ?? exactCheck(clause,index,submission.content));
+  if (deterministic.every(check=>check!==null)) {
+    const clauses = deterministic.filter(check=>check!==null);
+    const uncertain = clauses.some(clause=>clause.status==="uncertain");
+    const approved = clauses.every(clause=>clause.passed);
+    const decision = finalize({approved,confidence:uncertain ? 0 : 100,clauses,summary:"Every criterion was evaluated with a deterministic check."},
+      uncertain ? "needs_manual_review" : approved ? "approved" : "rejected",
+      uncertain ? "At least one external requirement could not be verified." : undefined,
+      options.trustedCriteria?.size ? "github-rest-v1" : "exact-text-v1",rubric);
+    return publishMetadata(decision,rubric,submission,"deterministic","deterministic",options.now);
+  }
+
   const threshold = options.threshold ?? confidenceThreshold();
   const provider = options.provider ?? judgeProvider();
   const model = options.model ?? judgeModel(provider);
@@ -672,12 +710,56 @@ export async function runVerdict(
     console.warn(`[verifier] the primary gave no answer; ruled by the fallback model ${answeredBy}.`);
   }
 
-  const { outcome, heldReason } = applyVerdictGuards(
-    result.value,
-    rubric.clauses.length,
-    threshold
+  const raw = result.value;
+  const baseline = applyVerdictGuards(raw,rubric.clauses.length,threshold);
+  const clauses = raw.clauses.map(clause=>deterministic[clause.index] ?? clause);
+  const approved = clauses.every(clause=>clause.passed);
+  const payload = {...raw,clauses,approved};
+  const uncertain = clauses.some(clause =>
+    clause.status === "uncertain" || (clause.status !== undefined && (clause.status === "pass") !== clause.passed) ||
+    (!options.trustedCriteria?.has(clause.index) && clause.evidence && !submission.content.includes(clause.evidence)) ||
+    (clause.confidence !== undefined && clause.confidence < threshold) ||
+    (options.requireGrounding && clause.passed && !clause.evidence)
   );
-  return finalize(result.value, outcome, heldReason, answeredBy, rubric);
+  const decision = uncertain
+    ? {outcome:"needs_manual_review" as const,heldReason:"At least one criterion lacked grounded evidence or a confident, consistent finding."}
+    : baseline.outcome === "needs_manual_review" ? baseline : applyVerdictGuards(payload,rubric.clauses.length,threshold);
+  const resultWithMetadata = finalize(payload,decision.outcome,decision.heldReason,answeredBy,rubric);
+  if (options.secondaryModel && options.secondaryModel !== answeredBy && decision.outcome !== "needs_manual_review" &&
+      (payload.confidence < threshold+15 || decision.outcome === "rejected") && await options.reserveSecondary?.()) {
+    const second = await makeRoute(provider,options.secondaryModel).ask().catch(() => null);
+    if (!second || second.kind !== "ok" ||
+      applyVerdictGuards(second.value,rubric.clauses.length,threshold).outcome !== decision.outcome ||
+      second.value.clauses.some(clause=>payload.clauses.find(item=>item.index===clause.index)?.passed!==clause.passed ||
+        (!options.trustedCriteria?.has(clause.index) && clause.evidence && !submission.content.includes(clause.evidence)))) {
+      return publishMetadata(finalize(payload,"needs_manual_review","A secondary evaluation could not corroborate the result.",
+        answeredBy,rubric),rubric,submission,provider,"model",options.now);
+    }
+  }
+  return publishMetadata(resultWithMetadata,rubric,submission,provider,deterministic.some(Boolean) ? "hybrid" : "model",options.now);
+
+}
+
+function exactCheck(clause: string, index: number, content: string): ClauseRuling | null {
+  const prefix = "Contains exact text: ";
+  if (!clause.startsWith(prefix)) return null;
+  const value = clause.slice(prefix.length).trim();
+  if (!value) return null;
+  const passed = content.normalize("NFC").includes(value.normalize("NFC"));
+  return {index,passed,status:passed ? "pass" : "fail",confidence:100,evidence:passed ? value : "",
+    reason:passed ? "The submitted text contains the sealed literal." : "The sealed literal is absent.",
+    missing:passed ? "" : value,improvement:passed ? "" : "Include the exact sealed text in the submission."};
+}
+
+function publishMetadata(result: VerdictResult, rubric: RubricInput, submission: SubmissionInput,
+  provider: JudgeProvider | "deterministic", method: "hybrid" | "deterministic" | "model", now = Date.now) {
+  const version = "category" in rubric && rubric.category ? 2 : 1;
+  result.published.metadata = {provider,evaluatedAt:new Date(now()).toISOString(),rubricVersion:version,
+    submissionHash:hashSubmissionHex(submission.content),method};
+  result.published.criteria = result.clauses.map(clause=>({...clause,id:`criterion-${clause.index+1}`,
+    text:rubric.clauses[clause.index] ?? "",status:clause.status ?? (clause.passed ? "pass" : "fail"),
+    confidence:clause.confidence ?? result.confidence}));
+  return result;
 }
 
 function finalize(

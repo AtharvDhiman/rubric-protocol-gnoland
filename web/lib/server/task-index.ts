@@ -1,0 +1,46 @@
+import { matchesRubric, type Stats, type Task, type TaskView } from "../circuit";
+import { getStats, getTasks, scope } from "./chain";
+import { indexTask, readEvidence, saveSnapshotProgress, snapshotProgress } from "./storage";
+
+export function chainTaskCount(stats: Stats) {
+  return stats.open + stats.submitted + stats.held + stats.settled + stats.refunded;
+}
+
+export async function projectTask(task: Task, key = scope()) {
+  const rubric = await readEvidence<TaskView["rubric"]>(key, task.id, "rubric", task.rubricHash);
+  await indexTask(key, task, matchesRubric(task, rubric) ? (rubric?.category ?? null) : null);
+}
+
+let warm: { until: number; scope: string; task: Promise<void> } | undefined;
+export async function warmTaskIndex() {
+  const key = scope();
+  if (!warm || warm.scope !== key || warm.until < Date.now()) {
+    const task = getTasks(0)
+      .then((tasks) => Promise.all(tasks.map((task) => projectTask(task, key))))
+      .then(() => undefined);
+    warm = { until: Date.now() + 18_000, scope: key, task };
+    void task.catch(() => {
+      if (warm?.task === task) warm = undefined;
+    });
+  }
+  await warm.task;
+}
+
+// Walk oldest to newest in bounded pages. If the count changes during a page
+// read, retry the same absolute position rather than skipping a shifted row.
+export async function backfillTasks(maxPages = 4) {
+  const key = scope();
+  let done = await snapshotProgress(key);
+  for (let page = 0; page < maxPages; page++) {
+    const count = chainTaskCount(await getStats());
+    if (done >= count) break;
+    const take = Math.min(12, count - done);
+    const entries = await getTasks(count - done - take);
+    if (chainTaskCount(await getStats()) !== count) break;
+    if (entries.length < take) throw new Error("Incomplete realm page.");
+    await Promise.all(entries.slice(0, take).map((task) => projectTask(task, key)));
+    done += take;
+    await saveSnapshotProgress(key, done);
+  }
+  return done;
+}

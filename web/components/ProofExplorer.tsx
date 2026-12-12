@@ -1,0 +1,383 @@
+"use client";
+
+import { useEffect, useState, type FormEvent } from "react";
+import Link from "next/link";
+import { Download, ExternalLink, FileCheck2, Printer, Search } from "lucide-react";
+import { gnot, parseRubric, type Task } from "@/lib/circuit";
+import { parseBundle, receiptURL, transfers, verifyBundle, type ProofBundle } from "@/lib/proof";
+import type { VerdictResult } from "@/lib/verifier";
+
+const labels = {
+  matching: "Matches commitment",
+  mismatch: "Commitment mismatch",
+  missing: "Evidence missing",
+  uncommitted: "Awaiting commitment",
+};
+const titles = {
+  rubric: "Sealed criteria",
+  submission: "Work submission",
+  hold: "Review hold",
+  verdict: "Authorized verdict",
+  assessment: "Hold assessment",
+};
+const states = {
+  OPEN: "Open",
+  SUBMITTED: "Submitted",
+  HELD: "Independent review",
+  SETTLED: "Paid",
+  REFUNDED: "Refunded",
+};
+
+export function ProofExplorer({ id }: { id?: string }) {
+  const [input, setInput] = useState("");
+  const [query, setQuery] = useState("");
+  const [cursor, setCursor] = useState("");
+  const [next, setNext] = useState("");
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [activity, setActivity] = useState<{
+    paid: number;
+    gnot: number;
+    counterparties: number;
+    posted: number;
+    expired: number;
+    reviews: number;
+  } | null>(null);
+  const [bundle, setBundle] = useState<ProofBundle | null>(null);
+  const [imported, setImported] = useState<ProofBundle | null>(null);
+  const [error, setError] = useState("");
+  const [importError, setImportError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(true);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort("timeout"), 16_000);
+    const args = new URLSearchParams(id ? { id } : { q: query, cursor });
+    fetch("/api/proof?" + args, { signal: controller.signal, cache: "no-store" })
+      .then(async (response) => {
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Proof is unavailable.");
+        if (id) setBundle(parseBundle(data.proof));
+        else {
+          setTasks(data.tasks || []);
+          setNext(data.nextCursor || "");
+          setActivity(data.activity || null);
+        }
+      })
+      .catch((reason) => {
+        if (controller.signal.aborted && controller.signal.reason !== "timeout") return;
+        setError(controller.signal.aborted ? "The proof request timed out." : reason.message);
+      })
+      .finally(() => {
+        clearTimeout(timeout);
+        if (!controller.signal.aborted || controller.signal.reason === "timeout") setBusy(false);
+      });
+    return () => {
+      clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [id, query, cursor]);
+
+  function search(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const value = input.trim();
+    if (query === value && !cursor) return;
+    setError("");
+    setBusy(true);
+    setQuery(value);
+    setCursor("");
+  }
+  async function readFile(file: File | undefined) {
+    setImportError("");
+    setNotice("");
+    setImported(null);
+    if (!file) return;
+    try {
+      if (file.size > 300_000) throw new Error("The proof file exceeds 300 KB.");
+      const parsed = parseBundle(JSON.parse(await file.text()));
+      if (!parsed) throw new Error("This file is not a supported proof bundle.");
+      setImported(parsed);
+    } catch (cause) {
+      setImportError(cause instanceof Error ? cause.message : "Unable to load proof bundle.");
+    }
+  }
+
+  async function restore() {
+    if (!imported) return;
+    setNotice("");
+    setImportError("");
+    try {
+      const { task, evidence } = imported;
+      const response = await fetch("/api/circuit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "recover", id: task.id, value: evidence }),
+        signal: AbortSignal.timeout(16_000),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error);
+      setNotice("Matching evidence was restored. Reopen the live proof to see it.");
+    } catch (cause) {
+      setImportError(cause instanceof Error ? cause.message : "Evidence could not be restored.");
+    }
+  }
+
+  return (
+    <div className="wrap dashboard proof-explorer">
+      <div className="eyebrow">
+        <FileCheck2 size={16} /> PUBLIC RECORD
+      </div>
+      <div className="dash-header">
+        <h1>
+          PROOF EXPLORER<em>.</em>
+        </h1>
+        <Link className="button outline" href={id ? "/proof" : "/circuit"}>
+          {id ? "Search proofs" : "Browse bounties"}
+        </Link>
+      </div>
+      {!id && (
+        <form className="panel grid-toolbar" onSubmit={search}>
+          <label>
+            Bounty ID, wallet or hash
+            <input maxLength={68} value={input} onChange={(e) => setInput(e.target.value)} />
+          </label>
+          <button className="button primary">
+            <Search size={16} /> Search
+          </button>
+        </form>
+      )}
+      {busy && (
+        <p role="status" className="message">
+          Reading proof records…
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="message fault">
+          {error}
+        </p>
+      )}
+      {activity && !busy && !error && (
+        <section className="panel detail">
+          <h2>Indexed wallet activity</h2>
+          <p>
+            {activity.paid} paid bounties · {gnot(activity.gnot)} GNOT paid · {activity.counterparties} distinct
+            posters
+          </p>
+          <p>
+            {activity.posted} posted · {activity.expired} expired · {activity.reviews} human verdicts
+          </p>
+          <small>Activity is historical. Payout counts exclude self-dealing and bounties below 0.1 GNOT.</small>
+        </section>
+      )}
+      {!id && !busy && !error && (
+        <div className="task-grid">
+          {tasks.length ? (
+            tasks.map((task) => (
+              <Link key={task.id} href={"/proof/" + task.id} className="panel task-card">
+                <span className="eyebrow">{states[task.status]}</span>
+                <code>{task.id}</code>
+                <strong>{gnot(task.amount)} GNOT</strong>
+              </Link>
+            ))
+          ) : (
+            <p className="panel">No matching indexed records.</p>
+          )}
+        </div>
+      )}
+      {next && !id && (
+        <button
+          className="button outline"
+          onClick={() => {
+            setBusy(true);
+            setError("");
+            setCursor(next);
+          }}
+        >
+          Next records
+        </button>
+      )}
+      {bundle && <Certificate bundle={bundle} live />}
+      <section className="panel detail proof-upload">
+        <h2>Verify a downloaded bundle</h2>
+        <p>
+          Hash checks run in this browser. Compare the listed commitments with Gno.land to establish chain
+          provenance.
+        </p>
+        <label>
+          Proof JSON{" "}
+          <input type="file" accept="application/json,.json" onChange={(e) => void readFile(e.target.files?.[0])} />
+        </label>
+        {importError && (
+          <p role="alert" className="fault message">
+            {importError}
+          </p>
+        )}
+        {notice && (
+          <p role="status" className="message">
+            {notice}
+          </p>
+        )}
+        {imported && (
+          <>
+            <button type="button" className="button outline" onClick={() => void restore()}>
+              Restore evidence that matches the live realm
+            </button>
+          </>
+        )}
+      </section>
+      {imported && <Certificate bundle={imported} live={false} />}
+    </div>
+  );
+}
+
+function Certificate({ bundle, live }: { bundle: ProofBundle; live: boolean }) {
+  const checks = verifyBundle(bundle);
+  const { task, evidence, network, receipts } = bundle;
+  const rubric = parseRubric(evidence.rubric);
+  const amounts = transfers(bundle);
+
+  function download() {
+    const url = URL.createObjectURL(new Blob([JSON.stringify(bundle, null, 2)], { type: "application/json" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "rubric-proof-" + task.id + ".json";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  return (
+    <article className="panel detail proof-certificate">
+      <p className="eyebrow">{live ? "Confirmed chain record" : "Imported data · chain provenance unchecked"}</p>
+      <h2>{rubric?.title || "Bounty proof"}</h2>
+      <code>{task.id}</code>
+      <p>
+        {states[task.status]} · {network.chainId} · Collected {new Date(bundle.generatedAt).toLocaleString()}
+      </p>
+      <code>{network.realm}</code>
+      <p>
+        Poster <code>{task.poster}</code>
+        {task.worker && (
+          <>
+            {" "}
+            · Worker <code>{task.worker}</code>
+          </>
+        )}
+      </p>
+      <p>
+        {gnot(task.amount)} GNOT escrow · {gnot(amounts.fee)} fee · {gnot(amounts.payout)} paid ·{" "}
+        {gnot(amounts.refund)} refunded
+      </p>
+      <div className="actions proof-controls">
+        <button className="button outline" onClick={download}>
+          <Download size={16} /> Download JSON
+        </button>
+        <button className="button outline" onClick={() => window.print()}>
+          <Printer size={16} /> Print or save PDF
+        </button>
+        {live && (
+          <Link href={`/circuit?id=${task.id}`} className="button outline">
+            Open bounty <ExternalLink size={14} />
+          </Link>
+        )}
+      </div>
+      {checks.map((check) => (
+        <section className="proof-check" key={check.field}>
+          <strong>
+            {titles[check.field]} · {labels[check.status]}
+          </strong>
+          {check.digest && <code>{check.digest}</code>}
+          {check.status === "matching" && check.field === "rubric" && rubric && (
+            <ol>
+              {rubric.clauses.map((clause, index) => (
+                <li key={index}>{clause}</li>
+              ))}
+            </ol>
+          )}
+          {check.status === "matching" &&
+            check.field === "submission" &&
+            typeof evidence.submission === "string" && <pre>{evidence.submission}</pre>}
+          {check.status === "matching" && check.field === "hold" && typeof evidence.hold === "string" && (
+            <p>{evidence.hold}</p>
+          )}
+          {check.status === "matching" && check.field === "verdict" && (
+            <Findings
+              value={evidence.verdict}
+              heading={task.method === "human" ? "Independent human review" : "AI verdict"}
+              confidence={task.confidence}
+            />
+          )}
+          {check.status === "matching" && check.field === "assessment" && (
+            <Findings value={evidence.assessment} heading="Evaluation referred for review" />
+          )}
+        </section>
+      ))}
+      <h3>Transaction references</h3>
+      {receipts.length ? (
+        <ul>
+          {receipts.map((receipt) => (
+            <li key={receipt.method + receipt.hash}>
+              {live ? (
+                <a href={receiptURL(network, receipt)} className="eyebrow">
+                  {receipt.method} · Block {receipt.height} ↗
+                </a>
+              ) : (
+                <strong>
+                  {receipt.method} · Block {receipt.height}
+                </strong>
+              )}
+              <code>{receipt.hash}</code>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p>No indexed receipt is available yet.</p>
+      )}
+      <small>
+        Rubric proof record. Chain commitments and authorized settlement can be verified. Work quality remains a
+        judgment.
+      </small>
+    </article>
+  );
+}
+
+function Findings({ value, heading, confidence }: { value: unknown; heading: string; confidence?: number }) {
+  const result = value as Partial<VerdictResult["published"]> | null;
+  if (!result) return null;
+  const confidenceScore = confidence ?? result.confidence;
+  const rows = Array.isArray(result.criteria) ? result.criteria : result.clauses;
+  return (
+    <>
+      <p>
+        {heading}
+        {typeof result.metadata?.provider === "string" && <> · {result.metadata.provider}</>}
+        {typeof result.model === "string" && <> · {result.model}</>}
+        {typeof confidenceScore === "number" && <> · {confidenceScore}% confidence</>}
+      </p>
+      {typeof result.metadata?.evaluatedAt === "string" && (
+        <p>Evaluated {new Date(result.metadata.evaluatedAt).toLocaleString()}</p>
+      )}
+      {typeof result.summary === "string" && <p>{result.summary}</p>}
+      {Array.isArray(rows) && (
+        <ol>
+          {rows.slice(0, 8).map(
+            (row, index) =>
+              row &&
+              typeof row.reason === "string" && (
+                <li key={index}>
+                  <strong>
+                    {row.status === "uncertain" ? "Uncertain" : row.passed === true ? "Pass" : "Fail"}
+                  </strong>
+                  {typeof row.confidence === "number" && <> · {row.confidence}%</>}
+                  {"text" in row && typeof row.text === "string" && <p>{row.text}</p>}
+                  <p>{row.reason}</p>
+                  {typeof row.evidence === "string" && row.evidence && <blockquote>{row.evidence}</blockquote>}
+                  {typeof row.missing === "string" && row.missing && <p>{row.missing}</p>}
+                  {typeof row.improvement === "string" && row.improvement && <p>{row.improvement}</p>}
+                </li>
+              ),
+          )}
+        </ol>
+      )}
+    </>
+  );
+}

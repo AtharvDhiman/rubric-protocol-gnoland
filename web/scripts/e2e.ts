@@ -1,3 +1,4 @@
+import { prepareAgentSubmission } from "../lib/agent-sdk";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { keyAddress, runKey, verifierKey, type KeyNames } from "../lib/server/gnokey";
@@ -135,7 +136,7 @@ async function main() {
   await publish("rubric", id, rubric);
   await assert.rejects(call(poster, "SubmitWork", [id, submissionHash]));
   await assert.rejects(call(poster, "Reclaim", [id]));
-  await call(worker, "SubmitWork", [id, submissionHash]);
+  await call(worker, "SubmitWork", prepareAgentSubmission(id,content).args);
   await assert.rejects(call(worker, "SubmitWork", [id, submissionHash]));
   await assert.rejects(call(worker, "RecordVerdict", [id, submissionHash, "1".repeat(64), "true", "100"]));
   assert.equal((await post("submission", id, "Other text")).status, 409);

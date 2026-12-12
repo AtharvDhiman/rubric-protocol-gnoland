@@ -1,22 +1,48 @@
-import { awaitingRealmApproval, getSettings, network, scope } from "./chain";
+import { chainHead, getSettings, realmStatus, scope } from "./chain";
 import { indexBlocks } from "./receipts";
-import { dueSubmissions, heartbeat } from "./storage";
+import { acquireLease, checkpoint, dueSubmissions, heartbeat } from "./storage";
+import { backfillTasks } from "./task-index";
 import { verify } from "./verify";
 
-export async function runMonitor() {
-  if (network().chainId === "onyx-1" && (await awaitingRealmApproval().catch(() => false))) {
+export type MonitorWork = "verify" | "index" | "both";
+
+export async function runMonitor(work: MonitorWork = "both") {
+  const key = scope();
+  const head = await chainHead();
+  const state = await realmStatus();
+  if (state === "pending") {
+    // An inert public package cannot have emitted receipts before this head.
+    if (work !== "verify") await checkpoint(key, head.height);
     return { results: [], indexed: false, awaitingApproval: true };
   }
-
+  if (state !== "active") throw new Error("Realm cannot be monitored.");
   await getSettings();
   const results = [];
-  for (const { task } of await dueSubmissions(scope(), 1)) {
-    results.push({ id: task, result: await verify(task) });
+  if (work !== "index") {
+    const configured = Number(process.env.RUBRIC_VERIFY_BATCH ?? 3);
+    const batch = Number.isSafeInteger(configured) ? Math.min(6, Math.max(1, configured)) : 3;
+    const started = Date.now();
+    for (const { task } of await dueSubmissions(key, batch)) {
+      if (Date.now() - started > 40_000) break;
+      const result = await verify(task);
+      if (result === "A verifier run is already in progress.") break;
+      results.push({ id: task, result });
+    }
+    await heartbeat(key, true, results[0]?.result);
   }
-  const indexed = await indexBlocks().then(
-    () => true,
-    () => false,
-  );
-  await heartbeat(scope(), indexed, results[0]?.result);
+
+  let indexed = false;
+  if (work !== "verify") {
+    const lease = await acquireLease(key + ":index");
+    if (lease) {
+      try {
+        await backfillTasks();
+        await indexBlocks();
+        indexed = true;
+      } finally {
+        await lease.release();
+      }
+    }
+  }
   return { results, indexed };
 }

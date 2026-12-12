@@ -20,7 +20,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
     <a href="#content" className="skip">Skip to content</a>
     <header className="topbar"><div className="wrap top-inner">
       <Link href="/" className="wordmark" aria-label="Rubric home"><Image src="/proof-circuit-logo.png" alt="" width={38} height={38} /> RUBRIC<span>/ PROOF CIRCUIT</span></Link>
-      <nav aria-label="Primary navigation"><Link href="/#format">Drive the circuit</Link><Link href="/demo">Try demo</Link><Link href="/circuit?view=stats">Telemetry</Link></nav>
+      <nav aria-label="Primary navigation"><Link href="/#format">Drive the circuit</Link><Link href="/demo">Try demo</Link><Link href="/proof">Proof Explorer</Link><Link href="/circuit?view=stats">Telemetry</Link></nav>
       <Link href="/circuit" className="button outline launch">Launch app <MoveUpRight size={15} /></Link>
     </div></header>
     <main id="content">{children}</main>

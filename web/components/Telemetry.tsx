@@ -1,9 +1,10 @@
 import Link from "next/link";
+import type { indexAnalytics } from "@/lib/server/storage";
 import { gnot, type Stats, type RealmConfig } from "@/lib/circuit";
-import type { analytics, health, queue } from "@/lib/server/dashboard";
+import type { health, queue } from "@/lib/server/dashboard";
 
 export type Report = {
-  analytics: ReturnType<typeof analytics>;
+  analytics: Awaited<ReturnType<typeof indexAnalytics>>;
   health: Awaited<ReturnType<typeof health>>;
   queue: Awaited<ReturnType<typeof queue>>;
 };
@@ -63,9 +64,10 @@ export function Telemetry({
               <Link className="queue-row" href={`/circuit?id=${row.id}`} key={row.id}>
                 <strong>{row.title} ↗</strong>
                 <span>
-                  {row.status === "HELD" ? "Human review" : row.pending ? "Awaiting settlement" : "Verifier queue"}
+                  {row.status === "dead" ? "Needs operator attention" : row.pending ? "In progress" : row.status === "retry" ? "Retry scheduled" : "Verifier queue"}
                 </span>
                 {row.note && <p>{row.note}</p>}
+          <small>{row.attempts} attempts · queued {new Date(row.queuedAt).toLocaleString()}</small>
                 {row.retry && <small>Retry after {date(row.retry)}</small>}
               </Link>
             ))}
@@ -110,6 +112,8 @@ export function Telemetry({
       )}
       <section className="panel detail">
         <h2>Verifier health</h2>
+        <p>RPC status latency {h.rpcLatency} ms · {h.indexed ? Math.max(0,h.height-h.indexed) + " blocks behind" : "Awaiting receipt index"}</p>
+        {h.jobs.length > 0 && <p>{h.jobs.map(job=>job.count + " " + job.status).join(" · ")}</p>}
         <p>
           {h.model} · {h.configured ? "API key configured" : "Missing API key"} · {h.threshold}% confidence
           threshold

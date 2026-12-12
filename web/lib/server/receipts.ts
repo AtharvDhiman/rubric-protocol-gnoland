@@ -1,21 +1,12 @@
 import { createHash } from "node:crypto";
 import { addressPattern, hashPattern, idPattern, type Receipt, type Task } from "../circuit";
-import { blockHeight, network, scope } from "./chain";
+import { blockHeight, getTask, network, rpcRead, scope } from "./chain";
+import { projectTask } from "./task-index";
 import { checkpoint, monitorState, putReceipt } from "./storage";
 
 type ChainEvent = { "@type": string; type: string; pkg_path: string; attrs: { key: string; value: string }[] };
 type Result = { ResponseBase?: { Error: unknown; Events?: ChainEvent[] | null } };
 type Block = { block: { header: { chain_id: string; height: string; time: string }; data: { txs: string[] } } };
-
-async function rpc<T>(path: string): Promise<T> {
-  const response = await fetch(network().rpc.replace(/\/$/, "") + "/" + path, {
-    cache: "no-store",
-    signal: AbortSignal.timeout(6000),
-  });
-  const data = await response.json();
-  if (!response.ok || !data.result) throw new Error("No confirmed block result.");
-  return data.result as T;
-}
 
 export function eventRecords(result: Result, realm: string) {
   const base = result.ResponseBase;
@@ -63,7 +54,7 @@ async function blockRecords(height: number, results: Result[]) {
     eventRecords(result, net.realm).map((record) => ({ record, index })),
   );
   if (!found.length) return [];
-  const { block } = await rpc<Block>("block?height=" + height);
+  const { block } = await rpcRead<Block>("block?height=" + height);
   const time = Date.parse(block.header.time);
   if (block.header.chain_id !== net.chainId || Number(block.header.height) !== height || !Number.isFinite(time))
     throw new Error("Block identity mismatch.");
@@ -74,7 +65,7 @@ async function blockRecords(height: number, results: Result[]) {
 }
 
 async function atHeight(height: number) {
-  const data = await rpc<{ height: string; results: { deliver_tx: Result[] | null } }>(
+  const data = await rpcRead<{ height: string; results: { deliver_tx: Result[] | null } }>(
     "block_results?height=" + height,
   );
   if (Number(data.height) !== height) throw new Error("Result height mismatch.");
@@ -84,11 +75,34 @@ async function atHeight(height: number) {
 // Wallet hashes serve only as lookup hints. Trust successful events from the configured realm.
 export async function capture(task: Task, hash: string) {
   if (!hashPattern.test(hash)) return false;
-  const tx = await rpc<{ height: string }>("tx?hash=0x" + hash);
+  const tx = await rpcRead<{ height: string }>("tx?hash=0x" + hash);
   const records = await atHeight(Number(tx.height));
   const matching = records.filter((r) => r.hash === hash && matchesEvent(task, r));
-  await Promise.all(matching.map((r) => putReceipt(scope(), r)));
+  const key = scope();
+  await Promise.all(matching.map((r) => putReceipt(key, r)));
+  if (matching.length) await projectTask(task, key);
   return matching.length > 0;
+}
+
+type BlockHeaders = { block_metas: { header: { height: string; num_txs: string; chain_id: string } }[] };
+
+async function indexWindow(first: number, last: number) {
+  const { chainId } = network();
+  const batch = await rpcRead<BlockHeaders>(`blockchain?minHeight=${first}&maxHeight=${last}`);
+  const headers = batch.block_metas.map(meta => meta.header);
+  const heights = new Set(headers.filter(h => h.chain_id === chainId).map(h => Number(h.height)));
+  if (heights.size !== last - first + 1 || !heights.has(first) || !heights.has(last))
+    throw new Error("Incomplete block metadata range.");
+  const nonempty = headers.filter(h => {
+    const count = Number(h.num_txs);
+    if (!Number.isSafeInteger(count) || count < 0) throw new Error("Invalid block transaction count.");
+    return count > 0;
+  });
+  const events = [];
+  for (let offset = 0; offset < nonempty.length; offset += 5) {
+    events.push(...(await Promise.all(nonempty.slice(offset, offset+5).map(h => atHeight(Number(h.height))))).flat());
+  }
+  return events;
 }
 
 export async function indexBlocks() {
@@ -98,11 +112,22 @@ export async function indexBlocks() {
   const start = Number(process.env.RUBRIC_FIRST_BLOCK ?? (local ? 1 : Math.max(1, latest - 20)));
   if (!Number.isSafeInteger(start) || start < 1) throw new Error("Invalid first block.");
   let next = ((await monitorState(key))?.height || start - 1) + 1;
-  const end = Math.min(latest, next + (local ? 99 : 11));
-  for (; next <= end; next += 4) {
-    const last = Math.min(next + 3, end);
-    const groups = await Promise.all(Array.from({ length: last - next + 1 }, (_, i) => atHeight(next + i)));
-    await Promise.all(groups.flat().map((receipt) => putReceipt(key, receipt)));
-    await checkpoint(key, last);
+  const max = Number(process.env.RUBRIC_INDEX_BLOCKS ?? (local ? 200 : 1200));
+  if (!Number.isSafeInteger(max) || max < 20 || max > 4000) throw new Error("Invalid index batch.");
+  const end = Math.min(latest, next + max - 1);
+  const budgetEnds = Date.now() + 42_000;
+  for (; next <= end && Date.now() < budgetEnds; next += 80) {
+    const last = Math.min(next+79,end);
+    const ranges = Array.from({length:Math.ceil((last-next+1)/20)},(_,i)=> {
+      const first = next+20*i;
+      return indexWindow(first,Math.min(last,first+19));
+    });
+    const events = (await Promise.all(ranges)).flat();
+    await Promise.all(events.map(r => putReceipt(key, r)));
+    for (const id of new Set(events.map(event => event.task))) {
+      const task = await getTask(id);
+      if (task) await projectTask(task,key);
+    }
+    await checkpoint(key,last);
   }
 }

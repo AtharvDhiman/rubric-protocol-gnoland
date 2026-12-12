@@ -14,6 +14,9 @@
     "test": "vitest run",
     "monitor": "node --env-file-if-exists=.env.local scripts/monitor.mjs",
     "test:live": "vitest run lib/verifier.test.ts --testTimeout 75000",
+    "test:browser": "node scripts/browser-smoke.mjs",
+    "bench:index": "tsx scripts/bench-index.ts",
+    "verify:proof": "tsx scripts/verify-proof.ts",
     "test:e2e": "tsx scripts/e2e.ts"
   },
   "dependencies": {
@@ -37,8 +40,10 @@
     "@types/pg": "8.23.1",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "axe-core": "4.14.1",
     "eslint": "^9",
     "eslint-config-next": "16.5.1",
+    "playwright": "1.66.0",
     "tsx": "^4.23.13",
     "typescript": "^5",
     "vitest": "4.1.12"

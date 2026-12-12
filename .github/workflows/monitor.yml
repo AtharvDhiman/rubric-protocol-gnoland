@@ -1,0 +1,33 @@
+name: Onyx queue and index recovery
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: rubric-onyx-recovery
+  cancel-in-progress: false
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    env:
+      WORKER_TOKEN: ${{ secrets.RUBRIC_CRON_SECRET }}
+    steps:
+      - name: Check the production realm and recover queued work
+        shell: bash
+        run: |
+          set -euo pipefail
+          origin=https://rubric-protocol-gnoland.vercel.app
+          state=$(curl -fsS --max-time 12 "$origin/api/circuit/health")
+          if [ "$(jq -r .callable <<< "$state")" != true ]; then
+            echo "Production realm is unavailable or awaiting approval."
+            exit 0
+          fi
+          test -n "$WORKER_TOKEN"
+          curl -fsS --max-time 100 -H "Authorization: Bearer $WORKER_TOKEN" "$origin/api/circuit/monitor?work=verify" > /dev/null &
+          verify_pid=$!
+          curl -fsS --max-time 100 -H "Authorization: Bearer $WORKER_TOKEN" "$origin/api/circuit/monitor?work=index" > /dev/null &
+          index_pid=$!
+          wait "$verify_pid"
+          wait "$index_pid"

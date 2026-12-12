@@ -28,3 +28,21 @@
 .task-detail>*{min-width:0}
 @media(max-width:900px){.topbar nav{gap:12px}.wordmark span{display:none}}
 .task-detail .demo-step{grid-column:auto;max-width:none}.demo-step progress{width:100%;accent-color:var(--lime)}
+
+.proof-explorer .grid-toolbar label {max-width:650px}
+.proof-certificate,.proof-upload {margin-block:22px}
+.proof-check {display:grid;gap:10px;border-top:1px solid var(--line);padding-block:13px}
+.proof-certificate code,.proof-certificate pre {display:block;white-space:pre-wrap;overflow-wrap:anywhere}
+.proof-certificate ul {padding-inline-start:22px}
+.proof-certificate li code {margin-bottom:8px}
+@media print {
+  .topbar,.footer,.proof-upload,.proof-controls,.proof-explorer>.dash-header,.proof-explorer>.eyebrow,.proof-explorer>.message {display:none!important}
+  .proof-explorer {margin:0;width:100%;color:#131713;background:white;padding:0}
+  .proof-certificate {margin:0;background:white;color:#131713;border:0}
+  .proof-certificate .eyebrow,.proof-certificate a {color:#131713}
+  .proof-check {break-inside:avoid;border-color:#a0a0a0}
+}
+
+.demo-scenarios {display:grid;gap:8px;max-width:430px;margin-block:16px}
+button[aria-pressed="true"] {border-color:var(--lime);color:var(--lime)}
+.dashboard-nav a {min-height:44px}

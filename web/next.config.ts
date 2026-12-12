@@ -1,5 +1,18 @@
 import path from "node:path";
 import type { NextConfig } from "next";
+const browserPolicy = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline' chrome-extension: moz-extension:",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "font-src 'self'",
+  "connect-src 'self' https://rpc.onyx.testnets.gno.land https://gno.rpc.testnet.cumulo.me http://127.0.0.1:26657",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join("; ");
+
 const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/api/circuit": ["./.rubric-tools/gnokey"],
@@ -11,6 +24,7 @@ const nextConfig: NextConfig = {
     return [{
       source: "/:path*",
       headers: [
+        ...(process.env.NODE_ENV === "production" ? [{ key: "Content-Security-Policy", value: browserPolicy }] : []),
         { key: "X-Content-Type-Options", value: "nosniff" },
         { key: "X-Frame-Options", value: "DENY" },
         { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },

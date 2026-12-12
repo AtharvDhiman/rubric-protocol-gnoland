@@ -1,4 +1,4 @@
-import { awaitingRealmApproval, getSettings, network, walletFunds } from "@/lib/server/chain";
+import { realmStatus, getSettings, network, walletFunds } from "@/lib/server/chain";
 import { keyAddress, signingKey, verifierConfigured } from "@/lib/server/gnokey";
 import { checkDatabase } from "@/lib/server/storage";
 import { operator } from "@/lib/server/verify";
@@ -11,21 +11,21 @@ export const maxDuration = 120;
 
 export async function GET() {
   const net = network();
-  const [database, pending, config] = await Promise.all([
+  const [database, status] = await Promise.all([
     checkDatabase().then(
       () => "connected",
       () => "unavailable",
     ),
-    awaitingRealmApproval().catch(() => false),
-    getSettings().catch(() => null),
+    realmStatus(),
   ]);
   return Response.json(
     {
       network: net.chainId,
       realm: net.realm,
       database,
-      awaitingApproval: pending,
-      callable: Boolean(config),
+      realmStatus: status,
+      awaitingApproval: status === "pending",
+      callable: status === "active" && Boolean(await getSettings().catch(() => null)),
       verifierConfigured: verifierConfigured(),
       geminiConfigured: Boolean(process.env.GEMINI_API_KEY),
     },

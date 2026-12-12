@@ -2,6 +2,11 @@ import { timingSafeEqual } from "node:crypto";
 import { chainTime, getSettings, getTask, scope, signSettlement } from "./chain";
 import {
   acquireLease,
+  claimJob,
+  enqueue,
+  jobStatus,
+  maxJobAttempts,
+  retryDelay,
   clearAttempt,
   consumeDailyQuota,
   judgeAttempt,
@@ -15,6 +20,7 @@ import { dailyLimit, matchesRubric, matchesSubmission } from "../circuit";
 import { hashVerdictHex } from "../hash";
 import { reviewHoldHash } from "../review";
 import { keyAddress, signingKey, verifierConfigured } from "./gnokey";
+import { githubCriteria } from "./github-evidence";
 import { runVerdict } from "../verifier";
 import type { Rubric } from "../hash";
 
@@ -31,9 +37,39 @@ export function operator(request: Request) {
 
 export async function verify(id: string) {
   const key = scope();
-  const release = await acquireLease(key);
-  if (!release) return "A verifier run is already in progress.";
+  await enqueue(key, id);
+  const lease = await acquireLease(key);
+  if (!lease) return "A verifier run is already in progress.";
   try {
+    const job = await claimJob(key, id);
+    if (!job) return (await jobStatus(key, id))?.detail || "The verification job is waiting.";
+    async function renew() {
+      return (await Promise.all([lease!.renew(), job!.renew()])).every(Boolean);
+    }
+    const timer = setInterval(() => { void renew().catch(() => undefined); }, 30_000);
+    try {
+      const result = await evaluate(id, key, renew);
+      const attempt = await judgeAttempt(key, id);
+      if (attempt?.retry_at === 8_640_000_000_000_000) {
+        await job.finish("completed", result);
+      } else {
+        const status = job.tries >= maxJobAttempts ? "dead" : "retry";
+        await job.finish(status, result, Math.max(attempt?.retry_at ?? 0, Date.now() + retryDelay(job.tries)));
+      }
+      return result;
+    } catch {
+      const result = "Verification interrupted. Review the attempt status before retrying.";
+      await job.finish(job.tries >= maxJobAttempts ? "dead" : "retry", result, Date.now() + retryDelay(job.tries));
+      return result;
+    } finally {
+      clearInterval(timer);
+    }
+  } finally {
+    await lease.release();
+  }
+}
+
+async function evaluate(id: string, key: string, renew: () => Promise<boolean>) {
     const task = await getTask(id);
     if (!task || task.status !== "SUBMITTED") {
       await clearAttempt(key, id);
@@ -78,7 +114,9 @@ export async function verify(id: string) {
       const result = await runVerdict(
         rubric,
         { content: submission, workerAddress: task.worker },
-        { provider: "gemini" },
+        { provider: "gemini", requireGrounding: true, secondaryModel: process.env.GEMINI_REVIEW_MODEL,
+          reserveSecondary: () => consumeDailyQuota(key,dailyLimit),
+          trustedCriteria: await githubCriteria(rubric.clauses,submission) },
       );
       if (result.holdKind === "operational") {
         const note = result.heldReason ?? "The verifier is temporarily unavailable.";
@@ -86,8 +124,11 @@ export async function verify(id: string) {
         return note;
       }
       if (result.outcome === "needs_manual_review") {
-        const reason = result.heldReason ?? "The verifier referred this submission for human review.";
+        const digest = hashVerdictHex(result.published);
+        const reason = (result.heldReason ?? "The verifier referred this submission for human review.").slice(0,450)
+          + " Assessment SHA-256 " + digest;
         const hash = reviewHoldHash(reason);
+        await saveEvidence(key,id,"verdict",digest,result.published);
         await saveEvidence(key, id, "hold", hash, reason);
         pending = { hash, method: "RecordHold", args: [id, task.submissionHash, hash] };
       } else {
@@ -101,6 +142,17 @@ export async function verify(id: string) {
       }
       await saveAttempt(key, id, "The verification decision is waiting for confirmation on Gno.land.", 0, pending);
     }
+    // Re-read the commitment and submission state before a first broadcast or retry.
+    const current = await getTask(id);
+    if (current && [current.verdictHash, current.holdHash].includes(pending.hash)) {
+      await clearAttempt(key, id);
+      return "The saved decision was already confirmed on Gno.land.";
+    }
+    if (!current || current.status !== "SUBMITTED" || current.submissionHash !== task.submissionHash) {
+      await clearAttempt(key, id);
+      return "The task changed before settlement. Reconciled with Gno.land.";
+    }
+    if (!await renew()) throw new Error("Verifier ownership expired before signing.");
     try {
       const hash = await signSettlement(config.verifier, pending);
       // Index lag must never trigger a duplicate settlement.
@@ -114,7 +166,4 @@ export async function verify(id: string) {
     }
     await clearAttempt(key, id);
     return "The verification decision is confirmed on Gno.land.";
-  } finally {
-    await release();
-  }
 }
