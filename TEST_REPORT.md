@@ -35,3 +35,11 @@ Release verification ran on 12 December 2026. Test transactions used a local dev
 These samples measure the local query. Network latency and production throughput require separate measurements.
 
 A sample of 600 recent Onyx blocks implied roughly 1,015 blocks per hour. The index now permits up to 1,800 per pass with a second bounded pass for backlog. Verify sustained hosted catch-up from Telemetry after activation.
+
+## Proof and demo follow-up
+
+- **142 default tests passed.** Seven credential-gated tests are exercised separately. New regressions cover bounded review history, the binding of signed disputes, and timing derived from matched receipt pairs.
+- **11 PostgreSQL tests passed.** A separate custom-format `pg_dump` and `pg_restore` into an isolated database reproduced all three test review records.
+- **Local chain verification passed.** The app rejected tampered rubric recovery, restored matching evidence, and exported a human refund with four matching commitments and a verified hold signature. Changing the archived reason invalidated the signature. [Signed local refund bundle](web/public/examples/local-review-proof.json)
+- **Chrome desktop and Firefox mobile passed.** The expanded browser suite checks proof loading, JSON download, a tampered signature, and all seven guided scenarios. The demo passed its axe accessibility check.
+- **Indexed verdict timing verified.** The local telemetry API measured 18,955 ms across 17 paired submission and verdict receipts. The dashboard identifies this as elapsed time and reports the sample size.

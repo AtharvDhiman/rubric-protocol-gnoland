@@ -95,8 +95,14 @@ export function Telemetry({
               ["AI decisions", a.ai],
               ["Human decisions", a.humans],
               ["Mean AI confidence", a.confidence === null ? "—" : a.confidence + "%"],
+              ["Mean submission to verdict", a.meanVerdictMs === null ? "—" : (a.meanVerdictMs / 1000).toFixed(1) + " s"],
             ]}
           />
+          {a.verdictTimingSamples > 0 && (
+            <p className="message">
+              Timing uses {a.verdictTimingSamples} recent verdicts with both submission and verdict receipts indexed.
+            </p>
+          )}
           <section className="panel detail">
             <h2>Tasks by category</h2>
             {!a.total && <p>No tasks yet.</p>}

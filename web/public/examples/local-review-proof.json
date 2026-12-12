@@ -1,0 +1,108 @@
+{
+  "version": 1,
+  "generatedAt": "2026-12-12T16:44:29.159Z",
+  "network": {
+    "chainId": "dev",
+    "rpc": "http://127.0.0.1:26657",
+    "realm": "gno.land/r/g1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsqf5/proofcircuit",
+    "explorer": ""
+  },
+  "task": {
+    "id": "2f6c95bea05351e1b3ef0e426780945f",
+    "poster": "g1p2uwu52gxd58ex9xmxrhgk493vp0g7k3h9w99a",
+    "worker": "g1afvqcc7jnuc2gdqzysgj73vazdms2zws629z73",
+    "signer": "g1e7y5r0f6f5xsapgd0d4wkqgzs4630t969r4jv0",
+    "rubricHash": "906745ff92d9871e67871026a275014ec4f0a9c12670018a6a752347467e6642",
+    "submissionHash": "5caeaf6b475ca3de38b95ffbe7b575ed5990e60a346b435f04795d54ecc04d55",
+    "holdHash": "052f16027e00eb2edc1df0162ffb32e3ad1de266ef69d236fb273b31a32ec679",
+    "verdictHash": "55d348808f408ae8173f43080321483de6f4ce503c2579b2308a0fe640b481e4",
+    "amount": 1000000,
+    "deadline": 1797093981,
+    "decidedAt": 1797093841,
+    "confidence": 100,
+    "status": "REFUNDED",
+    "method": "human"
+  },
+  "feeBps": 200,
+  "evidence": {
+    "rubric": {
+      "category": "Verification",
+      "title": "Report color and count",
+      "clauses": [
+        "The submitted codeword is VIOLET.",
+        "The submission gives the count as 42."
+      ]
+    },
+    "submission": "Codeword: VIOLET. Count: 42.",
+    "hold": "Independent review requested for this test.",
+    "verdict": {
+      "outcome": "rejected",
+      "approved": false,
+      "confidence": 100,
+      "clauses": [
+        {
+          "index": 0,
+          "passed": true,
+          "reason": "The fixture includes VIOLET."
+        },
+        {
+          "index": 1,
+          "passed": false,
+          "reason": "Count evidence was rejected in this test fixture."
+        }
+      ],
+      "summary": "Test rejection and refund.",
+      "model": "human:g1e7y5r0f6f5xsapgd0d4wkqgzs4630t969r4jv0",
+      "rubricTitle": "Report color and count",
+      "clauseCount": 2
+    },
+    "assessment": null
+  },
+  "receipts": [
+    {
+      "task": "2f6c95bea05351e1b3ef0e426780945f",
+      "method": "Seal",
+      "hash": "8a992a6eacb27e9d0b1942ba23583f2989a9cb0c4745bbb3197bec2dec8c8015",
+      "height": 4652,
+      "time": 1797093801280,
+      "signer": "",
+      "commitment": "906745ff92d9871e67871026a275014ec4f0a9c12670018a6a752347467e6642"
+    },
+    {
+      "task": "2f6c95bea05351e1b3ef0e426780945f",
+      "method": "SubmitWork",
+      "hash": "ec11d628fb86e89fc96299d0be3977ec0393afe9cd71627212c870dfe4bcfe9e",
+      "height": 4653,
+      "time": 1797093806325,
+      "signer": "",
+      "commitment": "5caeaf6b475ca3de38b95ffbe7b575ed5990e60a346b435f04795d54ecc04d55"
+    },
+    {
+      "task": "2f6c95bea05351e1b3ef0e426780945f",
+      "method": "RecordHold",
+      "hash": "0262053a3b6cd93c2cbcf1732ac697f3a778ce53c5e9812c1ec2ccdb0c263910",
+      "height": 4657,
+      "time": 1797093826456,
+      "signer": "g1e7y5r0f6f5xsapgd0d4wkqgzs4630t969r4jv0",
+      "commitment": "052f16027e00eb2edc1df0162ffb32e3ad1de266ef69d236fb273b31a32ec679"
+    },
+    {
+      "task": "2f6c95bea05351e1b3ef0e426780945f",
+      "method": "RecordVerdict",
+      "hash": "11e7174b6c8525603a2d1d27140008ecee50a90e66965a68ab308ce0517d9355",
+      "height": 4660,
+      "time": 1797093841538,
+      "signer": "",
+      "commitment": "55d348808f408ae8173f43080321483de6f4ce503c2579b2308a0fe640b481e4"
+    }
+  ],
+  "reviewActivity": [
+    {
+      "signer": "g1kf05sfcvygy8g5qyvhaukkjspz0wuets7rgus9",
+      "reason": "Independent review requested for this test.",
+      "time": 1797093836669,
+      "proof": "{\"signed\":{\"chain_id\":\"dev\",\"account_number\":\"0\",\"sequence\":\"0\",\"fee\":{\"amount\":[],\"gas\":\"0\"},\"memo\":\"\",\"msgs\":[{\"type\":\"sign/MsgSignData\",\"value\":{\"signer\":\"g1kf05sfcvygy8g5qyvhaukkjspz0wuets7rgus9\",\"data\":\"Keep escrow on hold for gno.land/r/g1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsqf5/proofcircuit task 2f6c95bea05351e1b3ef0e426780945f. Submission 5caeaf6b475ca3de38b95ffbe7b575ed5990e60a346b435f04795d54ecc04d55. Referral 052f16027e00eb2edc1df0162ffb32e3ad1de266ef69d236fb273b31a32ec679. Reason: Independent review requested for this test. | Nonce 43a77a24-94bb-4b8e-b1fe-75e5ef3589a2 | Expires 1797094071797\",\"origin\":\"http://127.0.0.1:3100\",\"purpose\":\"rubric/ReviewHold\"}}]},\"signature\":{\"pubKey\":{\"typeUrl\":\"/tm.PubKeySecp256k1\",\"value\":\"Ao/gMC4cARTPfEVcdLbg3k+Xr8BrbxeUTYUajWTLKYOC\"},\"signature\":\"Y8HBDfJu8uwLD1Fg1QqI2MfK6yqXL8gjY5o5BX6Oo4Uub0US4RPs3v1ykERXFOYeq+RD4EFyeJT1sN4eEKqY9A==\"}}",
+      "kind": "note"
+    }
+  ]
+}

@@ -82,6 +82,7 @@ const schema = `
     CREATE INDEX IF NOT EXISTS jobs_due ON verification_jobs(scope,status,due_at);
     CREATE INDEX IF NOT EXISTS evidence_hash ON evidence(scope,hash);
     CREATE INDEX IF NOT EXISTS receipts_hash ON receipts(scope,hash);
+    CREATE INDEX IF NOT EXISTS receipts_recent_method ON receipts(scope,method,height DESC);
     CREATE INDEX IF NOT EXISTS hold_signer ON notes(scope,signer,task);
 
 `;
@@ -360,12 +361,13 @@ export async function saveNote(scope: string, task: string, nonce: string, note:
   );
 }
 
-export function holdNotes(scope: string, task: string) {
+export async function holdNotes(scope: string, task: string, limit = Number.MAX_SAFE_INTEGER) {
   return rows<HoldNote>(
-    "SELECT signer,reason,time,proof FROM notes WHERE scope=? AND task=? ORDER BY time",
+    "SELECT signer,reason,time,proof FROM notes WHERE scope=? AND task=? ORDER BY time DESC, nonce DESC LIMIT ?",
     scope,
     task,
-  );
+    limit,
+  ).then((notes) => notes.reverse());
 }
 
 export function monitorState(scope: string) {
@@ -500,11 +502,21 @@ export async function indexAnalytics(scope: string, feeBps: number) {
     COUNT(CASE WHEN state='SETTLED' THEN 1 END) AS paid_count,
     AVG(CASE WHEN method='ai' THEN confidence END) AS confidence FROM task_index WHERE scope=?`, feeBps, scope);
   if (!projection) throw new Error("Task projection unavailable.");
-  const buckets = await rows<{label:string; count:number}>(`SELECT COALESCE(category,'Uncategorized') AS label,COUNT(*) AS count
-    FROM task_index WHERE scope=? GROUP BY COALESCE(category,'Uncategorized')`, scope);
+  const [buckets, timing] = await Promise.all([
+    rows<{label:string; count:number}>(`SELECT COALESCE(category,'Uncategorized') AS label,COUNT(*) AS count
+      FROM task_index WHERE scope=? GROUP BY COALESCE(category,'Uncategorized')`, scope),
+    first<{samples:number; mean_ms:number|null}>(`WITH recent_verdicts AS (
+      SELECT task,time FROM receipts WHERE scope=? AND method='RecordVerdict' ORDER BY height DESC LIMIT 100
+    )
+    SELECT COUNT(*) AS samples, AVG(v.time-s.time) AS mean_ms
+    FROM recent_verdicts v JOIN receipts s ON s.scope=? AND s.task=v.task AND s.method='SubmitWork'
+    WHERE v.time>=s.time`, scope, scope),
+  ]);
   const numberFields = Object.fromEntries(Object.entries(projection).map(([key,value])=>[key,Number(value)])) as typeof projection;
   return {...numberFields, confidence: projection.confidence == null ? null : Math.round(Number(projection.confidence)),
     approval: projection.decided ? Math.round(Number(projection.paid_count) * 100 / Number(projection.decided)) : null,
+    meanVerdictMs: timing?.mean_ms == null ? null : Math.round(Number(timing.mean_ms)),
+    verdictTimingSamples: Number(timing?.samples ?? 0),
     categories: buckets.map(row => [row.label, row.count] as [string,number])};
 }
 

@@ -1,5 +1,5 @@
 import { readFile, stat } from "node:fs/promises";
-import { parseBundle, verifyBundle } from "../lib/proof";
+import { parseBundle, verifyBundle, verifyReviewActivity } from "../lib/proof";
 
 async function main() {
   const path = process.argv[2];
@@ -9,10 +9,24 @@ async function main() {
   if (!bundle) throw new Error("Invalid Rubric proof bundle.");
   const results = verifyBundle(bundle);
   console.table(results);
+  const trail = verifyReviewActivity(bundle);
+  if (trail.length) {
+    console.table(
+      trail.map(({ record, signature }) => ({
+        kind: record.kind,
+        signer: record.signer,
+        status: signature ? "matching signature" : "unverified signature",
+      })),
+    );
+  }
   console.log(
     "Offline verification checks evidence against the supplied digests. Check those digests against the referenced Gno.land realm independently.",
   );
-  if (results.some((item) => item.status === "mismatch" || item.status === "missing")) process.exitCode = 2;
+  if (
+    results.some((item) => item.status === "mismatch" || item.status === "missing") ||
+    trail.some((item) => !item.signature)
+  )
+    process.exitCode = 2;
 }
 main().catch((error) => {
   console.error(error.message);

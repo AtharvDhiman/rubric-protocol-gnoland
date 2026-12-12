@@ -18,4 +18,6 @@ The package was uploaded in block 1,801,428 via the [deployment receipt](https:/
 
 Export a proof bundle before clearing local state. Use an encrypted, non-public `pg_dump --format=custom` backup from the direct Neon endpoint for operational recovery. Test restoration into a separate database before switching the production connection. Restore evidence may also be republished through the app after matching live commitments. The app never points at temporary storage on Vercel.
 
+The local backup drill used a scratch PostgreSQL database and verified that all three test review records survived a custom-format dump and restore. Exported review messages contain wallet signatures for independent checking. The evidence recovery endpoint restores commitment-matched rubric, submission, hold and verdict evidence. Review history is restored by restoring the database.
+
 If a web release breaks a flow, promote the last verified production deployment in Vercel. Existing additive tables can remain in place. Check the live health and package state after rollback. Never restore or redeploy a stateful realm as part of a web rollback.

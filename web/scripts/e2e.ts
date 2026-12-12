@@ -1,4 +1,4 @@
-import { prepareAgentSubmission } from "../lib/agent-sdk";
+import { RubricClient } from "../lib/agent-sdk";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { keyAddress, runKey, verifierKey, type KeyNames } from "../lib/server/gnokey";
@@ -10,6 +10,7 @@ import { ripemd160 } from "@noble/hashes/legacy.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { canonicalBytes, signDoc } from "../lib/server/notes";
 import { transactionHash, noteText, type TaskView } from "../lib/circuit";
+import { verifyReviewActivity } from "../lib/proof";
 
 const api = process.env.E2E_API ?? "http://127.0.0.1:3100/api/circuit";
 const token = process.env.RUBRIC_OPERATOR_TOKEN;
@@ -29,6 +30,7 @@ async function main() {
   assert.equal(initial.ready, true);
   const { rpc, chainId, realm } = initial.network;
   assert.equal(chainId, "dev", "This suite only funds local fixture accounts.");
+  const sdk = new RubricClient(new URL(api).origin);
   const admin = verifierKey();
   assert.ok(admin, "Configure the funded local fixture key.");
   assert.equal(await keyAddress(admin), initial.config.admin);
@@ -96,6 +98,7 @@ async function main() {
       });
       assert.equal(response.status, 200, await response.text());
     }
+    return tx;
   };
   const get = async (id: string): Promise<TaskView> => {
     const response = await fetch(`${api}?id=${id}`);
@@ -133,14 +136,21 @@ async function main() {
   assert.equal((await get(id)).status, "OPEN");
   await assert.rejects(call(poster, "Seal", [id, hashRubricHex(rubric), String(deadline), String(bounty)], bounty));
   assert.equal((await post("rubric", id, { ...rubric, title: "Changed" })).status, 409);
-  await publish("rubric", id, rubric);
+  const recovery = { rubric, submission: null, hold: null, verdict: null };
+  assert.equal((await post("recover", id, { ...recovery, rubric: { ...rubric, title: "Changed" } })).status, 409);
+  await publish("recover", id, recovery);
+  assert.deepEqual((await get(id)).rubric, rubric);
   await assert.rejects(call(poster, "SubmitWork", [id, submissionHash]));
   await assert.rejects(call(poster, "Reclaim", [id]));
-  await call(worker, "SubmitWork", prepareAgentSubmission(id,content).args);
+  const submitted = await sdk.submit(id, content, {
+    submit: (request) => call(worker, request.method, request.args, request.amount),
+  });
+  assert.equal(submitted.hash, submissionHash);
+  assert.ok(submitted.transactionHash);
   await assert.rejects(call(worker, "SubmitWork", [id, submissionHash]));
   await assert.rejects(call(worker, "RecordVerdict", [id, submissionHash, "1".repeat(64), "true", "100"]));
   assert.equal((await post("submission", id, "Other text")).status, 409);
-  await publish("submission", id, content);
+  await sdk.publish(id, content, submitted.transactionHash);
   assert.equal((await post("verify", id)).status, 401);
   assert.equal((await get(id)).submission, content);
   console.log(
@@ -224,6 +234,15 @@ async function main() {
   assert.equal(trail.receipts[2].signer, reviewerAddress);
   assert.equal(rejected.status, "REFUNDED");
   assert.equal(rejected.verdict?.outcome, "rejected");
+  const { bundle: reviewProof, checks, reviewActivity: reviewTrail } = await sdk.proof(id);
+  assert.equal(checks.length, 4);
+  assert.ok(checks.every((item) => item.status === "matching"));
+  assert.equal(reviewTrail.length, 1);
+  assert.equal(reviewTrail[0].record.signer, signer);
+  assert.ok(reviewTrail[0].signature);
+  reviewTrail[0].record.reason = "Tampered archive";
+  assert.equal(verifyReviewActivity(reviewProof)[0].signature, null);
+  console.log(`PASS restored criteria and verified signed review export for local task ${id}`);
   await assert.rejects(call(reviewer, "RecordVerdict", [id, submissionHash, hash, "false", "100"]));
   console.log("PASS pause guard, signed hold, human rejection, refund and replay prevention");
 

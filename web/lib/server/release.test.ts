@@ -6,11 +6,15 @@ import {
   consumeDailyQuota,
   dueSubmissions,
   enqueue,
+  holdNotes,
+  indexAnalytics,
   indexTask,
   jobStatus,
   readEvidence,
+  putReceipt,
   retryDelay,
   saveEvidence,
+  saveNote,
   taskPage,
   resetRetry,
 } from "./storage";
@@ -20,6 +24,12 @@ import { reviewHoldHash } from "../review";
 import { githubCriteria } from "./github-evidence";
 import { runVerdict } from "../verifier";
 import { mutationError } from "./request-policy";
+import { secp256k1 } from "@noble/curves/secp256k1.js";
+import { ripemd160 } from "@noble/hashes/legacy.js";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { base64, bech32 } from "@scure/base";
+import { disputePurpose, disputeText } from "../circuit";
+import { canonicalBytes, signDoc, verifyArchivedReview, type ArchivedReview } from "../signed-review";
 
 const realm = "gno.land/r/demo/proofcircuit";
 const poster = "g1r95r4puygzu4ktlxml797y85mmf367ysflkwxm";
@@ -64,6 +74,70 @@ beforeAll(() => {
 });
 
 describe("production safety contracts", () => {
+  it("reports elapsed verdict time only for indexed submission and verdict pairs", async () => {
+    const scope = "timing";
+    const receipt = { task: "d".repeat(32), hash: "0".repeat(64), height: 10, signer: poster,
+      commitment: "e".repeat(64), method: "RecordVerdict", time: 12000 };
+    await putReceipt(scope, receipt);
+    await putReceipt("other-realm", { ...receipt, method: "SubmitWork", time: 10000 });
+    expect(await indexAnalytics(scope, 200)).toMatchObject({meanVerdictMs:null,verdictTimingSamples:0});
+    await putReceipt(scope, { ...receipt, height: 9, method: "SubmitWork", time: 9000 });
+    expect(await indexAnalytics(scope, 200)).toMatchObject({meanVerdictMs:3000,verdictTimingSamples:1});
+  });
+
+  it("bounds recent signed-note exports while preserving the full task history", async () => {
+    const scope = "archive";
+    const task = "a".repeat(32);
+    const note = { signer: poster, reason: "Review record", proof: "{}", time: 1000 };
+    await saveNote(scope, task, "first", note);
+    await saveNote(scope, task, "third", { ...note, time: 3000 });
+    await saveNote(scope, task, "second", { ...note, time: 2000 });
+    expect((await holdNotes(scope, task, 2)).map((item) => item.time)).toEqual([2000, 3000]);
+    expect((await holdNotes(scope, task)).map((item) => item.time)).toEqual([1000, 2000, 3000]);
+  });
+
+  it("validates archived party disputes against the realm, submission and signed purpose", () => {
+    const bundle = fixture();
+    const secret = secp256k1.utils.randomSecretKey();
+    const publicKey = secp256k1.getPublicKey(secret);
+    const signer = bech32.encode("g", bech32.toWords(ripemd160(sha256(publicKey))));
+    const task = { ...bundle.task, poster: signer, holdHash: "3".repeat(64) };
+    const time = 1_750_000_000_000;
+    const nonce = "c0104825-22d1-4246-a3cf-ff0faf47f237";
+    const origin = "https://rubric.example";
+    const reason = "Review the archived work.";
+    const signed = signDoc(
+      bundle.network.chainId,
+      origin,
+      signer,
+      disputeText(realm, task, reason, nonce, time + 240_000),
+      disputePurpose,
+    );
+    const signature = {
+      pubKey: { typeUrl: "/tm.PubKeySecp256k1", value: base64.encode(publicKey) },
+      signature: base64.encode(secp256k1.sign(canonicalBytes(signed), secret)),
+    };
+    const record: ArchivedReview = {
+      kind: "dispute",
+      signer,
+      reason,
+      time,
+      proof: JSON.stringify({ signed, signature }),
+    };
+    expect(verifyArchivedReview(record, task, bundle.network)).toEqual({ origin, nonce });
+    expect(verifyArchivedReview({ ...record, kind: "note" }, task, bundle.network)).toBeNull();
+    expect(verifyArchivedReview(record, { ...task, submissionHash: "a".repeat(64) }, bundle.network)).toBeNull();
+    expect(verifyArchivedReview(record, task, { ...bundle.network, chainId: "onyx-1" })).toBeNull();
+    expect(verifyArchivedReview(record, { ...task, poster }, bundle.network)).toBeNull();
+    expect(
+      verifyArchivedReview(
+        { ...record, proof: record.proof.replace(origin, "https://other.example") },
+        task,
+        bundle.network,
+      ),
+    ).toBeNull();
+  });
+
   it("fails over only to a synchronized RPC for the expected chain", async () => {
     const calls: string[] = [];
     const nodes = rpcOrigins("onyx-1", "https://gno.rpc.testnet.cumulo.me");
@@ -186,16 +260,14 @@ describe("production safety contracts", () => {
   });
 
   it("uses the fixed GitHub API and records missing public evidence as uncertain", async () => {
-    const fetcher = vi
-      .fn<typeof fetch>()
-      .mockResolvedValue(
-        Response.json({
-          merged: true,
-          merge_commit_sha: "a".repeat(40),
-          head: { sha: "b".repeat(40) },
-          changed_files: 1,
-        }),
-      );
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
+      Response.json({
+        merged: true,
+        merge_commit_sha: "a".repeat(40),
+        head: { sha: "b".repeat(40) },
+        changed_files: 1,
+      }),
+    );
     const checks = await githubCriteria(
       ["GitHub merged pull request: owner/project"],
       "GitHub pull request: https://github.com/owner/project/pull/12",

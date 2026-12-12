@@ -10,7 +10,7 @@ The app displays the rubric, work, review reason and verdict only after their ca
 
 [Production app](https://rubric-protocol-gnoland.vercel.app/) · [Guided demo](https://rubric-protocol-gnoland.vercel.app/demo) · [Proof Explorer](https://rubric-protocol-gnoland.vercel.app/proof)
 
-Proof bundles can be verified in the browser or offline with `cd web` and `npm run verify:proof -- path/to/proof.json`. A matching bundle digest verifies its bytes against the supplied commitments. Check these commitments independently on the chain. The [local settlement example](docs/local-proof-example.json) came from a completed bounty on the development validator.
+Proof bundles can be verified in the browser or offline with `cd web` and `npm run verify:proof -- path/to/proof.json`. The explorer also checks signatures on recent hold notes and review requests. Check the commitments independently on the chain. The [local settlement example](docs/local-proof-example.json) came from a completed payout on the development validator. Select **Load a local validator example** in [Proof Explorer](https://rubric-protocol-gnoland.vercel.app/proof) to verify a separate [signed refund proof](web/public/examples/local-review-proof.json).
 
 ## Screenshots
 

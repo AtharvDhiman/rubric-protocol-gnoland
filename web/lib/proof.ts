@@ -9,6 +9,9 @@ import {
 } from "./circuit";
 import { hashRubricHex, hashSubmissionHex, hashVerdictHex } from "./hash";
 import { reviewHoldHash } from "./review";
+import { archivedReviewSchema, verifyArchivedReview } from "./signed-review";
+
+export const proofNoteLimit = 20;
 
 const receiptSchema = z.object({
   task: z.string().max(32),
@@ -38,6 +41,10 @@ const bundleSchema = z.object({
     assessment: z.unknown().optional(),
   }),
   receipts: z.array(receiptSchema).max(10),
+  reviewActivity: z
+    .array(archivedReviewSchema)
+    .max(proofNoteLimit + 2)
+    .optional(),
 });
 
 export type ProofBundle = z.infer<typeof bundleSchema>;
@@ -95,6 +102,13 @@ export function verifyBundle(bundle: ProofBundle): ProofCheck[] {
         : actual === digest
           ? "matching"
           : "mismatch",
+  }));
+}
+
+export function verifyReviewActivity(bundle: ProofBundle) {
+  return (bundle.reviewActivity ?? []).map((record) => ({
+    record,
+    signature: verifyArchivedReview(record, bundle.task, bundle.network),
   }));
 }
 

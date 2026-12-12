@@ -9,7 +9,7 @@ Base URL [Rubric production](https://rubric-protocol-gnoland.vercel.app). These 
 | `GET /api/circuit?view=mine&viewer=…` | Read indexed activity for a wallet. |
 | `GET /api/circuit?view=review&viewer=…` | Read held bounties for a realm-authorized reviewer. Signing checks still apply. |
 | `GET /api/proof?q=…&cursor=…` | Search an exact ID, address, transaction hash or commitment. |
-| `GET /api/proof?id=…` | Get a portable proof bundle with current chain commitments. |
+| `GET /api/proof?id=…` | Get a portable proof bundle with current chain commitments and recent signed review activity. |
 | `GET /api/circuit/health` | Read storage and environment readiness without model calls. |
 | `POST /api/circuit` | Publish evidence after chain confirmation. The server rehashes it. |
 | `GET /api/circuit/monitor?work=index` | Authenticated receipt and task index recovery. Use `work=verify` for the verification queue. |
@@ -39,5 +39,7 @@ If the worker supplied a transaction hash, include it as a hint for receipt look
 ```
 
 The sample uses a format-only ID. The live write returns a task record only when its submission digest matches. HTTP 409 means the chain state or evidence differs and should be rechecked. HTTP 429 requests a delayed retry. HTTP 503 means the configured dependency could not be reached. Operator-only `verify`, `retry` and `monitor` commands are kept separate from the wallet adapter. Try the SDK-signed request preparation in the local integration suite via `npm run test:e2e`.
+
+`RubricClient.proof(id)` returns the bundle, the commitment checks and the signature checks for its `reviewActivity`. Bundles include up to 20 recent signed hold notes and both parties' signed review requests when present. The signature binds the signer, realm, submission and signing origin. Chain receipts establish the escrow decision. To recover missing public evidence, send `{action:"recover", id, value:bundle.evidence}` with the commitment values that match the configured live realm.
 
 For public GitHub work the submission can include `GitHub pull request: https://github.com/owner/repo/pull/123` on its own line. Use the editable GitHub template to bind the target repository and issue in the sealed rubric. The supported check formats are `GitHub merged pull request: owner/repo`, `GitHub closes issue: owner/repo#123`, `GitHub passing checks: owner/repo` and `GitHub changed file: owner/repo path/to/file`.

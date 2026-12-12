@@ -1,6 +1,6 @@
 import { idPattern, parseSubmission, transactionHash, type CircuitNetwork, type TaskView } from "./circuit";
 import { hashSubmissionHex } from "./hash";
-import { parseBundle, verifyBundle } from "./proof";
+import { parseBundle, verifyBundle, verifyReviewActivity } from "./proof";
 
 export type AgentWallet = {
   submit(request: {
@@ -26,7 +26,8 @@ export class RubricClient {
     private readonly fetcher: typeof fetch = fetch,
   ) {
     const url = new URL(origin);
-    if (url.protocol !== "https:" && !(url.protocol === "http:" && url.hostname === "127.0.0.1"))
+    const loopback = ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname);
+    if (url.protocol !== "https:" && !(url.protocol === "http:" && loopback))
       throw new Error("Use HTTPS or the local validator application.");
     this.origin = url.origin;
   }
@@ -64,7 +65,7 @@ export class RubricClient {
     const data = await this.request<{ proof: unknown }>("/api/proof?id=" + id);
     const bundle = parseBundle(data.proof);
     if (!bundle) throw new Error("Unrecognized proof bundle.");
-    return { bundle, checks: verifyBundle(bundle) };
+    return { bundle, checks: verifyBundle(bundle), reviewActivity: verifyReviewActivity(bundle) };
   }
 
   // Publishing is idempotent and can be retried after a delayed confirmation.

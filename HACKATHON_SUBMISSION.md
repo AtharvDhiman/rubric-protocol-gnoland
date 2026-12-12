@@ -17,7 +17,7 @@ Each bounty combines criterion-level evidence, a signed exception path and a dow
 - **0:00–0:25** Open the live site and explain sealed criteria. Show the actual network status.
 - **0:25–0:55** Open the simulation, choose a funded practice bounty and submit the report.
 - **0:55–1:25** Show literal checks, the uncertainty path and signed independent review concepts.
-- **1:25–2:05** Open a verified proof from the local validator in the workspace. Download the JSON and independently rehash it. Explain the public evidence and trust model.
+- **1:25–2:05** In Proof Explorer, select **Load a local validator example**. Show the signed hold note and refund receipts, then download the JSON and independently verify its commitments and signature.
 - **2:05–2:40** If the public realm is callable and a real testnet record exists, open its actual transaction receipts and payout. While pending, show the package status and label local verification clearly.
 - **2:40–3:00** Show the API, SDK, repository and known limitations. Explain the next version candidates for milestones and challenge periods.
 

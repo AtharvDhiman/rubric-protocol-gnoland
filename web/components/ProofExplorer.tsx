@@ -4,7 +4,14 @@ import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { Download, ExternalLink, FileCheck2, Printer, Search } from "lucide-react";
 import { gnot, parseRubric, type Task } from "@/lib/circuit";
-import { parseBundle, receiptURL, transfers, verifyBundle, type ProofBundle } from "@/lib/proof";
+import {
+  parseBundle,
+  receiptURL,
+  transfers,
+  verifyBundle,
+  verifyReviewActivity,
+  type ProofBundle,
+} from "@/lib/proof";
 import type { VerdictResult } from "@/lib/verifier";
 
 const labels = {
@@ -43,11 +50,12 @@ export function ProofExplorer({ id }: { id?: string }) {
     reviews: number;
   } | null>(null);
   const [bundle, setBundle] = useState<ProofBundle | null>(null);
-  const [imported, setImported] = useState<ProofBundle | null>(null);
+  const [imported, setImported] = useState<{ bundle: ProofBundle; example: boolean } | null>(null);
   const [error, setError] = useState("");
   const [importError, setImportError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(true);
+  const [importBusy, setImportBusy] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -57,8 +65,11 @@ export function ProofExplorer({ id }: { id?: string }) {
       .then(async (response) => {
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || "Proof is unavailable.");
-        if (id) setBundle(parseBundle(data.proof));
-        else {
+        if (id) {
+          const proof = parseBundle(data.proof);
+          if (!proof) throw new Error("The server returned an unreadable proof.");
+          setBundle(proof);
+        } else {
           setTasks(data.tasks || []);
           setNext(data.nextCursor || "");
           setActivity(data.activity || null);
@@ -87,27 +98,46 @@ export function ProofExplorer({ id }: { id?: string }) {
     setQuery(value);
     setCursor("");
   }
-  async function readFile(file: File | undefined) {
+  async function importProof(read: () => Promise<unknown>, example = false) {
     setImportError("");
     setNotice("");
     setImported(null);
-    if (!file) return;
+    setImportBusy(true);
     try {
-      if (file.size > 300_000) throw new Error("The proof file exceeds 300 KB.");
-      const parsed = parseBundle(JSON.parse(await file.text()));
+      const result = await read();
+      if (result === null) return;
+      const parsed = parseBundle(result);
       if (!parsed) throw new Error("This file is not a supported proof bundle.");
-      setImported(parsed);
+      setImported({ bundle: parsed, example });
     } catch (cause) {
       setImportError(cause instanceof Error ? cause.message : "Unable to load proof bundle.");
+    } finally {
+      setImportBusy(false);
     }
   }
 
+  function readFile(file: File | undefined) {
+    return importProof(async () => {
+      if (!file) return null;
+      if (file.size > 300_000) throw new Error("The proof file exceeds 300 KB.");
+      return JSON.parse(await file.text());
+    });
+  }
+
+  function loadExample() {
+    return importProof(async () => {
+      const response = await fetch("/examples/local-review-proof.json", { signal: AbortSignal.timeout(8000) });
+      if (!response.ok) throw new Error("The local proof example could not be loaded.");
+      return response.json();
+    }, true);
+  }
+
   async function restore() {
-    if (!imported) return;
+    if (!imported || imported.example) return;
     setNotice("");
     setImportError("");
     try {
-      const { task, evidence } = imported;
+      const { task, evidence } = imported.bundle;
       const response = await fetch("/api/circuit", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -205,8 +235,16 @@ export function ProofExplorer({ id }: { id?: string }) {
         </p>
         <label>
           Proof JSON{" "}
-          <input type="file" accept="application/json,.json" onChange={(e) => void readFile(e.target.files?.[0])} />
+          <input
+            type="file"
+            accept="application/json,.json"
+            disabled={importBusy}
+            onChange={(e) => void readFile(e.target.files?.[0])}
+          />
         </label>
+        <button className="button outline" type="button" disabled={importBusy} onClick={() => void loadExample()}>
+          Load a local validator example
+        </button>
         {importError && (
           <p role="alert" className="fault message">
             {importError}
@@ -217,7 +255,7 @@ export function ProofExplorer({ id }: { id?: string }) {
             {notice}
           </p>
         )}
-        {imported && (
+        {imported && !imported.example && (
           <>
             <button type="button" className="button outline" onClick={() => void restore()}>
               Restore evidence that matches the live realm
@@ -225,13 +263,14 @@ export function ProofExplorer({ id }: { id?: string }) {
           </>
         )}
       </section>
-      {imported && <Certificate bundle={imported} live={false} />}
+      {imported && <Certificate bundle={imported.bundle} live={false} />}
     </div>
   );
 }
 
 function Certificate({ bundle, live }: { bundle: ProofBundle; live: boolean }) {
   const checks = verifyBundle(bundle);
+  const activity = verifyReviewActivity(bundle);
   const { task, evidence, network, receipts } = bundle;
   const rubric = parseRubric(evidence.rubric);
   const amounts = transfers(bundle);
@@ -311,6 +350,28 @@ function Certificate({ bundle, live }: { bundle: ProofBundle; live: boolean }) {
           )}
         </section>
       ))}
+      {activity.length > 0 && (
+        <section className="proof-check">
+          <h3>Recent signed review activity</h3>
+          <p>Wallet signatures bind these messages to the bounty. Settlement is recorded in the chain receipts.</p>
+          <ul>
+            {activity.map(({ record, signature }, index) => (
+              <li key={`${record.kind}:${record.signer}:${index}`}>
+                <strong>{record.kind === "note" ? "Signed hold note" : "Party review request"}</strong>
+                {signature ? (
+                  <>
+                    <p>{record.reason}</p>
+                    <code>{record.signer}</code>
+                    <small>Signature matches · Signed for {signature.origin}</small>
+                  </>
+                ) : (
+                  <p>Signature could not be verified against this bounty.</p>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <h3>Transaction references</h3>
       {receipts.length ? (
         <ul>
