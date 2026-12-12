@@ -15,7 +15,8 @@ const checkBrowser = async (browserType, options, width) => {
     });
     async function visit(route) {
       const response = await page.goto(site + route, { waitUntil: "domcontentloaded" });
-      assert.equal(response?.status(), 200);
+      const status = response?.status();
+      assert.ok(status === 200 || status === 304, `Expected a page or cached response for ${route}; got ${status}`);
       await page.locator("h1").first().waitFor();
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
     }
