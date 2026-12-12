@@ -99,6 +99,8 @@ export async function GET(request: Request) {
       if (!evidenceStorageAvailable()) return error("Bounty signing requires a writable evidence database.", 503);
       return reply(await walletFunds(viewer));
     }
+    const pending = net.chainId === "onyx-1" && (await awaitingRealmApproval().catch(() => false));
+    if (pending) return offline(true);
     const [now, config, stats, detail, reviewer, funds] = await Promise.all([
       chainTime(),
       getSettings(),
@@ -141,9 +143,6 @@ export async function GET(request: Request) {
         : {}),
     });
   } catch {
-    if (net.chainId === "onyx-1" && (await awaitingRealmApproval().catch(() => false))) {
-      return offline(true);
-    }
     return error("The Gno.land realm or the evidence database is unavailable.", 503);
   }
 }

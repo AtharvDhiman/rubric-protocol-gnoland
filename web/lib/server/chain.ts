@@ -29,12 +29,21 @@ export const scope = () => {
 const realmPath = /^gno\.land\/r\/[a-z0-9][a-z0-9_]*(?:\/[a-z][a-z0-9_]*)+$/;
 
 let verifiedUntil = 0;
+let rpcCheck: Promise<void> | undefined;
 let blockTime = 0;
 let height = 0;
 async function checkedRPC() {
   const net = network();
   if (!realmPath.test(net.realm)) throw new Error("Realm is not configured.");
   if (Date.now() < verifiedUntil) return net;
+  rpcCheck ??= checkStatus(net).finally(() => {
+    rpcCheck = undefined;
+  });
+  await rpcCheck;
+  return net;
+}
+
+async function checkStatus(net: CircuitNetwork) {
   const response = await fetch(`${net.rpc.replace(/\/$/, "")}/status`, {
     cache: "no-store",
     signal: AbortSignal.timeout(6000),
@@ -48,7 +57,6 @@ async function checkedRPC() {
   blockTime = Date.parse(status.result?.sync_info?.latest_block_time) / 1000;
   if (!Number.isFinite(blockTime)) throw new Error("The chain clock could not be verified.");
   verifiedUntil = Date.now() + 2500;
-  return net;
 }
 
 export async function chainTime() {
