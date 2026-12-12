@@ -56,22 +56,24 @@ const checkBrowser = async (browserType, options, width) => {
       return !video.seeking && video.currentTime < 1 && !video.paused;
     });
     await page.getByRole("button", { name: "Pause motion" }).click();
-    const garage = page.locator(".proof-feature-art");
-    await garage.scrollIntoViewIfNeeded();
-    await page.waitForFunction(() =>
-      document.querySelector(".proof-feature-art").style.getPropertyValue("--garage-progress"),
-    );
-    const garageProgress = await garage.evaluate((section) => section.style.getPropertyValue("--garage-progress"));
-    await page.evaluate(() => window.scrollBy(0, 175));
-    await page.waitForFunction(
-      (initial) =>
-        document.querySelector(".proof-feature-art").style.getPropertyValue("--garage-progress") !== initial,
-      garageProgress,
-    );
     await page.emulateMedia({ reducedMotion: "reduce" });
-    await page.waitForFunction(
-      () => document.querySelector(".proof-feature-art").style.getPropertyValue("--garage-progress") === "0.5",
-    );
+    const garage = page.locator(".garage-rollout");
+    await garage.scrollIntoViewIfNeeded();
+    assert.equal(await garage.getAttribute("src"), null);
+    await page.getByRole("button", { name: "Roll car forward" }).click();
+    await page.getByRole("button", { name: "Pause rollout" }).waitFor();
+    await page.waitForFunction(() => document.querySelector(".garage-rollout").currentTime > 0.4);
+    await page.getByRole("button", { name: "Pause rollout" }).click();
+    await page.getByRole("button", { name: "Resume rollout" }).click();
+    await garage.evaluate((video) => {
+      video.currentTime = video.duration - 0.2;
+    });
+    await page.getByRole("button", { name: "Replay rollout" }).click();
+    await page.waitForFunction(() => {
+      const video = document.querySelector(".garage-rollout");
+      return !video.seeking && !video.paused && video.currentTime < 1;
+    });
+    await page.getByRole("button", { name: "Pause rollout" }).click();
     if (width <= 760) {
       const openMenu = page.getByRole("button", { name: "Open navigation" });
       const navigation = page.getByRole("navigation", { name: "Primary navigation" });

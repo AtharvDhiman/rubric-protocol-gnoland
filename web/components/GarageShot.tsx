@@ -1,53 +1,97 @@
 "use client";
 
-import Image from "next/image";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { Pause, Play, RotateCcw } from "lucide-react";
+
+const labels = {
+  idle: "Roll car forward",
+  playing: "Pause rollout",
+  paused: "Resume rollout",
+  finished: "Replay rollout",
+};
 
 export function GarageShot() {
-  const scene = useRef<HTMLDivElement>(null);
+  const video = useRef<HTMLVideoElement>(null);
+  const intent = useRef<"automatic" | "play" | "pause">("automatic");
+  const syncPlayback = useRef<() => void>(() => {});
+  const [phase, setPhase] = useState<keyof typeof labels>("idle");
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
-    const element = scene.current;
-    if (!element) return;
+    const media = video.current;
+    if (!media) return;
     const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-    let frame = 0;
+    let coverage = 0;
 
-    function update() {
-      frame = 0;
-      if (!element) return;
-      const rect = element.getBoundingClientRect();
-      const progress = reduced.matches
-        ? 0.5
-        : Math.min(1, Math.max(0, (window.innerHeight - rect.top) / (window.innerHeight + rect.height)));
-      element.style.setProperty("--garage-progress", String(progress));
-    }
-    function schedule() {
-      if (!frame) frame = requestAnimationFrame(update);
-    }
-
-    const observer = new IntersectionObserver(([entry]) => {
-      if (entry.isIntersecting) {
-        schedule();
-        window.addEventListener("scroll", schedule, { passive: true });
-      } else {
-        window.removeEventListener("scroll", schedule);
+    function sync() {
+      if (!media || media.error) return;
+      const auto = intent.current === "automatic" && coverage >= 0.4 && !reduced.matches && !media.ended;
+      if (!coverage || document.hidden || !(intent.current === "play" || auto)) {
+        media.pause();
+        return;
       }
-    });
-    observer.observe(element);
-    reduced.addEventListener("change", schedule);
-    window.addEventListener("resize", schedule);
+      if (!media.hasAttribute("src")) media.src = "/garage-rollout.mp4";
+      void media.play().catch(() => {});
+    }
+
+    syncPlayback.current = sync;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        coverage = entry.intersectionRatio;
+        sync();
+      },
+      { threshold: [0, 0.4] },
+    );
+    observer.observe(media);
+    reduced.addEventListener("change", sync);
+    document.addEventListener("visibilitychange", sync);
     return () => {
+      syncPlayback.current = () => {};
       observer.disconnect();
-      cancelAnimationFrame(frame);
-      reduced.removeEventListener("change", schedule);
-      window.removeEventListener("scroll", schedule);
-      window.removeEventListener("resize", schedule);
+      reduced.removeEventListener("change", sync);
+      document.removeEventListener("visibilitychange", sync);
+      media.pause();
     };
   }, []);
 
   return (
-    <div ref={scene} className="proof-feature-art" aria-hidden="true">
-      <Image src="/pit-garage.webp" alt="" fill unoptimized />
+    <div className="proof-feature-art">
+      <video
+        ref={video}
+        className="garage-rollout"
+        poster="/garage-rollout-poster.webp"
+        muted
+        playsInline
+        preload="none"
+        aria-hidden="true"
+        onPlaying={() => setPhase("playing")}
+        onPause={(event) => setPhase(event.currentTarget.ended ? "finished" : "paused")}
+        onEnded={() => {
+          intent.current = "pause";
+          setPhase("finished");
+        }}
+        onError={() => setFailed(true)}
+      />
+      {!failed && (
+        <button
+          className="button outline garage-motion"
+          type="button"
+          onClick={() => {
+            intent.current = phase === "playing" ? "pause" : "play";
+            if (video.current?.ended) video.current.currentTime = 0;
+            syncPlayback.current();
+          }}
+        >
+          {phase === "playing" ? (
+            <Pause size={15} aria-hidden="true" />
+          ) : phase === "finished" ? (
+            <RotateCcw size={15} aria-hidden="true" />
+          ) : (
+            <Play size={15} aria-hidden="true" />
+          )}
+          {labels[phase]}
+        </button>
+      )}
     </div>
   );
 }

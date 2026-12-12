@@ -22,7 +22,7 @@ export function HeroRace() {
         media.pause();
         return;
       }
-      if (!media.hasAttribute("src")) media.src = "/night-circuit.mp4";
+      if (!media.hasAttribute("src")) media.src = "/night-circuit-v2.mp4";
       void media.play().catch(() => {});
     }
 
@@ -51,7 +51,7 @@ export function HeroRace() {
       <video
         ref={video}
         className="hero-race"
-        poster="/night-circuit-poster.webp"
+        poster="/night-circuit-poster-v2.webp"
         muted
         loop
         playsInline

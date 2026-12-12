@@ -82,8 +82,8 @@
 .hero {
   --hero-position: center;
   --hero-shade:
-    linear-gradient(90deg, #0b100ff5, #0b100fc9 35%, #0b100f2b 68%, transparent),
-    linear-gradient(0deg, #0d100fe6, transparent 35%);
+    linear-gradient(90deg, #0b100f 0%, #0b100fda 34%, #0b100f21 65%, transparent 87%),
+    linear-gradient(0deg, #0d100f 0%, transparent 29%);
   position: relative;
   isolation: isolate;
   overflow: hidden;
@@ -104,8 +104,9 @@
   z-index: -2;
   object-fit: cover;
   object-position: var(--hero-position);
-  transform: translateX(14%);
-  mask-image: linear-gradient(90deg, transparent, black 32%);
+  width: 94%;
+  transform: translateX(10%);
+  mask-image: linear-gradient(90deg, transparent 1%, black 34%);
 }
 
 .hero::after {
@@ -262,7 +263,6 @@
 }
 
 .proof-feature-art {
-  --garage-progress: 0.5;
   position: relative;
   min-width: 0;
   min-height: 360px;
@@ -270,32 +270,32 @@
   overflow: hidden;
 }
 
-.proof-feature-art img {
+.garage-rollout {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   object-fit: cover;
-  object-position: 59% 53%;
-  transform: translateX(calc((0.5 - var(--garage-progress)) * 6%))
-    scale(calc(1.045 + var(--garage-progress) * 0.08));
-  transform-origin: 64% 55%;
-}
-
-@media (hover: hover) and (prefers-reduced-motion: no-preference) {
-  .proof-feature-art img {
-    transition: transform 350ms ease-out;
-  }
-  .proof-feature:hover .proof-feature-art img {
-    transform: translateX(calc((0.5 - var(--garage-progress)) * 6% - 1%))
-      scale(calc(1.075 + var(--garage-progress) * 0.08));
-  }
+  object-position: 63% 56%;
 }
 
 .proof-feature-art::after {
   content: "";
   position: absolute;
   inset: 0;
-  background:
-    linear-gradient(90deg, #171d1959, transparent 35%),
-    radial-gradient(ellipse 34% 43% at calc(36% + var(--garage-progress) * 58%) 52%, #dcebd721, transparent 82%);
+  background: linear-gradient(0deg, #101410a6, transparent 32%);
   pointer-events: none;
+}
+
+.proof-feature-art .garage-motion {
+  position: absolute;
+  z-index: 1;
+  inset: auto 17px 17px auto;
+  min-height: 44px;
+  background: #0b110ded;
+  border-color: #a6b59163;
+  color: var(--paper);
+  font-size: 0.8rem;
 }
 
 .road-trip {
@@ -670,21 +670,15 @@
   }
 
   .hero {
-    --hero-position: 53% center;
-    --hero-shade: linear-gradient(
-      180deg,
-      #0b100f 0%,
-      #0b100ff0 23%,
-      #0b100fb8 38%,
-      transparent 66%,
-      #0c100de5 100%
-    );
+    --hero-position: center;
+    --hero-shade: linear-gradient(180deg, #0b100f 0%, #0b100fdf 24%, #0b100f41 48%, transparent 75%, #0b100f 100%);
   }
   .hero-race {
-    inset: auto 0 0;
-    height: 76%;
+    inset: auto auto 28px -18%;
+    width: 136%;
+    height: 58%;
     transform: none;
-    mask-image: linear-gradient(180deg, transparent, black 24%);
+    mask-image: linear-gradient(180deg, transparent, black 20%, black 74%, transparent 99%);
   }
   .hero .hero-motion {
     right: 17px;

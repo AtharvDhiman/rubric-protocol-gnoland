@@ -39,6 +39,8 @@ On Windows with WSL, set `RUBRIC_GNOKEY_WSL=1` and set `RUBRIC_GNOKEY_BIN` and `
 
 Use **Drive the circuit** to follow the car by scrolling or selecting a sector. Auto Drive stops on manual scrolling. Reduced motion snaps to each sector. The guided demo at `/demo` simulates funding, checking text, manual review, payout and refund locally.
 
+The homepage loops a muted night drive. The black car in the Proof Explorer showcase rolls forward once when visible and can be replayed. With reduced motion enabled, use the playback buttons to start either scene.
+
 New rubrics include the category in a version 2 commitment. Older tasks retain their version 1 digest and appear under Uncategorized. My Work filters the full grid before pagination and includes signed activity from the receipt index. Telemetry reports realm totals, signer configuration, gas reserves and daily request usage. The monitor screen shows queue entries, retry timing, the last heartbeat and block coverage.
 
 The monitor reads successful realm events from blocks and hashes the transaction bytes. On a fresh database it starts at block 1 for dev or the latest 21 blocks on other networks. Set `RUBRIC_FIRST_BLOCK` to the realm deployment height before starting it for full history. Transaction details link to the configured node. The wallet preflight budgets 12 million gas at the current chain rate with a 0.02 GNOT reserve floor and a 5 GNOT storage cap. Adena displays the final fees.
