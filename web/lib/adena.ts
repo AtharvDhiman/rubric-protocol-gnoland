@@ -1,0 +1,51 @@
+import type { CircuitNetwork } from "./circuit";
+import { addressPattern } from "./circuit";
+
+type Result = { status?: string; code?: number | string; message?: string; data?: Record<string, unknown> };
+type Adena = {
+  AddEstablish(name: string): Promise<Result>;
+  GetAccount(): Promise<Result>;
+  DoContract(input: { messages: object[]; networkInfo: { chainId: string; rpcUrl: string } }): Promise<Result>;
+};
+
+declare global {
+  interface Window { adena?: Adena }
+}
+
+function extension() {
+  if (!window.adena) throw new Error("Install the Adena extension and add the circuit network before connecting.");
+  return window.adena;
+}
+
+function assertSuccess(result: Result) {
+  if (result.status !== "success" && result.status !== "SUCCESS") {
+    throw new Error(typeof result.message === "string" ? result.message : "Adena declined the request.");
+  }
+  return result.data ?? {};
+}
+
+async function currentAccount(net: CircuitNetwork) {
+  const info = assertSuccess(await extension().GetAccount());
+  if (info.chainId !== net.chainId) throw new Error(`Switch Adena to chain ${net.chainId} and try again.`);
+  const address = info.address;
+  if (typeof address !== "string" || !addressPattern.test(address)) throw new Error("Adena returned an invalid Gno.land address.");
+  return address;
+}
+
+export async function connectWallet(net: CircuitNetwork) {
+  assertSuccess(await extension().AddEstablish("Rubric · Proof Circuit"));
+  return currentAccount(net);
+}
+
+export async function callRealm(net: CircuitNetwork, caller: string, func: string, args: string[], amount = 0) {
+  if (await currentAccount(net) !== caller) throw new Error("The active account changed. Reconnect Adena before signing.");
+  if (!net.realm) throw new Error("The escrow realm is unavailable.");
+  const messages = [{
+    type: "/vm.m_call", value: {
+      caller, func, pkg_path: net.realm, args,
+      send: amount ? `${amount}ugnot` : "",
+      max_deposit: "5000000ugnot",
+    },
+  }];
+  assertSuccess(await extension().DoContract({ messages, networkInfo: { chainId: net.chainId, rpcUrl: net.rpc } }));
+}

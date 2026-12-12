@@ -2,7 +2,7 @@
  * Canonical rubric hashing.
  *
  * THIS FILE IS LOAD-BEARING. The 32 bytes produced here are written into the
- * `Task` PDA at seal time and are the entire basis of the promise that the
+ * Gno.land task at seal time and are the entire basis of the promise that the
  * acceptance criteria did not change after work started. The verifier reads the
  * clauses back out of the database and re-derives this hash; if the two do not
  * match, the task is not judged at all.
@@ -92,12 +92,12 @@ export function sha256Bytes(input: string): Uint8Array {
   return sha256(new TextEncoder().encode(input));
 }
 
-/** The 32 bytes written to the Task PDA. */
+/** The 32 bytes written to the task. */
 export function hashRubric(rubric: Rubric): Uint8Array {
   return sha256Bytes(canonicalizeRubric(rubric));
 }
 
-/** Lowercase hex, no 0x prefix. The form stored in Postgres and shown in the UI. */
+/** Lowercase hex, no 0x prefix. The form stored in SQLite and shown in the UI. */
 export function toHex(bytes: Uint8Array): string {
   return Array.from(bytes)
     .map((b) => b.toString(16).padStart(2, "0"))

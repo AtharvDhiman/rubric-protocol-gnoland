@@ -6,16 +6,12 @@ import {
   buildReviewedVerdict,
   decisionApproves,
   decisionHash,
-  isReviewer,
-  parseReviewers,
-  reviewAuthMessage,
   reviewerModel,
   reviewerOfModel,
   validateDecision,
 } from "./review";
 
 const A = "4kTkVfPqXn1s8pQx9hZmR3wJdG7bN2cY6vL5tA8wHKa";
-const B = "7gRz1nQb3YtWcXe5LmP9dVhA2uJ8sKfNo4TyUiD6xBqE";
 
 const decision = (over: Record<string, unknown> = {}) => ({
   clauses: [
@@ -173,53 +169,6 @@ describe("decisionHash", () => {
         { index: 1, passed: false, reason: "No mention of green." },
       ] })))
     ).not.toBe(base);
-  });
-});
-
-describe("reviewAuthMessage", () => {
-  const p = { taskId: "t1", reviewerAddress: A, decisionHash: "ab".repeat(32), issuedAt: "2026-10-23T12:00:00.000Z" };
-
-  it("names the task, the reviewer, the ruling and the time", () => {
-    const m = reviewAuthMessage(p);
-    for (const part of [p.taskId, p.reviewerAddress, p.decisionHash, p.issuedAt]) expect(m).toContain(part);
-  });
-
-  it("says plainly that it releases or refunds escrow and is public", () => {
-    const m = reviewAuthMessage(p);
-    expect(m).toMatch(/release or refund the escrowed bounty/);
-    expect(m).toMatch(/public/);
-  });
-
-  it("is different for every input, so a signature binds all of them", () => {
-    const base = reviewAuthMessage(p);
-    expect(reviewAuthMessage({ ...p, taskId: "t2" })).not.toBe(base);
-    expect(reviewAuthMessage({ ...p, reviewerAddress: B })).not.toBe(base);
-    expect(reviewAuthMessage({ ...p, decisionHash: "cd".repeat(32) })).not.toBe(base);
-    expect(reviewAuthMessage({ ...p, issuedAt: "2026-10-23T12:00:01.000Z" })).not.toBe(base);
-  });
-});
-
-describe("parseReviewers", () => {
-  it("is empty, meaning review is OFF, when unset or blank", () => {
-    for (const v of [undefined, "", "   ", ",,,"]) expect(parseReviewers(v).addresses).toEqual([]);
-  });
-
-  it("reads commas and whitespace, and de-duplicates", () => {
-    expect(parseReviewers(`${A}, ${B}\n${A}`).addresses).toEqual([A, B]);
-  });
-
-  it("FAILS CLOSED: an invalid entry is reported and ignored, never trusted", () => {
-    const r = parseReviewers(`${A},not-a-key,0OIl,${B}`);
-    expect(r.addresses).toEqual([A, B]);
-    expect(r.invalid).toEqual(["not-a-key", "0OIl"]);
-  });
-
-  it("isReviewer is exact", () => {
-    const r = parseReviewers(A);
-    expect(isReviewer(A, r)).toBe(true);
-    expect(isReviewer(B, r)).toBe(false);
-    expect(isReviewer(A.toLowerCase(), r)).toBe(false);
-    expect(isReviewer("", r)).toBe(false);
   });
 });
 

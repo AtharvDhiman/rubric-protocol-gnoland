@@ -1,21 +1,3 @@
-/**
- * Human review of a held task: what a reviewer submits, what they sign, and what gets
- * published. Pure, and shared by the client (to build the bytes the wallet signs) and
- * the server (to verify them) - one function, so the two cannot drift. Verification
- * of the signature itself is in lib/server/review-auth.ts.
- *
- * See docs/dispute-design.md for what this is and, as importantly, what it is not.
- *
- * THE REVIEWER MARKS CLAUSES; THE OUTCOME IS DERIVED.
- * ---------------------------------------------------
- * A reviewer is not given an "approve" or "reject" button. They rule on each sealed
- * clause - pass or fail, with a reason - and the outcome follows: approved only if
- * every clause passed. That is the same rule the AI is held to, and it is the only
- * way a person can be stopped from approving a task with a failing clause, or from
- * rejecting one without saying which clause failed. Every rejection cites a sealed
- * clause because it cannot be expressed any other way.
- */
-
 import { normalizeText, sha256Bytes, stableStringify, toHex } from "./hash";
 
 export const MAX_REASON_LENGTH = 400;
@@ -48,12 +30,6 @@ export interface ReviewClause {
 export interface ReviewDecision {
   clauses: ReviewClause[];
   summary: string;
-}
-
-/** base58 ed25519 signature over `reviewAuthMessage(...)`, and when it was made. */
-export interface ReviewProof {
-  signature: string;
-  issuedAt: string;
 }
 
 export type DecisionResult =
@@ -128,68 +104,6 @@ export function decisionHash(decision: ReviewDecision): string {
   return toHex(sha256Bytes(`{"v":1,"review":${stableStringify(decision)}}`));
 }
 
-/**
- * The exact bytes the reviewer signs. Written to be readable in a wallet's signing
- * dialog: a person approving it should be able to see that it will release or refund
- * real escrow, and that it is public.
- */
-export function reviewAuthMessage(params: {
-  taskId: string;
-  reviewerAddress: string;
-  decisionHash: string;
-  issuedAt: string;
-  kind?: "hold";
-}): string {
-  const intro = params.kind === "hold"
-    ? ["Rubric: record a human HOLD", "", "This publishes your reason and wallet address. This action moves no escrow."]
-    : [
-      "Rubric: authorise a human ruling",
-      "",
-      "This signs a ruling onto a held task. It moves no funds from your wallet,",
-      "but the ruling will release or refund the escrowed bounty, and it is public",
-      "and names you.",
-    ];
-  return [
-    ...intro,
-    "",
-    `Task:         ${params.taskId}`,
-    `Reviewer:     ${params.reviewerAddress}`,
-    `Ruling hash:  ${params.decisionHash}`,
-    `Issued:       ${params.issuedAt}`,
-  ].join("\n");
-}
-
-// --- Who may review ---------------------------------------------------------------------
-
-const BASE58_KEY = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
-
-export interface Reviewers {
-  /** Valid, de-duplicated addresses. Empty means review is OFF. */
-  addresses: string[];
-  /** Entries that were not valid addresses, for the operator's log. Never silently trusted. */
-  invalid: string[];
-}
-
-/**
- * Parse REVIEWER_ADDRESSES (comma or whitespace separated). It fails CLOSED: an entry
- * that is not a valid address is reported and ignored, never guessed at, so a typo can
- * only ever remove a reviewer, not add one.
- */
-export function parseReviewers(raw: string | undefined): Reviewers {
-  const entries = (raw ?? "").split(/[\s,]+/).filter((e) => e.length > 0);
-  const addresses: string[] = [];
-  const invalid: string[] = [];
-  for (const entry of entries) {
-    if (!BASE58_KEY.test(entry)) invalid.push(entry);
-    else if (!addresses.includes(entry)) addresses.push(entry);
-  }
-  return { addresses, invalid };
-}
-
-export const isReviewer = (address: string, reviewers: Reviewers): boolean =>
-  reviewers.addresses.includes(address);
-
-// --- What gets published ----------------------------------------------------------------
 
 const HUMAN_PREFIX = "human:";
 

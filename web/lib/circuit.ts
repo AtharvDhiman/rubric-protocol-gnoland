@@ -1,0 +1,90 @@
+import * as z from "zod";
+import { hashRubricHex, hashSubmissionHex, normalizeText, validateRubric } from "./hash";
+import type { VerdictResult } from "./verifier";
+
+export const idPattern = /^[a-f0-9]{32}$/;
+export const addressPattern = /^g1[023456789acdefghjklmnpqrstuvwxyz]{38}$/;
+export const hashPattern = /^[a-f0-9]{64}$/;
+
+export const taskSchema = z.object({
+  id: z.string().regex(idPattern),
+  poster: z.string().regex(addressPattern),
+  worker: z.string().regex(addressPattern).or(z.literal("")),
+  signer: z.string().regex(addressPattern).or(z.literal("")),
+  rubricHash: z.string().regex(hashPattern),
+  submissionHash: z.string().regex(hashPattern).or(z.literal("")),
+  holdHash: z.string().regex(hashPattern).or(z.literal("")),
+  verdictHash: z.string().regex(hashPattern).or(z.literal("")),
+  amount: z.number().int().positive(),
+  deadline: z.number().int(),
+  decidedAt: z.number().int(),
+  confidence: z.number().int().min(0).max(100),
+  status: z.enum(["OPEN", "SUBMITTED", "HELD", "SETTLED", "REFUNDED"]),
+  method: z.enum(["", "human", "ai", "expiry"]),
+});
+
+export const configSchema = z.object({
+  admin: z.string().regex(addressPattern),
+  verifier: z.string().regex(addressPattern),
+  feeRecipient: z.string().regex(addressPattern),
+  maxBounty: z.number().int().positive(),
+  paused: z.boolean(),
+  feeBps: z.number().int(),
+  grace: z.number().int(),
+});
+
+export const statsSchema = z.object({
+  open: z.number(), submitted: z.number(), held: z.number(), settled: z.number(),
+  refunded: z.number(), locked: z.number(), paid: z.number(),
+});
+
+export type Task = z.infer<typeof taskSchema>;
+export type RealmConfig = z.infer<typeof configSchema>;
+export type Stats = z.infer<typeof statsSchema>;
+export type TaskView = Task & {
+  rubric: { title: string; clauses: string[] } | null;
+  submission: string | null;
+  verdict: VerdictResult["published"] | null;
+  hold: string | null;
+  judgeNote: string | null;
+};
+export type CircuitNetwork = { chainId: string; rpc: string; realm: string; explorer: string };
+
+export const maxSubmission = 16_000;
+const rubricSchema = z.object({
+  title: z.string().max(2000),
+  clauses: z.array(z.string().max(2000)).max(8),
+});
+
+export function parseRubric(value: unknown) {
+  const raw = rubricSchema.safeParse(value);
+  if (!raw.success) return null;
+  const rubric = {
+    title: normalizeText(raw.data.title),
+    clauses: raw.data.clauses.map(normalizeText).filter(Boolean),
+  };
+  return validateRubric(rubric).length ? null : rubric;
+}
+
+export function parseSubmission(value: unknown) {
+  if (typeof value !== "string" || value.length > maxSubmission) return null;
+  return value.normalize("NFC").replace(/\r\n?/g, "\n").trim() || null;
+}
+
+export function matchesRubric(task: Task, value: ReturnType<typeof parseRubric>) {
+  return value !== null && hashRubricHex(value) === task.rubricHash;
+}
+
+export function matchesSubmission(task: Task, value: string | null) {
+  return value !== null && hashSubmissionHex(value) === task.submissionHash;
+}
+
+export function gnot(amount: number) {
+  return (amount / 1_000_000).toLocaleString("en-US", { maximumFractionDigits: 6 });
+}
+
+export function toUgnot(amount: string) {
+  if (!/^\d{1,7}(\.\d{1,6})?$/.test(amount)) return 0;
+  const [whole, fraction = ""] = amount.split(".");
+  return Number(whole) * 1_000_000 + Number(fraction.padEnd(6, "0"));
+}
