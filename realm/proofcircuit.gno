@@ -16,6 +16,7 @@ const (
 	maxWindow = 30 * 24 * 60 * 60
 	grace = 7 * 24 * 60 * 60
 	pageSize = 12
+	maxInt64 = 9223372036854775807
 )
 
 // Deployment replaces this constant with the deploying namespace's address.
@@ -79,6 +80,9 @@ func Seal(cur realm, id, rubric string, deadline, bounty int64) {
 	if bounty < 1 || bounty > capAmount || len(sent) != 1 || sent[0].Denom != "ugnot" || sent[0].Amount != bounty {
 		panic("attach the exact bounty in ugnot")
 	}
+	if locked > maxInt64 - bounty {
+		panic("escrow accounting limit")
+	}
 	tasks[id] = &task{id: id, rubric: rubric, poster: cur.Previous().Address(), bounty: bounty, deadline: deadline, status: "OPEN"}
 	order = append(order, id)
 	locked += bounty
@@ -103,7 +107,7 @@ func RecordHold(cur realm, id, submission, reason string) {
 	runtime.AssertOriginCall()
 	caller := actor(cur)
 	t := lookup(id)
-	if (caller != verifier && !independentReviewer(caller, t)) || t.status != "SUBMITTED" ||
+	if !independentHolder(caller, t) || t.status != "SUBMITTED" ||
 		t.submission != submission || !validHex(reason, 64) || time.Now().Unix() >= t.deadline + grace {
 		panic("cannot place a hold")
 	}
@@ -136,10 +140,14 @@ func RecordVerdict(cur realm, id, submission, reasoning string, approved bool, c
 	locked -= t.bounty
 	if approved {
 		t.status = "SETTLED"
-		fee := t.bounty * feeBPS / 10000
-		paid += t.bounty - fee
+		fee := protocolFee(t.bounty)
+		payout := t.bounty - fee
+		if paid > maxInt64 - payout {
+			panic("payout accounting limit")
+		}
+		paid += payout
 		settledCount++
-		send(cur, t.worker, t.bounty - fee)
+		send(cur, t.worker, payout)
 		send(cur, feeRecipient, fee)
 	} else {
 		refundedCount++
@@ -189,6 +197,14 @@ func onlyAdmin(cur realm) {
 	if actor(cur) != admin {
 		panic("admin authorization required")
 	}
+}
+
+func protocolFee(amount int64) int64 {
+	return amount * feeBPS / 10000
+}
+
+func independentHolder(caller address, t *task) bool {
+	return (caller == verifier || reviewers[caller]) && caller != t.poster && caller != t.worker
 }
 
 func independentReviewer(caller address, t *task) bool {
