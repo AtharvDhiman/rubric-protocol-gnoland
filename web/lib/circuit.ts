@@ -1,5 +1,5 @@
 import * as z from "zod";
-import { hashRubricHex, hashSubmissionHex, normalizeText, validateRubric } from "./hash";
+import { categories, type Rubric, hashRubricHex, hashSubmissionHex, normalizeText, validateRubric } from "./hash";
 import type { VerdictResult } from "./verifier";
 
 export const idPattern = /^[a-f0-9]{32}$/;
@@ -34,15 +34,20 @@ export const configSchema = z.object({
 });
 
 export const statsSchema = z.object({
-  open: z.number(), submitted: z.number(), held: z.number(), settled: z.number(),
-  refunded: z.number(), locked: z.number(), paid: z.number(),
+  open: z.number(),
+  submitted: z.number(),
+  held: z.number(),
+  settled: z.number(),
+  refunded: z.number(),
+  locked: z.number(),
+  paid: z.number(),
 });
 
 export type Task = z.infer<typeof taskSchema>;
 export type RealmConfig = z.infer<typeof configSchema>;
 export type Stats = z.infer<typeof statsSchema>;
 export type TaskView = Task & {
-  rubric: { title: string; clauses: string[] } | null;
+  rubric: Rubric | null;
   submission: string | null;
   verdict: VerdictResult["published"] | null;
   hold: string | null;
@@ -52,6 +57,7 @@ export type CircuitNetwork = { chainId: string; rpc: string; realm: string; expl
 
 export const maxSubmission = 16_000;
 const rubricSchema = z.object({
+  category: z.enum(categories).optional(),
   title: z.string().max(2000),
   clauses: z.array(z.string().max(2000)).max(8),
 });
@@ -60,6 +66,7 @@ export function parseRubric(value: unknown) {
   const raw = rubricSchema.safeParse(value);
   if (!raw.success) return null;
   const rubric = {
+    ...(raw.data.category ? { category: raw.data.category } : {}),
     title: normalizeText(raw.data.title),
     clauses: raw.data.clauses.map(normalizeText).filter(Boolean),
   };
@@ -87,4 +94,35 @@ export function toUgnot(amount: string) {
   if (!/^\d{1,7}(\.\d{1,6})?$/.test(amount)) return 0;
   const [whole, fraction = ""] = amount.split(".");
   return Number(whole) * 1_000_000 + Number(fraction.padEnd(6, "0"));
+}
+
+export type Receipt = {
+  task: string;
+  method: string;
+  hash: string;
+  height: number;
+  time: number;
+  signer: string;
+  commitment: string;
+};
+export type HoldNote = { signer: string; reason: string; time: number; proof: string };
+export type Funds = { balance: number; fee: number };
+export const maxDeposit = 5_000_000;
+export const gasWanted = 12_000_000;
+export const dailyLimit = 12;
+export const notePurpose = "rubric/ReviewHold";
+export function requiredFunds(funds: Funds, send: number) {
+  return send + maxDeposit + funds.fee;
+}
+
+export function noteText(realm: string, task: Task, reason: string, nonce: string, expires: number) {
+  return `Keep escrow on hold for ${realm} task ${task.id}. Submission ${task.submissionHash}. Referral ${task.holdHash}. Reason: ${reason} | Nonce ${nonce} | Expires ${expires}`;
+}
+
+export function transactionHash(value: unknown) {
+  if (typeof value !== "string") return;
+  if (/^(0x)?[a-f0-9]{64}$/i.test(value)) return value.replace(/^0x/i, "").toLowerCase();
+  if (/^[a-zA-Z0-9+/]{43}=$/.test(value)) {
+    return Array.from(atob(value), (c) => c.charCodeAt(0).toString(16).padStart(2, "0")).join("");
+  }
 }

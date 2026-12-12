@@ -3,14 +3,24 @@ import { randomBytes } from "node:crypto";
 import { keyAddress, runKey, verifierKey, type KeyNames } from "../lib/server/gnokey";
 import { hashRubricHex, hashSubmissionHex, hashVerdictHex } from "../lib/hash";
 import { buildReviewedVerdict, reviewHoldHash } from "../lib/review";
-import type { TaskView } from "../lib/circuit";
+import { secp256k1 } from "@noble/curves/secp256k1.js";
+import { bech32 } from "@scure/base";
+import { ripemd160 } from "@noble/hashes/legacy.js";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { canonicalBytes, signDoc } from "../lib/server/notes";
+import { transactionHash, noteText, type TaskView } from "../lib/circuit";
 
 const api = process.env.E2E_API ?? "http://127.0.0.1:3100/api/circuit";
 const token = process.env.RUBRIC_OPERATOR_TOKEN;
 async function post(action: string, id: string, value?: unknown, address?: string, authorized = false) {
-  return fetch(api, { method: "POST", headers: {
-    "content-type": "application/json", ...(authorized ? { authorization: `Bearer ${token}` } : {}),
-  }, body: JSON.stringify({ action, id, value, address }) });
+  return fetch(api, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      ...(authorized ? { authorization: `Bearer ${token}` } : {}),
+    },
+    body: JSON.stringify({ action, id, value, address }),
+  });
 }
 
 async function main() {
@@ -22,23 +32,69 @@ async function main() {
   assert.ok(admin, "Configure the funded local fixture key.");
   assert.equal(await keyAddress(admin), initial.config.admin);
   const password = process.env.RUBRIC_GNOKEY_PASSWORD + "\n";
-  const chainFlags = ["-home", admin.home, "-insecure-password-stdin", "-chainid", chainId, "-remote", rpc,
-    "-gas-wanted", "12000000", "-gas-fee", "20000ugnot"];
+  const chainFlags = [
+    "-home",
+    admin.home,
+    "-insecure-password-stdin",
+    "-chainid",
+    chainId,
+    "-remote",
+    rpc,
+    "-gas-wanted",
+    "12000000",
+    "-gas-fee",
+    "20000ugnot",
+  ];
   const base = "e2e-" + randomBytes(4).toString("hex");
-  const [poster, worker, reviewer] = ["poster", "worker", "reviewer"].map(role => ({ ...admin, name: base + "-" + role }));
+  const [poster, worker, reviewer] = ["poster", "worker", "reviewer"].map((role) => ({
+    ...admin,
+    name: base + "-" + role,
+  }));
   for (const wallet of [poster, worker, reviewer]) {
-    await runKey(wallet, ["add", "-home", wallet.home, "-insecure-password-stdin", "-nobackup", wallet.name], password + password);
+    await runKey(
+      wallet,
+      ["add", "-home", wallet.home, "-insecure-password-stdin", "-nobackup", wallet.name],
+      password + password,
+    );
     const address = await keyAddress(wallet);
     assert.ok(address);
-    const output = await runKey(admin, ["maketx", "send", ...chainFlags, "-to", address, "-send", "25000000ugnot", admin.name], password);
+    const output = await runKey(
+      admin,
+      ["maketx", "send", ...chainFlags, "-to", address, "-send", "25000000ugnot", admin.name],
+      password,
+    );
     assert.match(output, /^OK!$/m);
   }
 
   const call = async (wallet: KeyNames, method: string, args: string[], amount?: number) => {
-    const output = await runKey(wallet, ["maketx", "call", ...chainFlags, "-pkgpath", realm, "-func", method,
-      "-max-deposit", "5000000ugnot", ...(amount ? ["-send", `${amount}ugnot`] : []),
-      ...args.flatMap(value => ["-args", value]), wallet.name], password);
+    const output = await runKey(
+      wallet,
+      [
+        "maketx",
+        "call",
+        ...chainFlags,
+        "-pkgpath",
+        realm,
+        "-func",
+        method,
+        "-max-deposit",
+        "5000000ugnot",
+        ...(amount ? ["-send", `${amount}ugnot`] : []),
+        ...args.flatMap((value) => ["-args", value]),
+        wallet.name,
+      ],
+      password,
+    );
     assert.match(output, /^OK!$/m);
+    const tx = transactionHash(output.match(/^TX HASH:\s+(\S+)/m)?.[1]);
+    if (["Seal", "RecordHold", "SubmitWork", "RecordVerdict", "Reclaim"].includes(method)) {
+      const response = await fetch(api, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "receipt", id: args[0], tx }),
+      });
+      assert.equal(response.status, 200, await response.text());
+    }
   };
   const get = async (id: string): Promise<TaskView> => {
     const response = await fetch(`${api}?id=${id}`);
@@ -60,12 +116,18 @@ async function main() {
   }
 
   const bounty = 1_000_000;
-  const rubric = { title: "Report color and count", clauses: ["The submitted codeword is VIOLET.", "The submission gives the count as 42."] };
+  const rubric = {
+    category: "Verification" as const,
+    title: "Report color and count",
+    clauses: ["The submitted codeword is VIOLET.", "The submission gives the count as 42."],
+  };
   const content = "Codeword: VIOLET. Count: 42.";
   const submissionHash = hashSubmissionHex(content);
   const id = randomBytes(16).toString("hex");
   const deadline = Math.floor(Date.now() / 1000) + 180;
-  await assert.rejects(call(poster, "Seal", [id, hashRubricHex(rubric), String(deadline), String(bounty)], bounty - 1));
+  await assert.rejects(
+    call(poster, "Seal", [id, hashRubricHex(rubric), String(deadline), String(bounty)], bounty - 1),
+  );
   await call(poster, "Seal", [id, hashRubricHex(rubric), String(deadline), String(bounty)], bounty);
   assert.equal((await get(id)).status, "OPEN");
   await assert.rejects(call(poster, "Seal", [id, hashRubricHex(rubric), String(deadline), String(bounty)], bounty));
@@ -80,33 +142,97 @@ async function main() {
   await publish("submission", id, content);
   assert.equal((await post("verify", id)).status, 401);
   assert.equal((await get(id)).submission, content);
-  console.log("PASS exact funding, duplicate prevention, role checks, immutable evidence, early refund and operator authorization");
+  console.log(
+    "PASS exact funding, duplicate prevention, role checks, immutable evidence, early refund and operator authorization",
+  );
 
   const reviewerAddress = await keyAddress(reviewer);
   assert.ok(reviewerAddress);
   await call(admin, "SetLimits", ["50000000", "true"]);
-  await assert.rejects(call(poster, "Seal", ["a".repeat(32), hashRubricHex(rubric), String(deadline), String(bounty)], bounty));
+  await assert.rejects(
+    call(poster, "Seal", ["a".repeat(32), hashRubricHex(rubric), String(deadline), String(bounty)], bounty),
+  );
+  await call(admin, "SetLimits", ["50000000", "false"]);
   await call(admin, "SetReviewer", [reviewerAddress, "true"]);
   const reason = "Independent review requested for this test.";
   await call(reviewer, "RecordHold", [id, submissionHash, reviewHoldHash(reason)]);
   await publish("hold", id, reason, reviewerAddress);
-  assert.equal((await get(id)).status, "HELD");
-  const decision = { clauses: rubric.clauses.map((_, index) => ({ index, passed: index === 0, reason: index ? "Count evidence was rejected in this test fixture." : "The fixture includes VIOLET." })), summary: "Test rejection and refund." };
-  const verdict = buildReviewedVerdict({ decision, outcome: "rejected", reviewerAddress, rubricTitle: rubric.title, clauseCount: rubric.clauses.length });
+  const held = await get(id);
+  assert.equal(held.status, "HELD");
+  const secret = secp256k1.utils.randomSecretKey();
+  const pub = secp256k1.getPublicKey(secret);
+  const signer = bech32.encode("g", bech32.toWords(ripemd160(sha256(pub))));
+  const nonce = crypto.randomUUID(),
+    expires = Date.now() + 240_000;
+  const signed = signDoc(
+    chainId,
+    process.env.RUBRIC_ORIGIN || new URL(api).origin,
+    signer,
+    noteText(realm, held, reason, nonce, expires),
+  );
+  const signature = Buffer.from(secp256k1.sign(canonicalBytes(signed), secret)).toString("base64");
+  const note = {
+    nonce,
+    expires,
+    reason,
+    proof: {
+      signed,
+      signature: {
+        signature,
+        pubKey: {
+          typeUrl: "/tm.PubKeySecp256k1",
+          value: Buffer.from(pub).toString("base64"),
+        },
+      },
+    },
+  };
+  assert.equal((await post("note", id, note, signer)).status, 403);
+  await call(admin, "SetReviewer", [signer, "true"]);
+  assert.equal((await post("note", id, { ...note, reason: "Tampered" }, signer)).status, 403);
+  await publish("note", id, note, signer);
+  assert.equal((await post("note", id, note, signer)).status, 409);
+  await call(admin, "SetReviewer", [signer, "false"]);
+  console.log("PASS signed review note, tamper check, reviewer authorization and replay prevention");
+  const decision = {
+    clauses: rubric.clauses.map((_, index) => ({
+      index,
+      passed: index === 0,
+      reason: index ? "Count evidence was rejected in this test fixture." : "The fixture includes VIOLET.",
+    })),
+    summary: "Test rejection and refund.",
+  };
+  const verdict = buildReviewedVerdict({
+    decision,
+    outcome: "rejected",
+    reviewerAddress,
+    rubricTitle: rubric.title,
+    clauseCount: rubric.clauses.length,
+  });
   const hash = hashVerdictHex(verdict);
   const posterBeforeRefund = await balance(poster);
   await call(reviewer, "RecordVerdict", [id, submissionHash, hash, "false", "100"]);
   assert.equal((await balance(poster)) - posterBeforeRefund, bounty);
   await publish("review", id, decision, reviewerAddress);
   const rejected = await get(id);
+  const trail = await (await fetch(api + "?id=" + id)).json();
+  assert.equal(trail.notes[0].signer, signer);
+  assert.deepEqual(
+    trail.receipts.map((r: { method: string }) => r.method),
+    ["Seal", "SubmitWork", "RecordHold", "RecordVerdict"],
+  );
+  assert.equal(trail.receipts[2].signer, reviewerAddress);
   assert.equal(rejected.status, "REFUNDED");
   assert.equal(rejected.verdict?.outcome, "rejected");
   await assert.rejects(call(reviewer, "RecordVerdict", [id, submissionHash, hash, "false", "100"]));
-  await call(admin, "SetLimits", ["50000000", "false"]);
   console.log("PASS pause guard, signed hold, human rejection, refund and replay prevention");
 
   const runId = randomBytes(16).toString("hex");
-  await call(poster, "Seal", [runId, hashRubricHex(rubric), String(Math.floor(Date.now() / 1000) + 180), String(bounty)], bounty);
+  await call(
+    poster,
+    "Seal",
+    [runId, hashRubricHex(rubric), String(Math.floor(Date.now() / 1000) + 180), String(bounty)],
+    bounty,
+  );
   await publish("rubric", runId, rubric);
   await call(worker, "SubmitWork", [runId, submissionHash]);
   await publish("submission", runId, content);
@@ -123,7 +249,11 @@ async function main() {
     console.log("PASS live Gemini verdict, signed settlement and public evidence");
   } else {
     assert.ok(["SUBMITTED", "HELD"].includes(automatic.status));
-    console.log("Live Gemini did not settle this fixture. State:", automatic.status, automatic.judgeNote ?? automatic.hold);
+    console.log(
+      "Live Gemini did not settle this fixture. State:",
+      automatic.status,
+      automatic.judgeNote ?? automatic.hold,
+    );
   }
 
   const refundId = randomBytes(16).toString("hex");
@@ -134,11 +264,14 @@ async function main() {
     const status = await (await fetch(new URL("/status", rpc))).json();
     if (Date.parse(status.result.sync_info.latest_block_time) >= refundDeadline * 1000) break;
     assert.ok(Date.now() < until, "Local block time did not reach the refund deadline.");
-    await new Promise(resolve => setTimeout(resolve, 1200));
+    await new Promise((resolve) => setTimeout(resolve, 1200));
   }
   await call(poster, "Reclaim", [refundId]);
   assert.equal((await get(refundId)).method, "expiry");
   console.log("PASS expiry refund");
 }
 
-main().catch(error => { console.error(error); process.exitCode = 1; });
+main().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

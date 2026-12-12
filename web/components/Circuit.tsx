@@ -1,19 +1,71 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Activity, ArrowRight, ArrowUpRight, Flag, LockKeyhole, Plus, RefreshCw, Wallet } from "lucide-react";
-import { connectWallet, callRealm } from "@/lib/adena";
-import { gnot, idPattern, maxSubmission, parseRubric, parseSubmission, toUgnot, type CircuitNetwork, type RealmConfig, type Stats, type TaskView } from "@/lib/circuit";
-import { hashRubricHex, hashSubmissionHex, hashVerdictHex } from "@/lib/hash";
-import { buildReviewedVerdict, decisionApproves, reviewHoldHash, validateDecision } from "@/lib/review";
+import { connectWallet, callRealm, signNote } from "@/lib/adena";
+import { Telemetry, type Report } from "./Telemetry";
+import {
+  noteText,
+  requiredFunds,
+  maxDeposit,
+  type Funds,
+  type Receipt,
+  type HoldNote,
+  gnot,
+  idPattern,
+  maxSubmission,
+  parseRubric,
+  parseSubmission,
+  toUgnot,
+  type CircuitNetwork,
+  type RealmConfig,
+  type Stats,
+  type TaskView,
+} from "@/lib/circuit";
+import {
+  canonicalizeRubric,
+  categories,
+  type Rubric,
+  hashRubricHex,
+  hashSubmissionHex,
+  hashVerdictHex,
+} from "@/lib/hash";
+import {
+  buildReviewedVerdict,
+  decisionApproves,
+  validateReviewHoldReason,
+  reviewHoldHash,
+  validateDecision,
+} from "@/lib/review";
 
-type State = { serverTime: number; network: CircuitNetwork; ready: boolean; tasks: TaskView[]; task: TaskView | null; stats: Stats | null; config: RealmConfig | null; reviewer: boolean };
-type Evidence = { action: string; id: string; address?: string; value: unknown };
-const statusLabels = { OPEN: "Open", SUBMITTED: "Verifying", HELD: "In review", SETTLED: "Paid", REFUNDED: "Refunded" };
-const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
-const short = (s: string) => s ? s.slice(0, 9) + "…" + s.slice(-5) : "—";
+type State = Partial<Report> & {
+  activity: Record<string, { time: number; label: string; hash?: string }[]>;
+  total: number;
+  more: boolean;
+  funds: Funds | null;
+  receipts: Receipt[];
+  notes: HoldNote[];
+  serverTime: number;
+  network: CircuitNetwork;
+  ready: boolean;
+  tasks: TaskView[];
+  task: TaskView | null;
+  stats: Stats | null;
+  config: RealmConfig | null;
+  reviewer: boolean;
+};
+type Evidence = { tx?: string; action: string; id: string; address?: string; value: unknown };
+const statusLabels = {
+  OPEN: "Open",
+  SUBMITTED: "Verifying",
+  HELD: "In review",
+  SETTLED: "Paid",
+  REFUNDED: "Refunded",
+};
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const short = (s: string) => (s ? s.slice(0, 9) + "…" + s.slice(-5) : "—");
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, { cache: "no-store", ...init });
@@ -23,8 +75,10 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 async function publish(evidence: Evidence) {
-  return request<{task: TaskView}>("/api/circuit", {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(evidence),
+  return request<{ task: TaskView }>("/api/circuit", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(evidence),
   });
 }
 
@@ -32,7 +86,7 @@ export function Circuit() {
   const params = useSearchParams();
   const router = useRouter();
   const id = params.get("id");
-  const view = id ? "detail" : params.get("view") ?? "grid";
+  const view = id ? "detail" : (params.get("view") ?? "grid");
   const page = Math.max(0, Number(params.get("page")) || 0);
   const [state, setState] = useState<State | null>(null);
   const [address, setAddress] = useState("");
@@ -41,25 +95,51 @@ export function Circuit() {
   const [loadError, setLoadError] = useState("");
   const [busy, setBusy] = useState(false);
   const [recovery, setRecovery] = useState<Evidence | null>(null);
-  const [filter, setFilter] = useState("ALL");
+  const filters = params.toString();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const decision = useRef<(yes: boolean) => void>(() => {});
+  const [preview, setPreview] = useState<{
+    funds: Funds;
+    amount: number;
+    method: string;
+    args: string[];
+    rubric?: Rubric;
+  } | null>(null);
+  function link(key: string, value: string) {
+    const next = new URLSearchParams(filters);
+    if (key !== "page") next.delete("page");
+    if (value) next.set(key, value);
+    else next.delete(key);
+    return "/circuit?" + next;
+  }
 
-  const refresh = useCallback(async (signal?: AbortSignal) => {
-    const query = new URLSearchParams({ page: String(page), ...(id ? { id } : {}), ...(address ? { viewer: address } : {}) });
-    try {
-      const next = await request<State>(`/api/circuit?${query}`, { signal });
-      if (signal?.aborted) return;
-      setState(next);
-      setLoadError("");
-    } catch (error) {
-      if (!signal?.aborted) setLoadError((error as Error).message);
-    }
-  }, [address, id, page]);
+  const refresh = useCallback(
+    async (signal?: AbortSignal) => {
+      const query = new URLSearchParams(filters);
+      query.delete("funds");
+      query.delete("viewer");
+      if (address) query.set("viewer", address);
+      try {
+        const next = await request<State>(`/api/circuit?${query}`, { signal });
+        if (signal?.aborted) return;
+        setState(next);
+        setLoadError("");
+      } catch (error) {
+        if (!signal?.aborted) setLoadError((error as Error).message);
+      }
+    },
+    [address, filters],
+  );
 
   useEffect(() => {
     const controller = new AbortController();
     const initial = window.setTimeout(() => void refresh(controller.signal), 0);
     const timer = window.setInterval(() => void refresh(controller.signal), 12_000);
-    return () => { controller.abort(); window.clearTimeout(initial); window.clearInterval(timer); };
+    return () => {
+      controller.abort();
+      window.clearTimeout(initial);
+      window.clearInterval(timer);
+    };
   }, [refresh]);
 
   const net = state?.network;
@@ -67,10 +147,17 @@ export function Circuit() {
 
   async function action(work: () => Promise<void>) {
     if (busy) return;
-    setBusy(true); setProblem(""); setNotice("");
-    try { await work(); }
-    catch (error) { setProblem((error as Error).message); }
-    finally { setBusy(false); await refresh(); }
+    setBusy(true);
+    setProblem("");
+    setNotice("");
+    try {
+      await work();
+    } catch (error) {
+      setProblem((error as Error).message);
+    } finally {
+      setBusy(false);
+      await refresh();
+    }
   }
 
   async function complete(evidence: Evidence) {
@@ -89,10 +176,40 @@ export function Circuit() {
     throw new Error(cause + " Retry publishing once the transaction confirms.");
   }
 
-  async function transact(method: string, args: string[], amount: number, evidence?: Evidence, confirmed?: (t: TaskView) => boolean) {
+  async function transact(
+    method: string,
+    args: string[],
+    amount: number,
+    evidence?: Evidence,
+    confirmed?: (t: TaskView) => boolean,
+  ) {
     if (!net || !address) throw new Error("Connect an Adena wallet first.");
+    const funds = await request<Funds>(`/api/circuit?funds=1&viewer=${address}`);
+    if (!Number.isSafeInteger(funds.balance) || !Number.isSafeInteger(funds.fee))
+      throw new Error("Wallet balance or gas price could not be checked.");
+    if (funds.balance < requiredFunds(funds, amount))
+      throw new Error(
+        `Insufficient GNOT. Allow ${gnot(requiredFunds(funds, amount))} GNOT including storage and gas reserves.`,
+      );
+    setPreview({
+      funds,
+      amount,
+      method,
+      args,
+      rubric: evidence?.action === "rubric" ? (evidence.value as Rubric) : undefined,
+    });
+    const accepted = await new Promise<boolean>((resolve) => {
+      decision.current = resolve;
+      dialog.current!.showModal();
+    });
+    setPreview(null);
+    if (!accepted) throw new Error("Signature cancelled.");
+    const fresh = await request<Funds>(`/api/circuit?funds=1&viewer=${address}`);
+    if (fresh.fee !== funds.fee || fresh.balance < requiredFunds(fresh, amount))
+      throw new Error("Balance or fee changed. Review the transaction again.");
     setNotice("Confirm the transaction in Adena.");
-    await callRealm(net, address, method, args, amount);
+    const tx = await callRealm(net, address, method, args, amount);
+    if (tx && evidence) evidence.tx = tx;
     setNotice("Searching for the confirmed transaction on Gno.land…");
     if (evidence) {
       setRecovery(evidence);
@@ -104,10 +221,13 @@ export function Circuit() {
         try {
           const result = await request<State>(`/api/circuit?id=${id}`);
           if (result.task && confirmed(result.task)) {
+            if (tx) await publish({ action: "receipt", id, value: null, tx }).catch(() => null);
             setNotice("Refund confirmed on Gno.land.");
             return;
           }
-        } catch { /* The next poll rechecks the on-chain state. */ }
+        } catch {
+          /* The next poll rechecks the on-chain state. */
+        }
         await wait(1300);
       }
       throw new Error("Refund confirmation is still pending. Check Adena before trying again.");
@@ -118,15 +238,27 @@ export function Circuit() {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     void action(async () => {
-      const rubric = parseRubric({ title: data.get("title"), clauses: String(data.get("clauses")).split(/\r?\n/).filter(s => s.trim()) });
+      const rubric = parseRubric({
+        category: data.get("category"),
+        title: data.get("title"),
+        clauses: String(data.get("clauses"))
+          .split(/\r?\n/)
+          .filter((s) => s.trim()),
+      });
       const amount = toUgnot(String(data.get("amount")));
       const deadline = Math.floor(new Date(String(data.get("deadline"))).getTime() / 1000);
       const now = Math.floor(Date.now() / 1000);
       if (!rubric) throw new Error("Enter a title and up to eight criteria, one per line.");
-      if (!amount || amount > (state?.config?.maxBounty ?? 0)) throw new Error("Enter a GNOT bounty within the configured cap.");
-      if (!Number.isFinite(deadline) || deadline <= now || deadline > now + 30 * 86400) throw new Error("Choose a deadline within the next 30 days.");
+      if (!amount || amount > (state?.config?.maxBounty ?? 0))
+        throw new Error("Enter a GNOT bounty within the configured cap.");
+      if (!Number.isFinite(deadline) || deadline <= now || deadline > now + 30 * 86400)
+        throw new Error("Choose a deadline within the next 30 days.");
       const newId = crypto.randomUUID().replaceAll("-", "");
-      await transact("Seal", [newId, hashRubricHex(rubric), String(deadline), String(amount)], amount, { action: "rubric", id: newId, value: rubric });
+      await transact("Seal", [newId, hashRubricHex(rubric), String(deadline), String(amount)], amount, {
+        action: "rubric",
+        id: newId,
+        value: rubric,
+      });
       router.push(`/circuit?id=${newId}`);
     });
   };
@@ -137,7 +269,11 @@ export function Circuit() {
     const body = parseSubmission(new FormData(event.currentTarget).get("submission"));
     void action(async () => {
       if (!body) throw new Error("Enter your work as text.");
-      await transact("SubmitWork", [task.id, hashSubmissionHex(body)], 0, { action: "submission", id: task.id, value: body });
+      await transact("SubmitWork", [task.id, hashSubmissionHex(body)], 0, {
+        action: "submission",
+        id: task.id,
+        value: body,
+      });
     });
   }
 
@@ -149,123 +285,672 @@ export function Circuit() {
       if (task.status === "SUBMITTED") {
         const reason = String(data.get("hold") ?? "").trim();
         if (!reason || reason.length > 600) throw new Error("Give a reason for the hold.");
-        await transact("RecordHold", [task.id, task.submissionHash, reviewHoldHash(reason)], 0,
-          { action: "hold", id: task.id, address, value: reason });
+        await transact("RecordHold", [task.id, task.submissionHash, reviewHoldHash(reason)], 0, {
+          action: "hold",
+          id: task.id,
+          address,
+          value: reason,
+        });
         return;
       }
-      if (!task.rubric || !task.submission) throw new Error("The rubric and submission evidence must both be published first.");
+      if (!task.rubric || !task.submission)
+        throw new Error("The rubric and submission evidence must both be published first.");
       const rubric = task.rubric;
-      const result = validateDecision({
-        clauses: rubric.clauses.map((_, index) => ({
-          index, passed: data.get(`pass${index}`) === "yes", reason: data.get(`reason${index}`),
-        })),
-        summary: data.get("summary"),
-      }, rubric.clauses.length);
+      const result = validateDecision(
+        {
+          clauses: rubric.clauses.map((_, index) => ({
+            index,
+            passed: data.get(`pass${index}`) === "yes",
+            reason: data.get(`reason${index}`),
+          })),
+          summary: data.get("summary"),
+        },
+        rubric.clauses.length,
+      );
       if (!result.ok) throw new Error(result.error);
       const approved = decisionApproves(result.value);
       const verdict = buildReviewedVerdict({
-        decision: result.value, outcome: approved ? "approved" : "rejected",
-        reviewerAddress: address, rubricTitle: rubric.title, clauseCount: rubric.clauses.length,
+        decision: result.value,
+        outcome: approved ? "approved" : "rejected",
+        reviewerAddress: address,
+        rubricTitle: rubric.title,
+        clauseCount: rubric.clauses.length,
       });
-      await transact("RecordVerdict", [task.id, task.submissionHash, hashVerdictHex(verdict), String(approved), "100"], 0,
-        { action: "review", id: task.id, address, value: result.value });
+      await transact(
+        "RecordVerdict",
+        [task.id, task.submissionHash, hashVerdictHex(verdict), String(approved), "100"],
+        0,
+        { action: "review", id: task.id, address, value: result.value },
+      );
     });
   }
 
-  const titles: Record<string, string> = { grid: "STARTING GRID", create: "SEAL A BOUNTY", detail: "TASK RECORD", stats: "TELEMETRY", mine: "MY WORK" };
-  const tasks = (state?.tasks ?? []).filter(t => (view !== "mine" || [t.poster, t.worker].includes(address)) && (filter === "ALL" || t.status === filter));
+  const titles: Record<string, string> = {
+    grid: "STARTING GRID",
+    create: "SEAL A BOUNTY",
+    detail: "TASK RECORD",
+    stats: "TELEMETRY",
+    monitor: "PIT WALL",
+    mine: "MY WORK",
+  };
+  const tasks = state?.tasks ?? [];
+  const receipt = state?.receipts?.find((r) => r.task === id && r.hash === params.get("tx"));
+  const holdReceipt = state?.receipts?.find((r) => r.task === id && r.method === "RecordHold");
   const now = state?.serverTime ?? 0;
-  const reclaimable = task && task.poster === address && state?.config &&
+  const reclaimable =
+    task &&
+    task.poster === address &&
+    state?.config &&
     ((task.status === "OPEN" && now >= task.deadline) ||
-     ((task.status === "SUBMITTED" || task.status === "HELD") && now >= task.deadline + state.config.grace));
-  const reviewable = task && state?.reviewer && address !== task.poster && address !== task.worker &&
-    (task.status === "SUBMITTED" || task.status === "HELD") && now < task.deadline + (state.config?.grace ?? 0);
+      ((task.status === "SUBMITTED" || task.status === "HELD") && now >= task.deadline + state.config.grace));
+  const reviewable =
+    task &&
+    state?.reviewer &&
+    address !== task.poster &&
+    address !== task.worker &&
+    (task.status === "SUBMITTED" || task.status === "HELD") &&
+    now < task.deadline + (state.config?.grace ?? 0);
 
-  return <div className="wrap dashboard">
-    <div className="dash-header">
-      <div><div className="eyebrow"><span className="signal"/> RACE CONTROL {net && <>/ {net.chainId.toUpperCase()}</>}</div><h1>{titles[view] ?? titles.grid}<em>.</em></h1></div>
-      <button className="button outline" disabled={busy || !net} onClick={() => void action(async () => {
-        if (address) { setAddress(""); return; }
-        if (net) setAddress(await connectWallet(net));
-      })}><Wallet size={17}/>{address ? short(address) + " · Disconnect" : "Connect Adena"}</button>
-    </div>
-    <nav className="dashboard-nav" aria-label="Circuit tools">
-      <Link className={view === "grid" ? "active" : ""} href="/circuit"><Flag size={16}/> Bounties</Link>
-      <Link className={view === "mine" ? "active" : ""} href="/circuit?view=mine"><Wallet size={16}/> My work</Link>
-      <Link className={view === "stats" ? "active" : ""} href="/circuit?view=stats"><Activity size={16}/> Telemetry</Link>
-      <Link className={view === "create" ? "active" : ""} href="/circuit?view=create"><Plus size={16}/> New bounty</Link>
-    </nav>
-    <div className="wallet-help"><a href="https://adena.app/">Get Adena ↗</a> <a href="https://faucet.gno.land/">Get test GNOT ↗</a> {net?.realm && net.explorer && <a href={net.explorer + "/" + net.realm.replace("gno.land/", "")}>View realm ↗</a>}</div>
-    {loadError && <p role="alert" className="message fault">{loadError} <button onClick={() => void refresh()}><RefreshCw size={14}/> Retry</button></p>}
-    {problem && <p role="alert" className="message fault">{problem}</p>}
-    {notice && <p role="status" className="message">{notice}</p>}
-    {recovery && <button className="button outline" disabled={busy} onClick={() => void action(() => complete(recovery))}>Retry publishing evidence <RefreshCw size={15}/></button>}
-    {!state && !loadError && <p role="status" className="message">Reading Gno.land state…</p>}
-    {state && !state.ready && <p className="message">The escrow realm is awaiting configuration. You can explore the <Link href="/#format">race format</Link> while it is offline.</p>}
-    {state?.ready && view === "create" && <form className="panel form" onSubmit={create}>
-      <h2>Fund a new task</h2>
-      <label>Task title<input name="title" required maxLength={120} placeholder="e.g. Write a Gno.land quickstart"/></label>
-      <label>Acceptance criteria <small>One requirement per line. The criteria are public and sealed after signing.</small><textarea name="clauses" rows={6} required maxLength={2300} placeholder={"Explain how to fund an Onyx wallet.\nInclude a complete example command."}/></label>
-      <div className="form-row">
-        <label>Bounty (GNOT)<input name="amount" required inputMode="decimal" placeholder="1.5"/><small>Maximum {gnot(state.config!.maxBounty)} GNOT</small></label>
-        <label>Work deadline<input name="deadline" type="datetime-local" required/></label>
+  return (
+    <div className="wrap dashboard">
+      <dialog className="panel signing" ref={dialog} onClose={() => decision.current(false)}>
+        {preview && (
+          <div className="detail">
+            <div className="eyebrow">
+              {net?.chainId} / {preview.method}
+            </div>
+            <h2>Review transaction</h2>
+            <code>{net?.realm}</code>
+            {preview.rubric && (
+              <>
+                <h3>Sealed criteria</h3>
+                <code>{canonicalizeRubric(preview.rubric)}</code>
+              </>
+            )}
+            <Digest label="Call arguments" value={preview.args.join(" · ")} />
+            <p>
+              Send {gnot(preview.amount)} GNOT · Gas reserve {gnot(preview.funds.fee)} GNOT · Storage cap{" "}
+              {gnot(maxDeposit)} GNOT
+            </p>
+            <p>Balance {gnot(preview.funds.balance)} GNOT. Check the final fee in Adena before signing.</p>
+            <div className="actions">
+              <button className="button outline" onClick={() => dialog.current?.close()}>
+                Cancel
+              </button>
+              <button
+                className="button primary"
+                onClick={() => {
+                  decision.current(true);
+                  dialog.current?.close();
+                }}
+              >
+                Continue to Adena
+              </button>
+            </div>
+          </div>
+        )}
+      </dialog>
+      <div className="dash-header">
+        <div>
+          <div className="eyebrow">
+            <span className="signal" /> RACE CONTROL {net && <>/ {net.chainId.toUpperCase()}</>}
+          </div>
+          <h1>
+            {titles[view] ?? titles.grid}
+            <em>.</em>
+          </h1>
+        </div>
+        <button
+          className="button outline"
+          disabled={busy || !net}
+          onClick={() =>
+            void action(async () => {
+              if (address) {
+                setAddress("");
+                return;
+              }
+              if (net) setAddress(await connectWallet(net));
+            })
+          }
+        >
+          <Wallet size={17} />
+          {address ? short(address) + " · Disconnect" : "Connect Adena"}
+        </button>
       </div>
-      <button className="button primary" disabled={busy || !address || state.config?.paused}><LockKeyhole size={16}/> Seal and fund</button>
-      {state.config?.paused && <p>New bounties are paused.</p>}
-    </form>}
-    {state?.ready && view === "stats" && state.stats && <div className="metrics">
-      {[["Open", state.stats.open], ["Verifying", state.stats.submitted], ["In review", state.stats.held], ["Paid", state.stats.settled], ["Refunded", state.stats.refunded], ["Locked GNOT", gnot(state.stats.locked)], ["Paid GNOT", gnot(state.stats.paid)]].map(([label, value]) => <div key={label} className="panel metric"><strong>{value}</strong><span>{label}</span></div>)}
-    </div>}
-    {state?.ready && (view === "grid" || view === "mine") && <>
-      <div className="grid-toolbar"><label>Filter this page<select value={filter} onChange={e => setFilter(e.target.value)}><option value="ALL">All statuses</option>{Object.entries(statusLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label><button className="button outline" onClick={() => void refresh()}><RefreshCw size={15}/> Refresh</button></div>
-      {view === "mine" && !address ? <p className="panel empty">Connect Adena to find tasks you posted or worked on.</p> :
-        tasks.length ? <div className="task-grid">{tasks.map(t => <Link className="panel task-card" key={t.id} href={`/circuit?id=${t.id}`}><span className="eyebrow">{statusLabels[t.status]}</span><h2>{t.rubric?.title ?? `Task ${t.id.slice(0, 8)}`}</h2><div><strong>{gnot(t.amount)} GNOT</strong><ArrowUpRight size={18}/></div></Link>)}</div> : <div className="panel empty"><Flag size={28}/><h2>No bounties in this view</h2><p>New funded tasks appear here after confirmation.</p></div>}
-      <div className="actions pagination">{page > 0 && <Link className="button outline" href={`/circuit?view=${view}&page=${page - 1}`}>Previous page</Link>}{state.tasks.length === 12 && <Link className="button outline" href={`/circuit?view=${view}&page=${page + 1}`}>Next page <ArrowRight size={15}/></Link>}</div>
-    </>}
-    {state?.ready && view === "detail" && task && idPattern.test(task.id) && <div className="task-detail">
-      <section className="panel detail">
-        <div className="eyebrow">{statusLabels[task.status]} · {gnot(task.amount)} GNOT</div>
-        <h2>{task.rubric?.title ?? "Sealed bounty"}</h2>
-        <div className="facts"><span>Poster <code>{short(task.poster)}</code></span><span>Worker <code>{short(task.worker)}</code></span><span>Deadline <time dateTime={new Date(task.deadline * 1000).toISOString()}>{new Date(task.deadline * 1000).toLocaleString()}</time></span></div>
-        <h3>Sealed clauses</h3>
-        {task.rubric ? <ol>{task.rubric.clauses.map((c, i) => <li key={i}>{c}</li>)}</ol> : <p>The criteria text is awaiting publication.</p>}
-        {task.submissionHash && <><h3>Submission</h3><p className="submission">{task.submission ?? "The submission text is awaiting publication."}</p></>}
-        {task.hold && <><h3>Review referral</h3><p>{task.hold}</p></>}
-        {task.judgeNote && <p className="message">{task.judgeNote}</p>}
-        {task.verdictHash && <><h3>{task.method === "human" ? "Human" : "AI"} verdict · {task.status === "SETTLED" ? "Approved" : "Rejected"}</h3>
-          <p>{task.verdict?.summary ?? "The public verdict text is awaiting publication."}</p>
-          {task.verdict && <ol>{task.verdict.clauses.map(c => <li key={c.index}><strong>{c.passed ? "Pass" : "Fail"}</strong> · {c.reason}</li>)}</ol>}
-          <p>Confidence {task.confidence}% · Signed by <code>{short(task.signer)}</code></p></>}
-        {task.method === "expiry" && <p>Escrow returned to the poster after expiry.</p>}
-      </section>
-      <section className="panel detail proof"><h3>Proof trail</h3>
-        <Digest label="Task ID" value={task.id}/><Digest label="Rubric hash" value={task.rubricHash}/><Digest label="Submission hash" value={task.submissionHash}/><Digest label="Hold hash" value={task.holdHash}/><Digest label="Verdict hash" value={task.verdictHash}/>
-        {net?.explorer && <a href={`${net.explorer}/${net.realm.replace("gno.land/", "")}:task/${task.id}`}>Inspect on Gno.land ↗</a>}
-      </section>
-      {task.status === "OPEN" && now < task.deadline && address !== task.poster && <form className="panel form" onSubmit={submit}><h2>Submit work</h2><label>Deliverable and evidence<small>This text is public. Include the actual evidence the verifier needs.</small><textarea rows={6} name="submission" maxLength={maxSubmission} required/></label><button className="button primary" disabled={!address || busy}>Sign and submit</button></form>}
-      {((!task.rubric && task.rubricHash) || (!task.submission && task.submissionHash)) && <form className="panel form" onSubmit={event => {
-        event.preventDefault();
-        const data = new FormData(event.currentTarget);
-        void action(async () => {
-          if (!task.rubric && task.rubricHash) await publish({ action: "rubric", id: task.id, value: { title: data.get("title"), clauses: String(data.get("clauses")).split(/\r?\n/) } });
-          if (!task.submission && task.submissionHash) await publish({ action: "submission", id: task.id, value: data.get("submission") });
-          setNotice("Matching evidence published.");
-        });
-      }}><h2>Restore published evidence</h2>
-        {!task.rubric && <><label>Original title<input name="title" required maxLength={120}/></label><label>Original criteria<textarea name="clauses" required rows={4} maxLength={2300}/></label></>}
-        {!task.submission && task.submissionHash && <label>Original submission<textarea name="submission" required rows={5} maxLength={maxSubmission}/></label>}
-        <button className="button outline" disabled={busy}>Publish matching text</button></form>}
-      {reviewable && <form className="panel form" onSubmit={human} key={task.status}>
-        <h2>Independent review</h2>
-        {task.status === "SUBMITTED" ? <label>Reason for referral<textarea name="hold" maxLength={600} required/></label> :
-          <>{task.rubric?.clauses.map((c, i) => <fieldset key={i}><legend>{c}</legend><label>Finding<select name={`pass${i}`} required defaultValue=""><option value="" disabled>Select a finding</option><option value="yes">Pass</option><option value="no">Fail</option></select></label><label>Reason<input required maxLength={400} name={`reason${i}`}/></label></fieldset>)}<label>Summary<textarea required name="summary" maxLength={600}/></label></>}
-        <button className="button primary" disabled={busy || (task.status === "HELD" && (!task.rubric || !task.submission))}>{task.status === "HELD" ? "Sign verdict" : "Sign hold"}</button>
-      </form>}
-      {reclaimable && <section className="panel detail"><h3>Escrow has expired</h3><button className="button primary" disabled={busy} onClick={() => void action(() => transact("Reclaim", [task.id], 0, undefined, t => t.status === "REFUNDED" && t.method === "expiry"))}>Reclaim bounty</button></section>}
-    </div>}
-  </div>;
+      <nav className="dashboard-nav" aria-label="Circuit tools">
+        <Link className={view === "grid" ? "active" : ""} href="/circuit">
+          <Flag size={16} /> Bounties
+        </Link>
+        <Link className={view === "mine" ? "active" : ""} href="/circuit?view=mine">
+          <Wallet size={16} /> My work
+        </Link>
+        <Link className={view === "stats" ? "active" : ""} href="/circuit?view=stats">
+          <Activity size={16} /> Telemetry
+        </Link>
+        <Link className={view === "monitor" ? "active" : ""} href="/circuit?view=monitor">
+          Monitor
+        </Link>
+        <Link href="/#format">Drive the circuit</Link>
+        <Link href="/demo">Guided demo</Link>
+        <Link className={view === "create" ? "active" : ""} href="/circuit?view=create">
+          <Plus size={16} /> New bounty
+        </Link>
+      </nav>
+      <div className="wallet-help">
+        <a href="https://adena.app/">Get Adena ↗</a> <a href="https://faucet.gno.land/">Get test GNOT ↗</a>{" "}
+        {net?.realm && net.explorer && (
+          <a href={net.explorer + "/" + net.realm.replace("gno.land/", "")}>View realm ↗</a>
+        )}
+      </div>
+      {address && (
+        <p className="message">
+          {state?.funds
+            ? `${gnot(state.funds.balance)} GNOT available · ${gnot(state.funds.fee)} GNOT gas reserve · up to ${gnot(maxDeposit)} GNOT for storage`
+            : "Checking wallet balance and gas…"}
+        </p>
+      )}
+      {loadError && (
+        <p role="alert" className="message fault">
+          {loadError}{" "}
+          <button onClick={() => void refresh()}>
+            <RefreshCw size={14} /> Retry
+          </button>
+        </p>
+      )}
+      {problem && (
+        <p role="alert" className="message fault">
+          {problem}
+        </p>
+      )}
+      {notice && (
+        <p role="status" className="message">
+          {notice}
+        </p>
+      )}
+      {recovery && (
+        <button className="button outline" disabled={busy} onClick={() => void action(() => complete(recovery))}>
+          Retry publishing evidence <RefreshCw size={15} />
+        </button>
+      )}
+      {!state && !loadError && (
+        <p role="status" className="message">
+          Reading Gno.land state…
+        </p>
+      )}
+      {state && !state.ready && (
+        <p className="message">
+          The escrow realm is awaiting configuration. You can explore the <Link href="/#format">race format</Link>{" "}
+          while it is offline.
+        </p>
+      )}
+      {state?.ready && view === "create" && (
+        <form className="panel form" onSubmit={create}>
+          <h2>Fund a new task</h2>
+          <Category />
+          <label>
+            Task title
+            <input name="title" required maxLength={120} placeholder="e.g. Write a Gno.land quickstart" />
+          </label>
+          <label>
+            Acceptance criteria{" "}
+            <small>One requirement per line. The criteria are public and sealed after signing.</small>
+            <textarea
+              name="clauses"
+              rows={6}
+              required
+              maxLength={2300}
+              placeholder={"Explain how to fund an Onyx wallet.\nInclude a complete example command."}
+            />
+          </label>
+          <div className="form-row">
+            <label>
+              Bounty (GNOT)
+              <input name="amount" required inputMode="decimal" placeholder="1.5" />
+              <small>Maximum {gnot(state.config!.maxBounty)} GNOT</small>
+            </label>
+            <label>
+              Work deadline
+              <input name="deadline" type="datetime-local" required />
+            </label>
+          </div>
+          <button className="button primary" disabled={busy || !address || state.config?.paused}>
+            <LockKeyhole size={16} /> Seal and fund
+          </button>
+          {state.config?.paused && <p>New bounties are paused.</p>}
+        </form>
+      )}
+      {state?.ready &&
+        (view === "stats" || view === "monitor") &&
+        state.stats &&
+        state.config &&
+        state.health &&
+        state.analytics &&
+        state.queue && (
+          <Telemetry
+            report={{ health: state.health, analytics: state.analytics, queue: state.queue }}
+            stats={state.stats}
+            config={state.config}
+            monitor={view === "monitor"}
+          />
+        )}
+      {state?.ready && (view === "grid" || view === "mine") && (
+        <>
+          <div className="grid-toolbar">
+            <label>
+              Status
+              <select
+                value={params.get("status") ?? ""}
+                onChange={(e) => router.replace(link("status", e.target.value))}
+              >
+                <option value="">All statuses</option>
+                {Object.entries(statusLabels).map(([key, label]) => (
+                  <option key={key} value={key}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Category
+              <select
+                value={params.get("category") ?? ""}
+                onChange={(e) => router.replace(link("category", e.target.value))}
+              >
+                <option value="">All categories</option>
+                {[...categories, "Uncategorized"].map((c) => (
+                  <option key={c}>{c}</option>
+                ))}
+              </select>
+            </label>
+            {view === "mine" && (
+              <label>
+                Activity
+                <select
+                  value={params.get("role") ?? ""}
+                  onChange={(e) => router.replace(link("role", e.target.value))}
+                >
+                  <option value="">All roles</option>
+                  {["Posted", "Worked", "Reviewed"].map((r) => (
+                    <option key={r}>{r}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <span>{state.total} tasks</span>
+            <button className="button outline" onClick={() => void refresh()}>
+              <RefreshCw size={15} /> Refresh
+            </button>
+          </div>
+          {view === "mine" && !address ? (
+            <p className="panel empty">Connect Adena to find tasks you posted or worked on.</p>
+          ) : tasks.length ? (
+            <div className="task-grid">
+              {tasks.map((t) => (
+                <Link className="panel task-card" key={t.id} href={`/circuit?id=${t.id}`}>
+                  <span className="eyebrow">
+                    {statusLabels[t.status]} · {t.rubric?.category ?? "Uncategorized"}
+                  </span>
+                  {view === "mine" && (
+                    <span>
+                      {t.poster === address ? "Posted" : t.worker === address ? "Worked" : "Reviewed"} ·{" "}
+                      {t.decidedAt
+                        ? "Closed " + new Date(t.decidedAt * 1000).toLocaleString()
+                        : "Due " + new Date(t.deadline * 1000).toLocaleString()}
+                    </span>
+                  )}
+                  {view === "mine" &&
+                    state.activity[t.id]?.map((a, i) => (
+                      <small title={a.hash} key={i}>
+                        {a.label} · {new Date(a.time).toLocaleString()}
+                      </small>
+                    ))}
+                  <h2>{t.rubric?.title ?? `Task ${t.id.slice(0, 8)}`}</h2>
+                  <div>
+                    <strong>{gnot(t.amount)} GNOT</strong>
+                    <ArrowUpRight size={18} />
+                  </div>
+                </Link>
+              ))}
+            </div>
+          ) : (
+            <div className="panel empty">
+              <Flag size={28} />
+              <h2>No bounties in this view</h2>
+              <p>New funded tasks appear here after confirmation.</p>
+            </div>
+          )}
+          <div className="actions pagination">
+            {page > 0 && (
+              <Link className="button outline" href={link("page", String(page - 1))}>
+                Previous page
+              </Link>
+            )}
+            {state.more && (
+              <Link className="button outline" href={link("page", String(page + 1))}>
+                Next page <ArrowRight size={15} />
+              </Link>
+            )}
+          </div>
+        </>
+      )}
+      {state?.ready && view === "detail" && task && idPattern.test(task.id) && (
+        <div className="task-detail">
+          <section className="panel detail">
+            <div className="eyebrow">
+              {statusLabels[task.status]} · {task.rubric?.category ?? "Uncategorized"} · {gnot(task.amount)} GNOT
+            </div>
+            <h2>{task.rubric?.title ?? "Sealed bounty"}</h2>
+            <div className="facts">
+              <span>
+                Poster <code>{short(task.poster)}</code>
+              </span>
+              <span>
+                Worker <code>{short(task.worker)}</code>
+              </span>
+              <span>
+                Deadline{" "}
+                <time dateTime={new Date(task.deadline * 1000).toISOString()}>
+                  {new Date(task.deadline * 1000).toLocaleString()}
+                </time>
+              </span>
+            </div>
+            <h3>Sealed clauses</h3>
+            {task.rubric ? (
+              <ol>
+                {task.rubric.clauses.map((c, i) => (
+                  <li key={i}>{c}</li>
+                ))}
+              </ol>
+            ) : (
+              <p>The criteria text is awaiting publication.</p>
+            )}
+            {task.submissionHash && (
+              <>
+                <h3>Submission</h3>
+                <p className="submission">{task.submission ?? "The submission text is awaiting publication."}</p>
+              </>
+            )}
+            {task.holdHash && (
+              <>
+                <h3>Signed hold history</h3>
+                <p>{task.hold ?? "Referral reason awaiting publication."}</p>
+                {holdReceipt ? (
+                  <>
+                    <code>{holdReceipt.signer}</code>
+                    <small>On-chain referral · {new Date(holdReceipt.time).toLocaleString()}</small>
+                  </>
+                ) : (
+                  <small>Awaiting indexed signer receipt</small>
+                )}
+                {state.notes.map((note) => (
+                  <div className="queue-row" key={note.proof}>
+                    <p>{note.reason}</p>
+                    <code>{note.signer}</code>
+                    <small>Signed note · {new Date(note.time).toLocaleString()}</small>
+                    <details>
+                      <summary>Wallet signature</summary>
+                      <code>{note.proof}</code>
+                    </details>
+                  </div>
+                ))}
+              </>
+            )}
+            {task.judgeNote && <p className="message">{task.judgeNote}</p>}
+            {task.verdictHash && (
+              <>
+                <h3>
+                  {task.method === "human" ? "Human" : "AI"} verdict ·{" "}
+                  {task.status === "SETTLED" ? "Approved" : "Rejected"}
+                </h3>
+                <p>{task.verdict?.summary ?? "The public verdict text is awaiting publication."}</p>
+                {task.verdict && (
+                  <ol>
+                    {task.verdict.clauses.map((c) => (
+                      <li key={c.index}>
+                        <strong>{c.passed ? "Pass" : "Fail"}</strong> · {c.reason}
+                      </li>
+                    ))}
+                  </ol>
+                )}
+                <p>
+                  Confidence {task.confidence}% · Signed by <code>{short(task.signer)}</code>
+                </p>
+              </>
+            )}
+            {task.method === "expiry" && <p>Escrow returned to the poster after expiry.</p>}
+          </section>
+          <section className="panel detail proof">
+            <h3>Proof trail</h3>
+            <Digest label="Task ID" value={task.id} />
+            <Digest label="Rubric hash" value={task.rubricHash} />
+            <Digest label="Submission hash" value={task.submissionHash} />
+            <Digest label="Hold hash" value={task.holdHash} />
+            <Digest label="Verdict hash" value={task.verdictHash} />
+            <h3>Transaction receipts</h3>
+            {receipt && (
+              <div className="message">
+                <strong>
+                  {receipt.method} · {net?.chainId}
+                </strong>
+                <Digest label="Transaction" value={receipt.hash} />
+                <Digest label="Committed digest" value={receipt.commitment} />
+                <Digest
+                  label="Signer"
+                  value={
+                    receipt.signer ||
+                    (receipt.method === "SubmitWork"
+                      ? task.worker
+                      : receipt.method === "RecordVerdict"
+                        ? task.signer
+                        : task.poster)
+                  }
+                />
+                <a href={`${net?.rpc}/block?height=${receipt.height}`} target="_blank" rel="noreferrer">
+                  Block {receipt.height} ↗
+                </a>
+                <Link href={link("tx", "")} scroll={false}>
+                  Close receipt
+                </Link>
+              </div>
+            )}
+            {!state.receipts.length && <small>Waiting for the block index.</small>}
+            {state.receipts.map((r) => (
+              <div key={r.method}>
+                <Link scroll={false} href={link("tx", r.hash)}>
+                  Explore {r.method} · Block {r.height}
+                </Link>
+                <small>{new Date(r.time).toLocaleString()}</small>
+                <a href={`${net?.rpc}/tx?hash=0x${r.hash}`} target="_blank" rel="noreferrer">
+                  <code>{r.hash}</code> ↗
+                </a>
+              </div>
+            ))}
+            {net?.explorer && (
+              <a href={`${net.explorer}/${net.realm.replace("gno.land/", "")}:task/${task.id}`}>
+                Inspect on Gno.land ↗
+              </a>
+            )}
+          </section>
+          {task.status === "OPEN" && now < task.deadline && address !== task.poster && (
+            <form className="panel form" onSubmit={submit}>
+              <h2>Submit work</h2>
+              <label>
+                Deliverable and evidence
+                <small>This text is public. Include the actual evidence the verifier needs.</small>
+                <textarea rows={6} name="submission" maxLength={maxSubmission} required />
+              </label>
+              <button className="button primary" disabled={!address || busy}>
+                Sign and submit
+              </button>
+            </form>
+          )}
+          {((!task.rubric && task.rubricHash) || (!task.submission && task.submissionHash)) && (
+            <form
+              className="panel form"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const data = new FormData(event.currentTarget);
+                void action(async () => {
+                  if (!task.rubric && task.rubricHash)
+                    await publish({
+                      action: "rubric",
+                      id: task.id,
+                      value: {
+                        category: data.get("category") || undefined,
+                        title: data.get("title"),
+                        clauses: String(data.get("clauses")).split(/\r?\n/),
+                      },
+                    });
+                  if (!task.submission && task.submissionHash)
+                    await publish({ action: "submission", id: task.id, value: data.get("submission") });
+                  setNotice("Matching evidence published.");
+                });
+              }}
+            >
+              <h2>Restore published evidence</h2>
+              {!task.rubric && (
+                <>
+                  <Category restore />
+                  <label>
+                    Original title
+                    <input name="title" required maxLength={120} />
+                  </label>
+                  <label>
+                    Original criteria
+                    <textarea name="clauses" required rows={4} maxLength={2300} />
+                  </label>
+                </>
+              )}
+              {!task.submission && task.submissionHash && (
+                <label>
+                  Original submission
+                  <textarea name="submission" required rows={5} maxLength={maxSubmission} />
+                </label>
+              )}
+              <button className="button outline" disabled={busy}>
+                Publish matching text
+              </button>
+            </form>
+          )}
+          {reviewable && task.status === "HELD" && net && (
+            <form
+              className="panel form"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const form = event.currentTarget;
+                void action(async () => {
+                  const reason = validateReviewHoldReason(new FormData(form).get("reason"));
+                  if (!reason) throw new Error("Provide a public reason for extending the review.");
+                  const nonce = crypto.randomUUID(),
+                    expires = Date.now() + 240_000;
+                  const proof = await signNote(net, address, noteText(net.realm, task, reason, nonce, expires));
+                  await publish({ action: "note", id: task.id, address, value: { reason, nonce, expires, proof } });
+                  form.reset();
+                  setNotice("Signed review note published. The escrow deadline is unchanged.");
+                });
+              }}
+            >
+              <h2>Keep on hold</h2>
+              <label>
+                Public reason
+                <textarea required maxLength={600} name="reason" />
+              </label>
+              <small>Sign a public message without a transaction fee. The escrow deadline stays the same.</small>
+              <button className="button outline" disabled={busy}>
+                Sign review note
+              </button>
+            </form>
+          )}
+          {reviewable && (
+            <form className="panel form" onSubmit={human} key={task.status}>
+              <h2>Independent review</h2>
+              {task.status === "SUBMITTED" ? (
+                <label>
+                  Reason for referral
+                  <textarea name="hold" maxLength={600} required />
+                </label>
+              ) : (
+                <>
+                  {task.rubric?.clauses.map((c, i) => (
+                    <fieldset key={i}>
+                      <legend>{c}</legend>
+                      <label>
+                        Finding
+                        <select name={`pass${i}`} required defaultValue="">
+                          <option value="" disabled>
+                            Select a finding
+                          </option>
+                          <option value="yes">Pass</option>
+                          <option value="no">Fail</option>
+                        </select>
+                      </label>
+                      <label>
+                        Reason
+                        <input required maxLength={400} name={`reason${i}`} />
+                      </label>
+                    </fieldset>
+                  ))}
+                  <label>
+                    Summary
+                    <textarea required name="summary" maxLength={600} />
+                  </label>
+                </>
+              )}
+              <button
+                className="button primary"
+                disabled={busy || (task.status === "HELD" && (!task.rubric || !task.submission))}
+              >
+                {task.status === "HELD" ? "Sign verdict" : "Sign hold"}
+              </button>
+            </form>
+          )}
+          {reclaimable && (
+            <section className="panel detail">
+              <h3>Escrow has expired</h3>
+              <button
+                className="button primary"
+                disabled={busy}
+                onClick={() =>
+                  void action(() =>
+                    transact(
+                      "Reclaim",
+                      [task.id],
+                      0,
+                      undefined,
+                      (t) => t.status === "REFUNDED" && t.method === "expiry",
+                    ),
+                  )
+                }
+              >
+                Reclaim bounty
+              </button>
+            </section>
+          )}
+        </div>
+      )}
+    </div>
+  );
 }
 
-function Digest({ label, value }: {label: string; value: string}): ReactNode {
-  return value ? <div><span>{label}</span><code>{value}</code></div> : null;
+function Digest({ label, value }: { label: string; value: string }): ReactNode {
+  return value ? (
+    <div>
+      <span>{label}</span>
+      <code>{value}</code>
+    </div>
+  ) : null;
+}
+
+function Category({ restore = false }: { restore?: boolean }) {
+  return (
+    <label>
+      Category
+      <select name="category" defaultValue={restore ? "" : "Content"}>
+        {restore && <option value="">Legacy · no category</option>}
+        {categories.map((c) => (
+          <option key={c}>{c}</option>
+        ))}
+      </select>
+    </label>
+  );
 }

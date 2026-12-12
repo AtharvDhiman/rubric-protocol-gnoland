@@ -1,0 +1,176 @@
+"use client";
+
+import Link from "next/link";
+import { useState } from "react";
+import { ArrowRight, RotateCcw } from "lucide-react";
+import { gnot, parseSubmission, toUgnot } from "@/lib/circuit";
+import { hashRubricHex, hashSubmissionHex, hashVerdictHex, type Rubric } from "@/lib/hash";
+
+const steps = ["Seal criteria", "Submit work", "Verify evidence", "Settle", "Proof receipt"];
+const rubric: Rubric = {
+  category: "Verification",
+  title: "File the pit report",
+  clauses: ["Include the word VIOLET as the team code.", "Include the number 42 as the lap count."],
+};
+const example = "Team VIOLET completed 42 laps.";
+
+export default function Demo() {
+  const [step, setStep] = useState(0);
+  const [amount, setAmount] = useState("1");
+  const [work, setWork] = useState(example);
+  const [manual, setManual] = useState(false);
+  const [review, setReview] = useState("");
+  const bounty = toUgnot(amount);
+  const body = parseSubmission(work) ?? "";
+  const checks = [/\bVIOLET\b/.test(body), /\b42\b/.test(body)];
+  const passed = checks.every(Boolean);
+  const approved = manual ? review === "approve" : passed;
+  const fee = approved ? Math.floor((bounty * 200) / 10000) : 0;
+  const verdict = { checks, approved, review: manual ? review : null, simulation: true };
+  const next = () => setStep(step + 1);
+  return (
+    <div className="wrap dashboard">
+      <div className="eyebrow">
+        <span className="signal" /> Practice lap / Simulation
+      </div>
+      <div className="dash-header">
+        <h1>
+          GUIDED DEMO<em>.</em>
+        </h1>
+        <button
+          className="button outline"
+          onClick={() => {
+            setStep(0);
+            setAmount("1");
+            setWork(example);
+            setManual(false);
+            setReview("");
+          }}
+        >
+          <RotateCcw size={15} />
+          Restart
+        </button>
+      </div>
+      <p className="message">
+        Practice with sample GNOT and local text checks. This demo uses no wallet, AI requests or blockchain
+        transactions.
+      </p>
+      <div className="task-detail">
+        <section className="panel detail form demo-step" aria-live="polite">
+          <div className="eyebrow">
+            0{step + 1} / 05 · {steps[step]}
+          </div>
+          <progress value={step + 1} max={5} />
+          <h2>{step === 4 ? "Practice complete" : rubric.title}</h2>
+          {step < 3 && (
+            <ol>
+              {rubric.clauses.map((c, i) => (
+                <li key={c}>
+                  {step === 2 && <strong>{checks[i] ? "Pass" : "Fail"} · </strong>}
+                  {c}
+                </li>
+              ))}
+            </ol>
+          )}
+          {step === 0 && (
+            <>
+              <label>
+                Practice bounty (GNOT)
+                <input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+              </label>
+              <p>Sealing fixes the criteria and places the bounty in escrow.</p>
+              <button className="button primary" disabled={!bounty} onClick={next}>
+                Seal practice bounty <ArrowRight size={16} />
+              </button>
+            </>
+          )}
+          {step === 1 && (
+            <>
+              <label>
+                Your pit report
+                <textarea maxLength={500} rows={4} value={work} onChange={(e) => setWork(e.target.value)} />
+              </label>
+              <div className="actions">
+                <button className="button outline" onClick={() => setWork(example)}>
+                  Passing example
+                </button>
+                <button className="button outline" onClick={() => setWork("Team VIOLET completed 17 laps.")}>
+                  Failing example
+                </button>
+              </div>
+              <button className="button primary" disabled={!body} onClick={next}>
+                Submit and check
+              </button>
+            </>
+          )}
+          {step === 2 && (
+            <>
+              <p>{body}</p>
+              {manual ? (
+                <>
+                  <p>Payment is on hold. Act as the independent reviewer.</p>
+                  <label>
+                    Review decision
+                    <select value={review} onChange={(e) => setReview(e.target.value)}>
+                      <option value="">Select a finding</option>
+                      <option value="approve">Approve</option>
+                      <option value="reject">Reject</option>
+                    </select>
+                  </label>
+                  <button className="button primary" disabled={!review} onClick={next}>
+                    Record practice decision
+                  </button>
+                </>
+              ) : (
+                <div className="actions">
+                  <button className="button primary" onClick={next}>
+                    Accept {passed ? "approval" : "rejection"}
+                  </button>
+                  <button className="button outline" onClick={() => setManual(true)}>
+                    Hold for review
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+          {step >= 3 && (
+            <>
+              <h3>{approved ? "Worker payout" : "Poster refund"}</h3>
+              <p>
+                {gnot(bounty - fee)} GNOT to the {approved ? "worker" : "poster"} · {gnot(fee)} GNOT protocol fee
+              </p>
+              {step === 3 ? (
+                <button className="button primary" onClick={next}>
+                  Settle practice bounty
+                </button>
+              ) : (
+                <Link href="/circuit" className="button primary">
+                  Browse real tasks <ArrowRight size={16} />
+                </Link>
+              )}
+            </>
+          )}
+        </section>
+        <aside className="panel detail proof">
+          <h3>Practice proof trail</h3>
+          <p>{step === 0 ? "Draft" : step === 4 ? "Settled" : `${gnot(bounty)} GNOT locked`}</p>
+          {step > 0 && (
+            <div>
+              Rubric hash<code>{hashRubricHex(rubric)}</code>
+            </div>
+          )}
+          {step > 1 && (
+            <div>
+              Submission hash<code>{hashSubmissionHex(body)}</code>
+            </div>
+          )}
+          {step > 2 && (
+            <div>
+              Practice verdict hash<code>{hashVerdictHex(verdict)}</code>
+            </div>
+          )}
+        </aside>
+      </div>
+    </div>
+  );
+}

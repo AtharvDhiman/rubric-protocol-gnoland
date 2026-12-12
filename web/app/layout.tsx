@@ -6,6 +6,7 @@ import "@fontsource/barlow-condensed/800-italic.css";
 import "@fontsource/space-grotesk/400.css";
 import "@fontsource/space-grotesk/600.css";
 import "./globals.css";
+import "./drive.css";
 
 export const metadata: Metadata = {
   title: "Rubric / Proof Circuit",
@@ -18,7 +19,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
     <a href="#content" className="skip">Skip to content</a>
     <header className="topbar"><div className="wrap top-inner">
       <Link href="/" className="wordmark" aria-label="Rubric home"><Flag size={20} strokeWidth={2.6} /> RUBRIC<span>/ PROOF CIRCUIT</span></Link>
-      <nav aria-label="Primary navigation"><Link href="/#format">Race format</Link><Link href="/circuit?view=stats">Telemetry</Link></nav>
+      <nav aria-label="Primary navigation"><Link href="/#format">Drive the circuit</Link><Link href="/demo">Try demo</Link><Link href="/circuit?view=stats">Telemetry</Link></nav>
       <Link href="/circuit" className="button outline launch">Launch app <MoveUpRight size={15} /></Link>
     </div></header>
     <main id="content">{children}</main>

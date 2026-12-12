@@ -1,0 +1,177 @@
+.road-trip {
+  --lane: 1;
+  position: relative;
+  isolation: isolate;
+  scroll-margin-top: 72px;
+  background:
+    radial-gradient(ellipse at center, #90bc3210, transparent 70%) 0 0/100% 70vh,
+    linear-gradient(90deg, #8cb2870a 1px, transparent 1px) center/48px 48px,
+    linear-gradient(#8cb2870a 1px, transparent 1px) center/48px 48px;
+}
+.route-art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: -1;
+}
+.road-trip article {
+  display: grid;
+  align-items: center;
+  min-height: max(550px, 83svh);
+  padding: 80px 0;
+}
+.road-trip article:nth-of-type(even) .stage-story {
+  margin-left: auto;
+}
+.road-trip .stage-story {
+  width: 42%;
+  transition:
+    opacity 0.38s,
+    transform 0.45s;
+  animation: none;
+}
+.road-trip article[data-active="false"] .stage-story {
+  opacity: 0.56;
+  transform: translateY(12px);
+}
+.stage-story .button {
+  margin-top: 24px;
+}
+.lap-hud {
+  position: sticky;
+  top: 84px;
+  z-index: 2;
+  display: flex;
+  gap: 22px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 16px;
+  margin: 0 auto -62px;
+  width: min(860px, 94%);
+  height: 62px;
+  background: #111611f7;
+  border: 1px solid #47513f;
+  font: 600 12px var(--mono);
+  box-shadow: 0 8px 30px #0005;
+}
+.lap-count,
+.autopilot,
+.lap-controls {
+  display: flex;
+  align-items: center;
+}
+.lap-count {
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.lap-count strong {
+  font: italic 800 32px var(--display);
+  color: var(--lime);
+  margin-right: 4px;
+}
+.lap-count span {
+  margin-left: 14px;
+  color: var(--paper);
+  min-width: 102px;
+}
+.lap-hud button {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  min-height: 38px;
+  padding: 0 12px;
+}
+.lap-hud .autopilot {
+  gap: 8px;
+  color: var(--lime);
+  border: 1px solid var(--line);
+}
+.lap-hud button:hover,
+.lap-hud button[aria-current] {
+  background: var(--lime);
+  color: var(--ink);
+}
+@media (max-width: 850px) {
+  .lap-count span {
+    display: none;
+  }
+  .lap-hud {
+    gap: 6px;
+  }
+}
+@media (max-width: 760px) {
+  .road-trip article {
+    min-height: max(520px, 78svh);
+  }
+  .road-trip .stage-story {
+    width: calc(100% - 146px);
+    min-width: 134px;
+  }
+  .road-trip article:nth-of-type(even) .stage-story {
+    margin-left: 0;
+  }
+  .road-trip .stage-story h3 {
+    font-size: clamp(2rem, 8vw, 3.3rem);
+  }
+  .road-trip .stage-story p {
+    font-size: 0.91rem;
+  }
+  .road-trip .eyebrow {
+    font-size: 0.6rem;
+  }
+  .lap-hud {
+    top: 74px;
+    padding: 5px 8px;
+    font-size: 11px;
+  }
+  .lap-hud button {
+    padding: 0 7px;
+  }
+  .road-trip .button {
+    font-size: 0.77rem;
+    padding: 0 9px;
+  }
+}
+@media (max-width: 520px) {
+  .lap-hud {
+    flex-wrap: wrap;
+    height: 86px;
+    margin-bottom: -86px;
+    gap: 0;
+  }
+  .lap-controls {
+    order: 3;
+    justify-content: space-around;
+    width: 100%;
+  }
+  .lap-controls button {
+    flex: 1;
+    min-height: 33px;
+  }
+  .lap-count span {
+    display: inline;
+    min-width: 0;
+    margin-left: 7px;
+  }
+}
+.sr-title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+}
+@media (max-width: 375px) {
+  .road-trip .stage-story {
+    width: calc(100% - 148px);
+  }
+  .road-trip .stage-story h3 {
+    font-size: 1.85rem;
+  }
+  .road-trip .button {
+    font-size: 0.73rem;
+    padding: 0 6px;
+  }
+}

@@ -48,7 +48,10 @@ export const MAX_CLAUSES = 8;
 export const MAX_CLAUSE_LENGTH = 280;
 export const MAX_TITLE_LENGTH = 120;
 
+export const categories = ["Labeling", "Code", "Content", "Verification"] as const;
+
 export interface Rubric {
+  category?: typeof categories[number];
   title: string;
   clauses: string[];
 }
@@ -76,6 +79,10 @@ export function canonicalizeRubric(rubric: Rubric): string {
     .map(normalizeText)
     .filter((clause) => clause.length > 0);
 
+  // V2 binds the category. Keep all legacy V1 commitments byte-for-byte.
+  if (rubric.category !== undefined) {
+    return JSON.stringify({ v: 2, category: rubric.category, title, clauses });
+  }
   // Written literally, in this order, on purpose. Do not refactor into an
   // object literal that "happens to" serialize the same way.
   return (

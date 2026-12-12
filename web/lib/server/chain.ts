@@ -1,5 +1,14 @@
 import * as z from "zod";
-import { addressPattern, configSchema, statsSchema, taskSchema, type CircuitNetwork } from "../circuit";
+import {
+  transactionHash,
+  addressPattern,
+  gasWanted,
+  maxDeposit,
+  configSchema,
+  statsSchema,
+  taskSchema,
+  type CircuitNetwork,
+} from "../circuit";
 import type { Settlement } from "./storage";
 import { keyAddress, runKey, verifierKey } from "./gnokey";
 
@@ -21,18 +30,21 @@ const realmPath = /^gno\.land\/r\/[a-z0-9][a-z0-9_]*(?:\/[a-z][a-z0-9_]*)+$/;
 
 let verifiedUntil = 0;
 let blockTime = 0;
+let height = 0;
 async function checkedRPC() {
   const net = network();
   if (!realmPath.test(net.realm)) throw new Error("Realm is not configured.");
   if (Date.now() < verifiedUntil) return net;
   const response = await fetch(`${net.rpc.replace(/\/$/, "")}/status`, {
-    cache: "no-store", signal: AbortSignal.timeout(6000),
+    cache: "no-store",
+    signal: AbortSignal.timeout(6000),
   });
   if (!response.ok) throw new Error("The Gno RPC did not answer.");
   const status = await response.json();
   if (status.result?.node_info?.network !== net.chainId || status.result?.sync_info?.catching_up) {
     throw new Error("The RPC network is mismatched or still syncing.");
   }
+  height = Number(status.result.sync_info.latest_block_height);
   blockTime = Date.parse(status.result?.sync_info?.latest_block_time) / 1000;
   if (!Number.isFinite(blockTime)) throw new Error("The chain clock could not be verified.");
   verifiedUntil = Date.now() + 2500;
@@ -44,22 +56,51 @@ export async function chainTime() {
   return blockTime;
 }
 
-async function render<T>(key: string, schema: z.ZodType<T>): Promise<T> {
+export async function blockHeight() {
+  await checkedRPC();
+  return height;
+}
+
+async function query<T>(path: string, schema: z.ZodType<T>, key?: string): Promise<T> {
   const net = await checkedRPC();
   const params = new URLSearchParams({
-    path: JSON.stringify("vm/qrender"),
-    data: "0x" + Buffer.from(`${net.realm}:${key}`).toString("hex"),
+    path: JSON.stringify(path),
+    ...(key === undefined ? {} : { data: "0x" + Buffer.from(`${net.realm}:${key}`).toString("hex") }),
   });
   const response = await fetch(`${net.rpc.replace(/\/$/, "")}/abci_query?${params}`, {
-    cache: "no-store", signal: AbortSignal.timeout(7000),
+    cache: "no-store",
+    signal: AbortSignal.timeout(7000),
   });
   if (!response.ok) throw new Error("The realm query failed.");
   const result = (await response.json()).result?.response;
   const envelope = result?.ResponseBase ?? result;
   const data = envelope?.Data ?? envelope?.data;
-  if (!envelope || envelope.error || envelope.Error || Number(envelope.code ?? 0) !== 0 ||
-      typeof data !== "string") throw new Error("The realm did not return query data.");
+  if (!envelope || envelope.error || envelope.Error || Number(envelope.code ?? 0) !== 0 || typeof data !== "string")
+    throw new Error("The realm did not return query data.");
   return schema.parse(JSON.parse(Buffer.from(data, "base64").toString("utf8")));
+}
+
+const render = <T>(key: string, schema: z.ZodType<T>) => query("vm/qrender", schema, key);
+
+export async function gasFee() {
+  const { gas, price } = await query(
+    "auth/gasprice",
+    z.object({
+      gas: z.coerce.number().int().positive(),
+      price: z.string().regex(/^\d+ugnot$/),
+    }),
+  );
+  const estimate = Math.ceil((gasWanted * Number(price.slice(0, -5))) / gas);
+  if (!Number.isSafeInteger(estimate)) throw new Error("Cannot estimate gas.");
+  return Math.max(20_000, estimate);
+}
+
+export async function walletFunds(address: string) {
+  if (!addressPattern.test(address)) throw new Error("Invalid wallet.");
+  const [coins, fee] = await Promise.all([query("bank/balances/" + address, z.string()), gasFee()]);
+  const balance = Number(/(?:^|,)(\d+)ugnot(?:,|$)/.exec(coins)?.[1] ?? 0);
+  if (!Number.isSafeInteger(balance)) throw new Error("Balance exceeds display precision.");
+  return { balance, fee };
 }
 
 export const getTask = (id: string) => render(`task/${id}`, taskSchema.nullable());
@@ -71,13 +112,38 @@ export const isReviewer = (address: string) =>
 
 export async function signSettlement(verifier: string, settlement: Settlement) {
   const key = verifierKey();
-  if (!key || await keyAddress(key) !== verifier) throw new Error("Verifier key differs from realm authority.");
+  if (!key || (await keyAddress(key)) !== verifier) throw new Error("Verifier key differs from realm authority.");
   const net = await checkedRPC();
-  const output = await runKey(key, ["maketx", "call", "-home", key.home, "-insecure-password-stdin",
-    "-chainid", net.chainId, "-remote", net.rpc, "-pkgpath", net.realm, "-func", settlement.method,
-    "-gas-wanted", "12000000", "-gas-fee", "20000ugnot", "-max-deposit", "5000000ugnot",
-    ...settlement.args.flatMap(value => ["-args", value]), key.name], process.env.RUBRIC_GNOKEY_PASSWORD + "\n");
-  const hash = output.match(/^TX HASH:\s+(\S+)/m)?.[1];
+  const fee = await gasFee();
+  if (fee > 20_000) throw new Error("Gas exceeds verifier budget.");
+  const output = await runKey(
+    key,
+    [
+      "maketx",
+      "call",
+      "-home",
+      key.home,
+      "-insecure-password-stdin",
+      "-chainid",
+      net.chainId,
+      "-remote",
+      net.rpc,
+      "-pkgpath",
+      net.realm,
+      "-func",
+      settlement.method,
+      "-gas-wanted",
+      String(gasWanted),
+      "-gas-fee",
+      `${fee}ugnot`,
+      "-max-deposit",
+      `${maxDeposit}ugnot`,
+      ...settlement.args.flatMap((value) => ["-args", value]),
+      key.name,
+    ],
+    process.env.RUBRIC_GNOKEY_PASSWORD + "\n",
+  );
+  const hash = transactionHash(output.match(/^TX HASH:\s+(\S+)/m)?.[1]);
   if (!hash || !/^OK!$/m.test(output)) throw new Error("The settlement receipt could not be confirmed.");
   return hash;
 }

@@ -1,7 +1,8 @@
 import { timingSafeEqual } from "node:crypto";
 import { chainTime, getSettings, getTask, scope, signSettlement } from "./chain";
 import { acquireLease, clearAttempt, consumeDailyQuota, judgeAttempt, readEvidence, saveAttempt, saveEvidence, type Settlement } from "./storage";
-import { matchesRubric, matchesSubmission } from "../circuit";
+import { capture } from "./receipts";
+import { dailyLimit, matchesRubric, matchesSubmission } from "../circuit";
 import { hashVerdictHex } from "../hash";
 import { reviewHoldHash } from "../review";
 import { verifierKey } from "./gnokey";
@@ -48,7 +49,7 @@ export async function verify(id: string) {
     if (attempt?.pending) {
       pending = JSON.parse(attempt.pending);
     } else {
-      if (!process.env.GEMINI_API_KEY || !consumeDailyQuota(key, 12)) {
+      if (!process.env.GEMINI_API_KEY || !consumeDailyQuota(key, dailyLimit)) {
         const note = "The verifier is unavailable. The submission remains in escrow.";
         saveAttempt(key, id, note, Date.now() + 900_000);
         return note;
@@ -72,7 +73,9 @@ export async function verify(id: string) {
       saveAttempt(key, id, "The verification decision is waiting for confirmation on Gno.land.", 0, pending);
     }
     try {
-      await signSettlement(config.verifier, pending);
+      const hash = await signSettlement(config.verifier, pending);
+      // Index lag must never trigger a duplicate settlement.
+      await getTask(id).then(t=>t && capture(t,hash)).catch(()=>null);
     } catch {
       const note = "The verification decision is saved. A Gno.land confirmation is still pending.";
       saveAttempt(key, id, note, Date.now() + 60_000, pending);

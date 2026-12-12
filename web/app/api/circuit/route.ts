@@ -1,16 +1,48 @@
 import * as z from "zod";
-import { addressPattern, idPattern, matchesRubric, matchesSubmission, parseRubric, parseSubmission, type Task, type TaskView } from "@/lib/circuit";
+import {
+  addressPattern,
+  idPattern,
+  matchesRubric,
+  matchesSubmission,
+  parseRubric,
+  parseSubmission,
+  type Task,
+  type TaskView,
+} from "@/lib/circuit";
 import { hashVerdictHex } from "@/lib/hash";
 import { buildReviewedVerdict, decisionApproves, reviewHoldHash, validateDecision } from "@/lib/review";
-import { chainTime, getSettings, getStats, getTask, getTasks, isReviewer, network, scope } from "@/lib/server/chain";
-import { dueSubmissions, judgeAttempt, readEvidence, saveEvidence } from "@/lib/server/storage";
+import {
+  chainTime,
+  getSettings,
+  getStats,
+  getTask,
+  isReviewer,
+  network,
+  scope,
+  walletFunds,
+} from "@/lib/server/chain";
+import { allTasks, analytics, health, queue, selectTasks } from "@/lib/server/dashboard";
+import { verifiedNote } from "@/lib/server/notes";
+import { capture, indexBlocks, matchesEvent } from "@/lib/server/receipts";
+import {
+  reviewActivity,
+  heartbeat,
+  receipts,
+  holdNotes,
+  saveNote,
+  dueSubmissions,
+  judgeAttempt,
+  readEvidence,
+  saveEvidence,
+} from "@/lib/server/storage";
 import { operator, verify } from "@/lib/server/verify";
 import { readBoundedJson } from "@/lib/server/bounded-json";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const reply = (data: unknown, status = 200) => Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
+const reply = (data: unknown, status = 200) =>
+  Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
 const error = (message: string, status: number) => reply({ error: message }, status);
 
 function expand(task: Task): TaskView {
@@ -20,11 +52,12 @@ function expand(task: Task): TaskView {
   const verdict = readEvidence<NonNullable<TaskView["verdict"]>>(key, task.id, "verdict", task.verdictHash);
   const hold = readEvidence<string>(key, task.id, "hold", task.holdHash);
   return {
-    ...task, rubric: matchesRubric(task, rubric) ? rubric : null,
+    ...task,
+    rubric: matchesRubric(task, rubric) ? rubric : null,
     submission: matchesSubmission(task, submission) ? submission : null,
     verdict: verdict && hashVerdictHex(verdict) === task.verdictHash ? verdict : null,
     hold: hold && reviewHoldHash(hold) === task.holdHash ? hold : null,
-    judgeNote: task.status === "SUBMITTED" ? judgeAttempt(key, task.id)?.note ?? null : null,
+    judgeNote: task.status === "SUBMITTED" ? (judgeAttempt(key, task.id)?.note ?? null) : null,
   };
 }
 
@@ -33,18 +66,62 @@ export async function GET(request: Request) {
   const id = params.get("id");
   const viewer = params.get("viewer");
   const page = Number(params.get("page") ?? 0);
-  if ((id !== null && !idPattern.test(id)) || !Number.isSafeInteger(page) || page < 0 || page > 100_000) return error("Invalid query.", 400);
+  if ((id !== null && !idPattern.test(id)) || !Number.isSafeInteger(page) || page < 0 || page > 100_000)
+    return error("Invalid query.", 400);
   const net = network();
-  if (!net.realm) return reply({ serverTime: Date.now() / 1000, network: net, ready: false, tasks: [], task: null, stats: null, config: null, reviewer: false });
-  try {
-    const [now, config, stats, records, reviewer] = await Promise.all([
-      chainTime(), getSettings(), getStats(), id ? getTask(id) : getTasks(page * 12), viewer ? isReviewer(viewer) : false,
-    ]);
-    if (id && !records) return error("Task was not found in the realm.", 404);
+  if (!net.realm)
     return reply({
-      serverTime: now, network: net, ready: true, config, stats, reviewer,
-      task: records && !Array.isArray(records) ? expand(records) : null,
-      tasks: Array.isArray(records) ? records.map(expand) : [],
+      serverTime: Date.now() / 1000,
+      network: net,
+      ready: false,
+      tasks: [],
+      task: null,
+      stats: null,
+      config: null,
+      reviewer: false,
+    });
+  try {
+    if (viewer && !addressPattern.test(viewer)) return error("Invalid address.", 400);
+    if (params.has("funds") && viewer) return reply(await walletFunds(viewer));
+    const [now, config, stats, detail, reviewer, funds] = await Promise.all([
+      chainTime(),
+      getSettings(),
+      getStats(),
+      id ? getTask(id) : null,
+      viewer ? isReviewer(viewer) : false,
+      viewer ? walletFunds(viewer).catch(() => null) : null,
+    ]);
+    if (id && !detail) return error("Task was not found in the realm.", 404);
+    const view = params.get("view");
+    const overview = view === "stats" || view === "monitor";
+    const records = id || view === "create" ? [] : (await allTasks(stats)).map(expand);
+    const events = detail
+      ? receipts(scope(), detail.id).filter((r) => matchesEvent(detail, r))
+      : view === "mine" && viewer
+        ? receipts(scope())
+        : [];
+    const pageData = selectTasks(
+      records,
+      params,
+      viewer,
+      events,
+      view === "mine" && viewer ? reviewActivity(scope(), viewer) : [],
+    );
+    return reply({
+      serverTime: now,
+      network: net,
+      ready: true,
+      config,
+      stats,
+      reviewer,
+      funds,
+      task: detail ? expand(detail) : null,
+      ...pageData,
+      receipts: detail ? events : [],
+      notes: detail ? holdNotes(scope(), detail.id) : [],
+      ...(overview
+        ? { analytics: analytics(records, config.feeBps), health: await health(config), queue: queue(records) }
+        : {}),
     });
   } catch {
     return error("The Gno.land realm or the evidence database is unavailable.", 503);
@@ -52,8 +129,14 @@ export async function GET(request: Request) {
 }
 
 const command = z.object({
-  action: z.enum(["rubric", "submission", "review", "hold", "verify", "monitor"]),
-  id: z.string().regex(idPattern).optional(), address: z.string().regex(addressPattern).optional(), value: z.unknown().optional(),
+  action: z.enum(["rubric", "submission", "review", "hold", "verify", "monitor", "note", "receipt"]),
+  tx: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
+  id: z.string().regex(idPattern).optional(),
+  address: z.string().regex(addressPattern).optional(),
+  value: z.unknown().optional(),
 });
 
 export async function POST(request: Request) {
@@ -62,19 +145,46 @@ export async function POST(request: Request) {
   const parsed = command.safeParse(body.value);
   if (!parsed.success) return error("Invalid request.", 400);
   const { action, id, address, value } = parsed.data;
-  if ((action === "verify" || action === "monitor") && !operator(request)) return error("Operator authorization required.", 401);
+  if ((action === "verify" || action === "monitor") && !operator(request))
+    return error("Operator authorization required.", 401);
   if (action !== "monitor" && !id) return error("A task ID is required.", 400);
   try {
     if (action === "monitor") {
       await getSettings();
       const results = [];
       for (const { task } of dueSubmissions(scope(), 1)) results.push({ id: task, result: await verify(task) });
-      return reply({ results });
+      const indexed = await indexBlocks().then(
+        () => true,
+        () => false,
+      );
+      heartbeat(scope(), indexed, results[0]?.result);
+      return reply({ results, indexed });
     }
     if (action === "verify") return reply({ result: await verify(id!) });
     const task = await getTask(id!);
     if (!task) return error("Wait for the task to be confirmed on Gno.land.", 409);
     const key = scope();
+    if (action === "note") {
+      if (
+        !address ||
+        task.status !== "HELD" ||
+        task.poster === address ||
+        task.worker === address ||
+        !(await isReviewer(address)) ||
+        (await chainTime()) >= task.deadline + (await getSettings()).grace
+      )
+        return error("An independent reviewer and an active hold are required.", 403);
+      const url = new URL(request.url);
+      // Next may normalize loopback URLs to localhost. Adena signs the visible origin.
+      const host = request.headers.get("host") ?? "";
+      const local = /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host) && network().chainId === "dev";
+      const origin = process.env.RUBRIC_ORIGIN || (local ? `${url.protocol}//${host}` : url.origin);
+      const verified = verifiedNote(task, network(), origin, address, value);
+      if (!verified) return error("Invalid or expired review signature.", 403);
+      if (!saveNote(key, task.id, verified.nonce, verified.note))
+        return error("This signed note was already recorded.", 409);
+    }
+    if (action === "receipt" && !parsed.data.tx) return error("Missing transaction hash.", 400);
     if (action === "rubric") {
       const rubric = parseRubric(value);
       if (!matchesRubric(task, rubric)) return error("Criteria do not match the sealed hash.", 409);
@@ -86,26 +196,38 @@ export async function POST(request: Request) {
       saveEvidence(key, task.id, "submission", task.submissionHash, submission);
     }
     if (action === "hold" || action === "review") {
-      if (!address || !await isReviewer(address) || address === task.poster || address === task.worker) return error("An independent reviewer is required.", 403);
+      if (!address || !(await isReviewer(address)) || address === task.poster || address === task.worker)
+        return error("An independent reviewer is required.", 403);
       if (action === "hold") {
         const reason = typeof value === "string" ? value.trim() : "";
-        if (!reason || reason.length > 600 || !task.holdHash || reviewHoldHash(reason) !== task.holdHash) return error("Hold does not match the signed commitment.", 409);
+        if (!reason || reason.length > 600 || !task.holdHash || reviewHoldHash(reason) !== task.holdHash)
+          return error("Hold does not match the signed commitment.", 409);
         saveEvidence(key, task.id, "hold", task.holdHash, reason);
       } else {
         const rubric = expand(task).rubric;
-        if (!rubric || task.method !== "human" || task.signer !== address) return error("A confirmed human verdict is required.", 409);
+        if (!rubric || task.method !== "human" || task.signer !== address)
+          return error("A confirmed human verdict is required.", 409);
         const result = validateDecision(value, rubric.clauses.length);
         if (!result.ok) return error(result.error, 400);
         const verdict = buildReviewedVerdict({
-          decision: result.value, outcome: decisionApproves(result.value) ? "approved" : "rejected",
-          reviewerAddress: address, rubricTitle: rubric.title, clauseCount: rubric.clauses.length,
+          decision: result.value,
+          outcome: decisionApproves(result.value) ? "approved" : "rejected",
+          reviewerAddress: address,
+          rubricTitle: rubric.title,
+          clauseCount: rubric.clauses.length,
         });
-        if (hashVerdictHex(verdict) !== task.verdictHash) return error("Verdict does not match the signed commitment.", 409);
+        if (hashVerdictHex(verdict) !== task.verdictHash)
+          return error("Verdict does not match the signed commitment.", 409);
         saveEvidence(key, task.id, "verdict", task.verdictHash, verdict);
       }
     }
+    if (parsed.data.tx) {
+      const found = await capture(task, parsed.data.tx).catch(() => false);
+      if (action === "receipt" && !found) return error("Transaction does not match this task.", 409);
+    }
     return reply({ task: expand(task) });
   } catch {
+    if (action === "monitor") heartbeat(scope(), false, "Monitor could not complete the cycle.");
     return error("The Gno.land realm or the evidence database is unavailable.", 503);
   }
 }

@@ -481,6 +481,6 @@ describeLive("runVerdict (live API)", () => {
         "the 12 blurry ones r excluded not guessed, theyre in excluded.txt. " +
         "one label per image obviously. next time write a clearer brief lol",
     });
-    expect(result.clauses.every((c) => c.passed)).toBe(true);
+    expect(result.clauses.every((c) => c.passed), JSON.stringify(result.clauses)).toBe(true);
   });
 });

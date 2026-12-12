@@ -21,12 +21,23 @@ For the automatic verifier, configure a Gemini free-tier key, a funded verifier 
 
 On Windows with WSL, set `RUBRIC_GNOKEY_WSL=1` and set `RUBRIC_GNOKEY_BIN` and `RUBRIC_GNOKEY_HOME` to their Linux paths. Back up the evidence database with SQLite's backup mechanism. The chain holds digests and escrow state. Evidence text is stored by the web instance.
 
+## Drive and inspect the circuit
+
+Use **Drive the circuit** to follow the car by scrolling or selecting a sector. Auto Drive stops on manual scrolling. Reduced motion snaps to each sector. The guided demo at `/demo` simulates funding, checking text, manual review, payout and refund locally.
+
+New rubrics include the category in a version 2 commitment. Older tasks retain their version 1 digest and appear under Uncategorized. My Work filters the full grid before pagination and includes signed activity from the receipt index. Telemetry reports realm totals, signer configuration, gas reserves and daily request usage. The monitor screen shows queue entries, retry timing, the last heartbeat and block coverage.
+
+The monitor reads successful realm events from blocks and hashes the transaction bytes. On a fresh database it starts at block 1 for dev or the latest 21 blocks on other networks. Set `RUBRIC_FIRST_BLOCK` to the realm deployment height before starting it for full history. Transaction details link to the configured node. The wallet preflight budgets 12 million gas at the current chain rate with a 0.02 GNOT reserve floor and a 5 GNOT storage cap. Adena displays the final fees.
+
+The first hold is a realm transaction. While held, authorized independent reviewers can sign additional public notes using [Adena SignArbitrary](https://docs.adena.app/integrations/transactions/sign-arbitrary-data). Pin `RUBRIC_ORIGIN` to the exact public origin. Notes are verified and archived in SQLite with a unique nonce. They do not change the escrow deadline or move funds.
+
 ## Onyx testnet
 
 The realm upload was committed on `onyx-1` at block **1,801,428** with transaction hash `8746ED4139B7348681F0C3D37069A46CEEE0A50168E78CFECE5A88BB2BFF41D1`. The chain accepted the upload, while package enablement remains pending. The chain reports the package as `inert` and pending an authorized package approver. The realm will accept calls once enabled. The Onyx package-status service was degraded at the time of verification. [Onyx transaction via Cumulo RPC](https://gno.rpc.testnet.cumulo.me/tx?hash=0x8746ED4139B7348681F0C3D37069A46CEEE0A50168E78CFECE5A88BB2BFF41D1) · [Onyx package status](https://gpas.onyx.testnets.gno.land/?path=gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit)
 
 ```dotenv
 RUBRIC_CHAIN_ID=onyx-1
+RUBRIC_FIRST_BLOCK=1801428
 RUBRIC_RPC=https://gno.rpc.testnet.cumulo.me
 RUBRIC_REALM=gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit
 RUBRIC_EXPLORER=https://onyx.testnets.gno.land

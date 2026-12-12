@@ -1,0 +1,133 @@
+import Link from "next/link";
+import { gnot, type Stats, type RealmConfig } from "@/lib/circuit";
+import type { analytics, health, queue } from "@/lib/server/dashboard";
+
+export type Report = {
+  analytics: ReturnType<typeof analytics>;
+  health: Awaited<ReturnType<typeof health>>;
+  queue: ReturnType<typeof queue>;
+};
+
+function Metrics({ rows }: { rows: [string, string | number][] }) {
+  return (
+    <div className="metrics">
+      {rows.map(([label, value]) => (
+        <div key={label} className="panel metric">
+          <strong>{value}</strong>
+          <span>{label}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+const date = (value: number | null) => (value ? new Date(value).toLocaleString() : "—");
+
+export function Telemetry({
+  report,
+  stats,
+  config,
+  monitor,
+}: {
+  report: Report;
+  stats: Stats;
+  config: RealmConfig;
+  monitor: boolean;
+}) {
+  const { health: h, analytics: a, queue } = report;
+  return (
+    <div className="report">
+      {monitor ? (
+        <>
+          <Metrics
+            rows={[
+              ["Background monitor", h.monitor],
+              ["In queue", stats.submitted],
+              ["In review", stats.held],
+            ]}
+          />
+          <section className="panel detail">
+            <h2>Monitor activity</h2>
+            <p>
+              Latest heartbeat · {date(h.lastRun)}
+              <br />
+              Last processed · {date(h.lastWork)}
+            </p>
+            <p>Receipt index · {h.indexed ? `block ${h.indexed} / ${h.height}` : "Awaiting first scan"}</p>
+            {h.result && <p>{h.result}</p>}
+          </section>
+          <section className="panel detail">
+            <h2>Verification queue</h2>
+            {queue.length === 0 && <p>No submissions waiting.</p>}
+            {queue.map((row) => (
+              <Link className="queue-row" href={`/circuit?id=${row.id}`} key={row.id}>
+                <strong>{row.title} ↗</strong>
+                <span>
+                  {row.status === "HELD" ? "Human review" : row.pending ? "Awaiting settlement" : "Verifier queue"}
+                </span>
+                {row.note && <p>{row.note}</p>}
+                {row.retry && <small>Retry after {date(row.retry)}</small>}
+              </Link>
+            ))}
+          </section>
+        </>
+      ) : (
+        <>
+          <Metrics
+            rows={[
+              ["Bounties", a.total],
+              ["Posters", a.posters],
+              ["Workers", a.workers],
+              ["Open", stats.open],
+              ["Verifying", stats.submitted],
+              ["In review", stats.held],
+              ["Paid", stats.settled],
+              ["Refunded", stats.refunded],
+              ["Expired and reclaimed", a.expired],
+              ["Funded GNOT", gnot(a.volume)],
+              ["Locked GNOT", gnot(stats.locked)],
+              ["Worker payouts · GNOT", gnot(stats.paid)],
+              ["Refunds · GNOT", gnot(a.returned)],
+              ["Fees · GNOT", gnot(a.fees)],
+              ["Verdict approval", a.approval === null ? "—" : a.approval + "%"],
+              ["AI decisions", a.ai],
+              ["Human decisions", a.humans],
+              ["Mean AI confidence", a.confidence === null ? "—" : a.confidence + "%"],
+            ]}
+          />
+          <section className="panel detail">
+            <h2>Tasks by category</h2>
+            {!a.total && <p>No tasks yet.</p>}
+            {a.categories.map(([label, n]) => (
+              <Link key={label} className="distribution" href={`/circuit?category=${label}`}>
+                <span>{label}</span>
+                <progress value={n} max={a.total} />
+                <strong>{n}</strong>
+              </Link>
+            ))}
+          </section>
+        </>
+      )}
+      <section className="panel detail">
+        <h2>Verifier health</h2>
+        <p>
+          {h.model} · {h.configured ? "API key configured" : "Missing API key"} · {h.threshold}% confidence
+          threshold
+        </p>
+        <p>
+          {h.used} / {h.limit} daily model requests used ·{" "}
+          {h.signerMatches ? "Signer matches realm" : "Signer unavailable or mismatched"}
+        </p>
+        <code>{config.verifier}</code>
+        <p>
+          {h.funds
+            ? `${gnot(h.funds.balance)} GNOT · ${h.funded ? "Fee reserve available" : "Check fee budget or balance"}`
+            : "Balance unavailable"}
+        </p>
+        <Link className="eyebrow" href={monitor ? "/circuit?view=stats" : "/circuit?view=monitor"}>
+          {monitor ? "Telemetry" : "Monitor · " + h.monitor} ↗
+        </Link>
+      </section>
+    </div>
+  );
+}
