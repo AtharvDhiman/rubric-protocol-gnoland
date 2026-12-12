@@ -20,6 +20,7 @@ export const scope = () => {
 const realmPath = /^gno\.land\/r\/[a-z0-9][a-z0-9_]*(?:\/[a-z][a-z0-9_]*)+$/;
 
 let verifiedUntil = 0;
+let blockTime = 0;
 async function checkedRPC() {
   const net = network();
   if (!realmPath.test(net.realm)) throw new Error("Realm is not configured.");
@@ -32,8 +33,15 @@ async function checkedRPC() {
   if (status.result?.node_info?.network !== net.chainId || status.result?.sync_info?.catching_up) {
     throw new Error("The RPC network is mismatched or still syncing.");
   }
-  verifiedUntil = Date.now() + 15_000;
+  blockTime = Date.parse(status.result?.sync_info?.latest_block_time) / 1000;
+  if (!Number.isFinite(blockTime)) throw new Error("The chain clock could not be verified.");
+  verifiedUntil = Date.now() + 2500;
   return net;
+}
+
+export async function chainTime() {
+  await checkedRPC();
+  return blockTime;
 }
 
 async function render<T>(key: string, schema: z.ZodType<T>): Promise<T> {

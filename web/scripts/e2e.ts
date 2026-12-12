@@ -25,10 +25,7 @@ async function main() {
   const chainFlags = ["-home", admin.home, "-insecure-password-stdin", "-chainid", chainId, "-remote", rpc,
     "-gas-wanted", "12000000", "-gas-fee", "20000ugnot"];
   const base = "e2e-" + randomBytes(4).toString("hex");
-  const [poster, worker, reviewer] = await Promise.all(["poster", "worker", "reviewer"].map(async (role) => {
-    const wallet = { ...admin, name: base + "-" + role };
-    return wallet;
-  }));
+  const [poster, worker, reviewer] = ["poster", "worker", "reviewer"].map(role => ({ ...admin, name: base + "-" + role }));
   for (const wallet of [poster, worker, reviewer]) {
     await runKey(wallet, ["add", "-home", wallet.home, "-insecure-password-stdin", "-nobackup", wallet.name], password + password);
     const address = await keyAddress(wallet);
@@ -52,6 +49,16 @@ async function main() {
     const result = await post(action, id, value, address);
     assert.equal(result.status, 200, await result.text());
   };
+  async function balance(wallet: KeyNames) {
+    const address = await keyAddress(wallet);
+    const url = new URL("/abci_query", rpc);
+    url.searchParams.set("path", JSON.stringify(`bank/balances/${address}`));
+    const body = await (await fetch(url)).json();
+    const raw = JSON.parse(Buffer.from(body.result.response.ResponseBase.Data, "base64").toString());
+    const amount = /(?:^|,)(\d+)ugnot(?:,|$)/.exec(raw)?.[1];
+    return Number(amount ?? 0);
+  }
+
   const bounty = 1_000_000;
   const rubric = { title: "Report color and count", clauses: ["The submitted codeword is VIOLET.", "The submission gives the count as 42."] };
   const content = "Codeword: VIOLET. Count: 42.";
@@ -87,7 +94,9 @@ async function main() {
   const decision = { clauses: rubric.clauses.map((_, index) => ({ index, passed: index === 0, reason: index ? "Count evidence was rejected in this test fixture." : "The fixture includes VIOLET." })), summary: "Test rejection and refund." };
   const verdict = buildReviewedVerdict({ decision, outcome: "rejected", reviewerAddress, rubricTitle: rubric.title, clauseCount: rubric.clauses.length });
   const hash = hashVerdictHex(verdict);
+  const posterBeforeRefund = await balance(poster);
   await call(reviewer, "RecordVerdict", [id, submissionHash, hash, "false", "100"]);
+  assert.equal((await balance(poster)) - posterBeforeRefund, bounty);
   await publish("review", id, decision, reviewerAddress);
   const rejected = await get(id);
   assert.equal(rejected.status, "REFUNDED");
@@ -101,6 +110,7 @@ async function main() {
   await publish("rubric", runId, rubric);
   await call(worker, "SubmitWork", [runId, submissionHash]);
   await publish("submission", runId, content);
+  const workerBeforePayout = await balance(worker);
   if (token) {
     const response = await post("verify", runId, undefined, undefined, true);
     assert.equal(response.status, 200, await response.clone().text());
@@ -109,6 +119,7 @@ async function main() {
   const automatic = await get(runId);
   if (automatic.status === "SETTLED") {
     assert.equal(automatic.verdict?.outcome, "approved");
+    assert.equal((await balance(worker)) - workerBeforePayout, bounty * 0.98);
     console.log("PASS live Gemini verdict, signed settlement and public evidence");
   } else {
     assert.ok(["SUBMITTED", "HELD"].includes(automatic.status));
@@ -116,9 +127,15 @@ async function main() {
   }
 
   const refundId = randomBytes(16).toString("hex");
-  const refundDeadline = Math.floor(Date.now() / 1000) + 15;
+  const refundDeadline = Math.floor(Date.now() / 1000) + 18;
   await call(poster, "Seal", [refundId, hashRubricHex(rubric), String(refundDeadline), String(bounty)], bounty);
-  await new Promise(resolve => setTimeout(resolve, Math.max(0, refundDeadline * 1000 - Date.now()) + 3000));
+  const until = Date.now() + 60_000;
+  for (;;) {
+    const status = await (await fetch(new URL("/status", rpc))).json();
+    if (Date.parse(status.result.sync_info.latest_block_time) >= refundDeadline * 1000) break;
+    assert.ok(Date.now() < until, "Local block time did not reach the refund deadline.");
+    await new Promise(resolve => setTimeout(resolve, 1200));
+  }
   await call(poster, "Reclaim", [refundId]);
   assert.equal((await get(refundId)).method, "expiry");
   console.log("PASS expiry refund");

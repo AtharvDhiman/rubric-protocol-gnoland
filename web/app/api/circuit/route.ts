@@ -2,7 +2,7 @@ import * as z from "zod";
 import { addressPattern, idPattern, matchesRubric, matchesSubmission, parseRubric, parseSubmission, type Task, type TaskView } from "@/lib/circuit";
 import { hashVerdictHex } from "@/lib/hash";
 import { buildReviewedVerdict, decisionApproves, reviewHoldHash, validateDecision } from "@/lib/review";
-import { getSettings, getStats, getTask, getTasks, isReviewer, network, scope } from "@/lib/server/chain";
+import { chainTime, getSettings, getStats, getTask, getTasks, isReviewer, network, scope } from "@/lib/server/chain";
 import { dueSubmissions, judgeAttempt, readEvidence, saveEvidence } from "@/lib/server/storage";
 import { operator, verify } from "@/lib/server/verify";
 import { readBoundedJson } from "@/lib/server/bounded-json";
@@ -37,12 +37,12 @@ export async function GET(request: Request) {
   const net = network();
   if (!net.realm) return reply({ serverTime: Date.now() / 1000, network: net, ready: false, tasks: [], task: null, stats: null, config: null, reviewer: false });
   try {
-    const [config, stats, records, reviewer] = await Promise.all([
-      getSettings(), getStats(), id ? getTask(id) : getTasks(page * 12), viewer ? isReviewer(viewer) : false,
+    const [now, config, stats, records, reviewer] = await Promise.all([
+      chainTime(), getSettings(), getStats(), id ? getTask(id) : getTasks(page * 12), viewer ? isReviewer(viewer) : false,
     ]);
     if (id && !records) return error("Task was not found in the realm.", 404);
     return reply({
-      serverTime: Date.now() / 1000, network: net, ready: true, config, stats, reviewer,
+      serverTime: now, network: net, ready: true, config, stats, reviewer,
       task: records && !Array.isArray(records) ? expand(records) : null,
       tasks: Array.isArray(records) ? records.map(expand) : [],
     });

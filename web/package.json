@@ -37,5 +37,8 @@
     "tsx": "^4.23.13",
     "typescript": "^5",
     "vitest": "4.1.12"
+  },
+  "optionalDependencies": {
+    "@emnapi/runtime": "1.11.3"
   }
 }

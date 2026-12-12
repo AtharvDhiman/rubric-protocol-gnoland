@@ -1,5 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
-import { getSettings, getTask, scope, signSettlement } from "./chain";
+import { chainTime, getSettings, getTask, scope, signSettlement } from "./chain";
 import { acquireLease, clearAttempt, consumeDailyQuota, judgeAttempt, readEvidence, saveAttempt, saveEvidence, type Settlement } from "./storage";
 import { matchesRubric, matchesSubmission } from "../circuit";
 import { hashVerdictHex } from "../hash";
@@ -26,7 +26,7 @@ export async function verify(id: string) {
       return "The submission is no longer awaiting the verifier.";
     }
     const config = await getSettings();
-    if (Date.now() >= (task.deadline + config.grace) * 1000) {
+    if ((await chainTime()) >= task.deadline + config.grace) {
       clearAttempt(key, id);
       return "The verifier window closed. The poster may reclaim escrow.";
     }

@@ -23,7 +23,7 @@ On Windows with WSL, set `RUBRIC_GNOKEY_WSL=1` and set `RUBRIC_GNOKEY_BIN` and `
 
 ## Onyx testnet
 
-The realm upload was committed on `onyx-1` at block **1,801,428** with transaction hash `8746ED4139B7348681F0C3D37069A46CEEE0A50168E78CFECE5A88BB2BFF41D1`. The chain accepted the upload, while package enablement remains pending. Both the RPC render and the realm page were unavailable after the upload. The Onyx package-status service was degraded at the time of verification. [Onyx transaction via Cumulo RPC](https://gno.rpc.testnet.cumulo.me/tx?hash=0x8746ED4139B7348681F0C3D37069A46CEEE0A50168E78CFECE5A88BB2BFF41D1) · [Onyx package status](https://gpas.onyx.testnets.gno.land/?path=gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit)
+The realm upload was committed on `onyx-1` at block **1,801,428** with transaction hash `8746ED4139B7348681F0C3D37069A46CEEE0A50168E78CFECE5A88BB2BFF41D1`. The chain accepted the upload, while package enablement remains pending. The chain reports the package as `inert` and pending an authorized package approver. The realm will accept calls once enabled. The Onyx package-status service was degraded at the time of verification. [Onyx transaction via Cumulo RPC](https://gno.rpc.testnet.cumulo.me/tx?hash=0x8746ED4139B7348681F0C3D37069A46CEEE0A50168E78CFECE5A88BB2BFF41D1) · [Onyx package status](https://gpas.onyx.testnets.gno.land/?path=gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit)
 
 ```dotenv
 RUBRIC_CHAIN_ID=onyx-1
