@@ -50,6 +50,7 @@ type State = Partial<Report> & {
   serverTime: number;
   network: CircuitNetwork;
   ready: boolean;
+  awaitingApproval?: boolean;
   tasks: TaskView[];
   task: TaskView | null;
   stats: Stats | null;
@@ -442,7 +443,7 @@ export function Circuit() {
           <a href={net.explorer + "/" + net.realm.replace("gno.land/", "")}>View realm ↗</a>
         )}
       </div>
-      {address && (
+      {address && state?.ready && (
         <p className="message">
           {state?.funds
             ? `${gnot(state.funds.balance)} GNOT available · ${gnot(state.funds.fee)} GNOT gas reserve · up to ${gnot(maxDeposit)} GNOT for storage`
@@ -478,9 +479,16 @@ export function Circuit() {
         </p>
       )}
       {state && !state.ready && (
-        <p className="message">
-          The escrow realm is awaiting configuration. You can explore the <Link href="/#format">race format</Link>{" "}
-          while it is offline.
+        <p className="message" role="status">
+          {state.awaitingApproval
+            ? "The Onyx realm is uploaded and awaiting package approval. Bounty transactions open when Onyx activates it."
+            : "The escrow realm is awaiting configuration."}{" "}
+          <Link href="/demo">Try the guided demo</Link>
+          {state.awaitingApproval && (
+            <> · <a href={`https://gpas.onyx.testnets.gno.land/?path=${encodeURIComponent(state.network.realm)}`}>
+              Check package status
+            </a></>
+          )}
         </p>
       )}
       {state?.ready && view === "create" && (

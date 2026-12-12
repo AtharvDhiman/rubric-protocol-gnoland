@@ -12,6 +12,7 @@ import {
 import { hashVerdictHex } from "@/lib/hash";
 import { buildReviewedVerdict, decisionApproves, reviewHoldHash, validateDecision } from "@/lib/review";
 import {
+  awaitingRealmApproval,
   chainTime,
   getSettings,
   getStats,
@@ -69,17 +70,19 @@ export async function GET(request: Request) {
   if ((id !== null && !idPattern.test(id)) || !Number.isSafeInteger(page) || page < 0 || page > 100_000)
     return error("Invalid query.", 400);
   const net = network();
-  if (!net.realm)
-    return reply({
+  const offline = (awaitingApproval: boolean) =>
+    reply({
       serverTime: Date.now() / 1000,
       network: net,
       ready: false,
+      awaitingApproval,
       tasks: [],
       task: null,
       stats: null,
       config: null,
       reviewer: false,
     });
+  if (!net.realm) return offline(false);
   try {
     if (viewer && !addressPattern.test(viewer)) return error("Invalid address.", 400);
     if (params.has("funds") && viewer) return reply(await walletFunds(viewer));
@@ -124,6 +127,9 @@ export async function GET(request: Request) {
         : {}),
     });
   } catch {
+    if (net.chainId === "onyx-1" && (await awaitingRealmApproval().catch(() => false))) {
+      return offline(true);
+    }
     return error("The Gno.land realm or the evidence database is unavailable.", 503);
   }
 }

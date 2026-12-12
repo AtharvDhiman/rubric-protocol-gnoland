@@ -61,11 +61,11 @@ export async function blockHeight() {
   return height;
 }
 
-async function query<T>(path: string, schema: z.ZodType<T>, key?: string): Promise<T> {
+async function query<T>(path: string, schema: z.ZodType<T>, input?: string): Promise<T> {
   const net = await checkedRPC();
   const params = new URLSearchParams({
     path: JSON.stringify(path),
-    ...(key === undefined ? {} : { data: "0x" + Buffer.from(`${net.realm}:${key}`).toString("hex") }),
+    ...(input === undefined ? {} : { data: "0x" + Buffer.from(input).toString("hex") }),
   });
   const response = await fetch(`${net.rpc.replace(/\/$/, "")}/abci_query?${params}`, {
     cache: "no-store",
@@ -80,7 +80,18 @@ async function query<T>(path: string, schema: z.ZodType<T>, key?: string): Promi
   return schema.parse(JSON.parse(Buffer.from(data, "base64").toString("utf8")));
 }
 
-const render = <T>(key: string, schema: z.ZodType<T>) => query("vm/qrender", schema, key);
+const render = <T>(key: string, schema: z.ZodType<T>) =>
+  query("vm/qrender", schema, `${network().realm}:${key}`);
+
+export async function awaitingRealmApproval() {
+  const { realm } = network();
+  const metadata = await query(
+    "vm/qpkgmeta_json",
+    z.object({ path: z.string(), status: z.string(), pending: z.boolean() }),
+    realm,
+  );
+  return metadata.path === realm && metadata.status === "inert" && metadata.pending;
+}
 
 export async function gasFee() {
   const { gas, price } = await query(
