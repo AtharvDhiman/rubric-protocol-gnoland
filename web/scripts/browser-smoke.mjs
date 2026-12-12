@@ -34,22 +34,44 @@ const checkBrowser = async (browserType, options, width) => {
     await visit("/");
     await page.getByText("AI-powered bounty escrow", { exact: false }).waitFor();
     const motion = page.locator(".hero-race");
-    assert.equal(await motion.getAttribute("data-ready"), "false");
+    assert.equal(await motion.getAttribute("src"), null);
     await page.emulateMedia({ reducedMotion: "no-preference" });
-    await page.locator('.hero-race[data-playing="true"]').waitFor();
-    const captureMotionFrame = () => motion.evaluate((canvas) => canvas.toDataURL());
-    const firstFrame = await captureMotionFrame();
-    const waitForMovement = (frame) =>
-      page.waitForFunction((previous) => document.querySelector(".hero-race").toDataURL() !== previous, frame);
-    await waitForMovement(firstFrame);
+    await page.getByRole("button", { name: "Pause motion" }).waitFor();
+    await page.waitForFunction(() => document.querySelector(".hero-race").currentTime > 0.1);
     await page.getByRole("button", { name: "Pause motion" }).click();
-    const pausedFrame = await captureMotionFrame();
+    await page.getByRole("button", { name: "Play motion" }).waitFor();
+    const pausedAt = await motion.evaluate((video) => video.currentTime);
     await page.waitForTimeout(160);
-    assert.equal(await captureMotionFrame(), pausedFrame);
+    assert.equal(await motion.evaluate((video) => video.currentTime), pausedAt);
     await page.getByRole("button", { name: "Play motion" }).click();
-    await waitForMovement(pausedFrame);
+    await page.waitForFunction(
+      (previous) => document.querySelector(".hero-race").currentTime !== previous,
+      pausedAt,
+    );
+    await motion.evaluate((video) => {
+      video.currentTime = video.duration - 0.2;
+    });
+    await page.waitForFunction(() => {
+      const video = document.querySelector(".hero-race");
+      return !video.seeking && video.currentTime < 1 && !video.paused;
+    });
     await page.getByRole("button", { name: "Pause motion" }).click();
+    const garage = page.locator(".proof-feature-art");
+    await garage.scrollIntoViewIfNeeded();
+    await page.waitForFunction(() =>
+      document.querySelector(".proof-feature-art").style.getPropertyValue("--garage-progress"),
+    );
+    const garageProgress = await garage.evaluate((section) => section.style.getPropertyValue("--garage-progress"));
+    await page.evaluate(() => window.scrollBy(0, 175));
+    await page.waitForFunction(
+      (initial) =>
+        document.querySelector(".proof-feature-art").style.getPropertyValue("--garage-progress") !== initial,
+      garageProgress,
+    );
     await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.waitForFunction(
+      () => document.querySelector(".proof-feature-art").style.getPropertyValue("--garage-progress") === "0.5",
+    );
     if (width <= 760) {
       const openMenu = page.getByRole("button", { name: "Open navigation" });
       const navigation = page.getByRole("navigation", { name: "Primary navigation" });

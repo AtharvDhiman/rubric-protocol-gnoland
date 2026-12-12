@@ -1,8 +1,8 @@
-import Image from "next/image";
 import Link from "next/link";
 import { ArrowDown, ArrowRight, ArrowUpRight, Fingerprint, Flag, LockKeyhole, ScanLine } from "lucide-react";
 import { RaceGuide } from "@/components/RaceGuide";
 import { HeroRace } from "@/components/HeroRace";
+import { GarageShot } from "@/components/GarageShot";
 
 const capabilities = [
   { icon: LockKeyhole, title: "Seal the criteria", description: "Commit to the rules and lock the bounty." },
@@ -70,9 +70,7 @@ export default function Home() {
             Inspect a proof <ArrowUpRight size={17} />
           </Link>
         </div>
-        <div className="proof-feature-art" aria-hidden="true">
-          <Image src="/pit-garage.webp" alt="" fill unoptimized />
-        </div>
+        <GarageShot />
       </section>
 
       <RaceGuide />

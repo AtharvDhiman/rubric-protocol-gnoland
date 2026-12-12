@@ -80,15 +80,15 @@
 }
 
 .hero {
-  --hero-position: center 56%;
+  --hero-position: center;
   --hero-shade:
-    linear-gradient(90deg, #080b09e6 0%, #080b0994 36%, transparent 69%),
-    linear-gradient(0deg, #0d100fee 0%, transparent 34%);
+    linear-gradient(90deg, #0b100ff5, #0b100fc9 35%, #0b100f2b 68%, transparent),
+    linear-gradient(0deg, #0d100fe6, transparent 35%);
   position: relative;
   isolation: isolate;
   overflow: hidden;
   border-bottom: 1px solid var(--line);
-  background: #0c0e0c url("/proof-circuit.webp") var(--hero-position) / cover no-repeat;
+  background: #0c100f;
 }
 
 .hero-race,
@@ -102,14 +102,10 @@
 
 .hero-race {
   z-index: -2;
-  opacity: 0;
   object-fit: cover;
   object-position: var(--hero-position);
-  transition: opacity 0.5s ease;
-}
-
-.hero-race[data-ready="true"] {
-  opacity: 1;
+  transform: translateX(14%);
+  mask-image: linear-gradient(90deg, transparent, black 32%);
 }
 
 .hero::after {
@@ -266,22 +262,40 @@
 }
 
 .proof-feature-art {
+  --garage-progress: 0.5;
   position: relative;
   min-width: 0;
   min-height: 360px;
   background: #0d100f;
+  overflow: hidden;
 }
 
 .proof-feature-art img {
   object-fit: cover;
   object-position: 59% 53%;
+  transform: translateX(calc((0.5 - var(--garage-progress)) * 6%))
+    scale(calc(1.045 + var(--garage-progress) * 0.08));
+  transform-origin: 64% 55%;
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .proof-feature-art img {
+    transition: transform 350ms ease-out;
+  }
+  .proof-feature:hover .proof-feature-art img {
+    transform: translateX(calc((0.5 - var(--garage-progress)) * 6% - 1%))
+      scale(calc(1.075 + var(--garage-progress) * 0.08));
+  }
 }
 
 .proof-feature-art::after {
   content: "";
   position: absolute;
   inset: 0;
-  background: linear-gradient(90deg, #171d1959, transparent 35%);
+  background:
+    linear-gradient(90deg, #171d1959, transparent 35%),
+    radial-gradient(ellipse 34% 43% at calc(36% + var(--garage-progress) * 58%) 52%, #dcebd721, transparent 82%);
+  pointer-events: none;
 }
 
 .road-trip {
@@ -656,8 +670,21 @@
   }
 
   .hero {
-    --hero-position: 77% bottom;
-    --hero-shade: linear-gradient(180deg, #0b0f0ef0 0%, #0b0f0eba 40%, #0b0f0e05 65%, #0c100de8 100%);
+    --hero-position: 53% center;
+    --hero-shade: linear-gradient(
+      180deg,
+      #0b100f 0%,
+      #0b100ff0 23%,
+      #0b100fb8 38%,
+      transparent 66%,
+      #0c100de5 100%
+    );
+  }
+  .hero-race {
+    inset: auto 0 0;
+    height: 76%;
+    transform: none;
+    mask-image: linear-gradient(180deg, transparent, black 24%);
   }
   .hero .hero-motion {
     right: 17px;
@@ -711,9 +738,6 @@
   .proof-feature-art {
     min-height: 0;
     aspect-ratio: 1.6;
-  }
-  .proof-feature-art::after {
-    background: linear-gradient(180deg, #171d194a, transparent 32%);
   }
   .finish-inner {
     grid-template-columns: 1fr;

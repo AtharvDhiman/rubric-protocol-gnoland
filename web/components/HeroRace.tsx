@@ -2,113 +2,75 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Pause, Play } from "lucide-react";
-import { drawRace, loadImage, makeCarLayer, raceSize } from "@/lib/hero-race";
 
 export function HeroRace() {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const running = useRef(false);
+  const video = useRef<HTMLVideoElement>(null);
+  const requested = useRef<boolean | null>(null);
   const syncPlayback = useRef<() => void>(() => {});
   const [playing, setPlaying] = useState(false);
-  const [ready, setReady] = useState(false);
-  const [failure, setFailure] = useState(false);
-  const [requested, setRequested] = useState<boolean | null>(null);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
-    const preference = window.matchMedia("(prefers-reduced-motion: reduce)");
-    function applyMotionPreference() {
-      const play = requested ?? !preference.matches;
-      running.current = play;
-      setPlaying(play);
-      syncPlayback.current();
-    }
-    applyMotionPreference();
-    preference.addEventListener("change", applyMotionPreference);
-    return () => preference.removeEventListener("change", applyMotionPreference);
-  }, [requested]);
-
-  const loadMotion = playing || ready;
-  useEffect(() => {
-    if (!loadMotion || !canvas.current) return;
-    const target = canvas.current;
-    const context = target.getContext("2d", { alpha: false });
-    if (!context) {
-      requestAnimationFrame(() => setFailure(true));
-      return;
-    }
-
-    let active = true;
+    const media = video.current;
+    if (!media) return;
+    const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
     let visible = false;
-    let frame = 0;
-    let previous = 0;
-    let elapsed = 0;
-    let render: (() => void) | undefined;
-    const scale = target.width / raceSize.width;
-    context.setTransform(scale, 0, 0, scale, 0, 0);
 
-    function tick(now: number) {
-      if (!active || !render || !running.current || !visible || document.hidden) return;
-      elapsed += previous ? Math.min((now - previous) / 1000, 0.05) : 0;
-      render();
-      previous = now;
-      frame = requestAnimationFrame(tick);
+    function sync() {
+      if (!media || media.error) return;
+      if (!visible || document.hidden || !(requested.current ?? !reducedMotion.matches)) {
+        media.pause();
+        return;
+      }
+      if (!media.hasAttribute("src")) media.src = "/night-circuit.mp4";
+      void media.play().catch(() => {});
     }
 
-    function syncVisibility() {
-      cancelAnimationFrame(frame);
-      previous = 0;
-      if (active && render && running.current && visible && !document.hidden) frame = requestAnimationFrame(tick);
-    }
-
-    syncPlayback.current = syncVisibility;
-    const observer = new IntersectionObserver(([entry]) => {
-      visible = entry.isIntersecting;
-      syncVisibility();
-    });
-    observer.observe(target);
-    document.addEventListener("visibilitychange", syncVisibility);
-
-    Promise.all([loadImage("/race-track.webp"), loadImage("/proof-circuit.webp")])
-      .then(([track, poster]) => {
-        if (!active) return;
-        const car = makeCarLayer(poster);
-        render = () => drawRace(context, track, car, elapsed);
-        render();
-        setReady(true);
-        syncVisibility();
-      })
-      .catch(() => {
-        if (active) setFailure(true);
-      });
-
+    syncPlayback.current = sync;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        visible = entry.isIntersecting;
+        sync();
+      },
+      { threshold: 0.1 },
+    );
+    observer.observe(media);
+    reducedMotion.addEventListener("change", sync);
+    document.addEventListener("visibilitychange", sync);
     return () => {
-      active = false;
       syncPlayback.current = () => {};
-      cancelAnimationFrame(frame);
       observer.disconnect();
-      document.removeEventListener("visibilitychange", syncVisibility);
+      reducedMotion.removeEventListener("change", sync);
+      document.removeEventListener("visibilitychange", sync);
+      media.pause();
     };
-  }, [loadMotion]);
+  }, []);
 
   return (
     <>
-      <canvas
-        ref={canvas}
+      <video
+        ref={video}
         className="hero-race"
-        width={1280}
-        height={720}
+        poster="/night-circuit-poster.webp"
+        muted
+        loop
+        playsInline
+        preload="none"
         aria-hidden="true"
-        data-ready={ready}
-        data-playing={ready && playing}
+        onPlaying={() => setPlaying(true)}
+        onPause={() => setPlaying(false)}
+        onError={() => {
+          setFailed(true);
+          setPlaying(false);
+        }}
       />
-      {!failure && (
+      {!failed && (
         <button
           className="button outline hero-motion"
           type="button"
           onClick={() => {
-            running.current = !playing;
+            requested.current = !playing;
             syncPlayback.current();
-            setRequested(!playing);
-            setPlaying(!playing);
           }}
         >
           {playing ? <Pause size={15} aria-hidden="true" /> : <Play size={15} aria-hidden="true" />}
