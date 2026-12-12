@@ -27,7 +27,14 @@ jobs:
           test -n "$WORKER_TOKEN"
           curl -fsS --max-time 100 -H "Authorization: Bearer $WORKER_TOKEN" "$origin/api/circuit/monitor?work=verify" > /dev/null &
           verify_pid=$!
-          curl -fsS --max-time 100 -H "Authorization: Bearer $WORKER_TOKEN" "$origin/api/circuit/monitor?work=index" > /dev/null &
+          (
+            index=$(curl -fsS --max-time 55 -H "Authorization: Bearer $WORKER_TOKEN" "$origin/api/circuit/monitor?work=index")
+            remaining=$(jq -r '.index.remaining // 0' <<< "$index")
+            if [ "$remaining" -gt 120 ]; then
+              echo "Continuing the confirmed block index from its saved checkpoint."
+              curl -fsS --max-time 54 -H "Authorization: Bearer $WORKER_TOKEN" "$origin/api/circuit/monitor?work=index" > /dev/null
+            fi
+          ) &
           index_pid=$!
           wait "$verify_pid"
           wait "$index_pid"

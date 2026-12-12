@@ -111,16 +111,16 @@ export async function indexBlocks() {
   const local = network().chainId === "dev";
   const start = Number(process.env.RUBRIC_FIRST_BLOCK ?? (local ? 1 : Math.max(1, latest - 20)));
   if (!Number.isSafeInteger(start) || start < 1) throw new Error("Invalid first block.");
-  let next = ((await monitorState(key))?.height || start - 1) + 1;
-  const max = Number(process.env.RUBRIC_INDEX_BLOCKS ?? (local ? 200 : 1200));
+  let lastIndexed = (await monitorState(key))?.height || start - 1;
+  const max = Number(process.env.RUBRIC_INDEX_BLOCKS ?? (local ? 200 : 1800));
   if (!Number.isSafeInteger(max) || max < 20 || max > 4000) throw new Error("Invalid index batch.");
-  const end = Math.min(latest, next + max - 1);
+  const end = Math.min(latest, lastIndexed + max);
   const budgetEnds = Date.now() + 42_000;
-  for (; next <= end && Date.now() < budgetEnds; next += 80) {
-    const last = Math.min(next+79,end);
-    const ranges = Array.from({length:Math.ceil((last-next+1)/20)},(_,i)=> {
-      const first = next+20*i;
-      return indexWindow(first,Math.min(last,first+19));
+  for (let next = lastIndexed + 1; next <= end && Date.now() < budgetEnds; next += 120) {
+    const last = Math.min(next + 119, end);
+    const ranges = Array.from({ length: Math.ceil((last - next + 1) / 20) }, (_, i) => {
+      const first = next + 20 * i;
+      return indexWindow(first, Math.min(last, first + 19));
     });
     const events = (await Promise.all(ranges)).flat();
     await Promise.all(events.map(r => putReceipt(key, r)));
@@ -129,5 +129,7 @@ export async function indexBlocks() {
       if (task) await projectTask(task,key);
     }
     await checkpoint(key,last);
+    lastIndexed = last;
   }
+  return { height: lastIndexed, remaining: Math.max(0, latest - lastIndexed) };
 }

@@ -8,6 +8,8 @@ Use [web/.env.example](web/.env.example) as the reference. Set `RUBRIC_CHAIN_ID`
 
 Vercel Hobby allows a daily cron. The immediate submission trigger uses the durable queue, and authenticated hourly GitHub recovery provides additional processing within GitHub Actions quota. A GitHub schedule is best effort and may be delayed. Each invocation has a bounded runtime, and workers skip inactive realms. `npm run monitor -- --watch` can run on a trusted operator machine if faster recovery is needed. Use an authenticated invocation to retry dead-letter items only after resolving the cause.
 
+The hourly recovery can make a second index call when more than 120 blocks remain after a pass. Each Onyx pass has a default ceiling of 1,800 blocks and a 42-second scan budget. Actual progress depends on RPC latency and the density of transactions. Check the observed lag in Telemetry after activation.
+
 ## Onyx approval
 
 The package was uploaded in block 1,801,428 via the [deployment receipt](https://gno.rpc.testnet.cumulo.me/tx?hash=0x8746ED4139B7348681F0C3D37069A46CEEE0A50168E78CFECE5A88BB2BFF41D1). An authorized network package approver must enable it. When the exact realm first renders, read its current admin, verifier and fee recipient. The local workspace approval automation authorizes the funded verifier only while the initial admin remains the verifier and preserves the fee recipient. Verify the new authority on-chain before approving real Adena testnet transactions.

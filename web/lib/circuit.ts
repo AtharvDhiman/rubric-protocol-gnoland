@@ -2,6 +2,9 @@ import * as z from "zod";
 import { categories, type Rubric, hashRubricHex, hashSubmissionHex, normalizeText, validateRubric } from "./hash";
 import type { VerdictResult } from "./verifier";
 
+// Browser schemas must work under a CSP that blocks dynamic code generation.
+if (typeof window !== "undefined") z.config({ jitless: true });
+
 export const idPattern = /^[a-f0-9]{32}$/;
 export const addressPattern = /^g1[023456789acdefghjklmnpqrstuvwxyz]{38}$/;
 export const hashPattern = /^[a-f0-9]{64}$/;

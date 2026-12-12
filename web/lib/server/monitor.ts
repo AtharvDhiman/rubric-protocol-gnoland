@@ -31,18 +31,17 @@ export async function runMonitor(work: MonitorWork = "both") {
     await heartbeat(key, true, results[0]?.result);
   }
 
-  let indexed = false;
+  let index: Awaited<ReturnType<typeof indexBlocks>> | null = null;
   if (work !== "verify") {
     const lease = await acquireLease(key + ":index");
     if (lease) {
       try {
+        index = await indexBlocks();
         await backfillTasks();
-        await indexBlocks();
-        indexed = true;
       } finally {
         await lease.release();
       }
     }
   }
-  return { results, indexed };
+  return { results, indexed: Boolean(index), index };
 }

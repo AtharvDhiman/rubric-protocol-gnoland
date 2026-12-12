@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-12T14:57:01.639Z",
+  "generatedAt": "2026-12-12T15:07:15.702Z",
   "network": {
     "chainId": "dev",
     "rpc": "http://127.0.0.1:26657",
@@ -8,17 +8,17 @@
     "explorer": ""
   },
   "task": {
-    "id": "a651b112b52f925062c12fb59ce9db2b",
-    "poster": "g18dac76upypxdqsgqemqj9xmsadzr8hdz9cskhd",
-    "worker": "g12fquft3ay5474spvtcceyzd7hy4jhltlzg2ngq",
+    "id": "8aa1b695ea9bbfec6191324e7fdee46b",
+    "poster": "g1dqa9lldp0c5fsxtnh4a9x962ltvn4mz8s8fpkc",
+    "worker": "g1asckgasddql4jj79wdu55u4u6y49vkaf4nundj",
     "signer": "g1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsqf5",
-    "rubricHash": "62920c25975e00ac7fec4881af42f9e04b2127d20849569a24c2b8689c84b914",
+    "rubricHash": "906745ff92d9871e67871026a275014ec4f0a9c12670018a6a752347467e6642",
     "submissionHash": "5caeaf6b475ca3de38b95ffbe7b575ed5990e60a346b435f04795d54ecc04d55",
     "holdHash": "",
-    "verdictHash": "c2796d49e3e35adac22359edb80c372e7a0f64b0e263a09ebd89b4be1612255d",
+    "verdictHash": "929dff2e72786c6be6f6af6d2ca9d2c131d3460d943a6a5969521eb750eccdf5",
     "amount": 1000000,
-    "deadline": 1797062317,
-    "decidedAt": 1797062152,
+    "deadline": 1797087430,
+    "decidedAt": 1797087259,
     "confidence": 100,
     "status": "SETTLED",
     "method": "ai"
@@ -26,6 +26,7 @@
   "feeBps": 200,
   "evidence": {
     "rubric": {
+      "category": "Verification",
       "title": "Report color and count",
       "clauses": [
         "The submitted codeword is VIOLET.",
@@ -42,47 +43,91 @@
         {
           "index": 0,
           "passed": true,
-          "reason": "The submission explicitly states 'Codeword: VIOLET'."
+          "status": "pass",
+          "confidence": 100,
+          "evidence": "Codeword: VIOLET.",
+          "missing": "",
+          "improvement": "",
+          "reason": "The submission explicitly includes the required codeword 'VIOLET'."
         },
         {
           "index": 1,
           "passed": true,
-          "reason": "The submission explicitly states 'Count: 42'."
+          "status": "pass",
+          "confidence": 100,
+          "evidence": "Count: 42.",
+          "missing": "",
+          "improvement": "",
+          "reason": "The submission explicitly includes the required count of 42."
         }
       ],
-      "summary": "The submission correctly identifies the required codeword and the specified count. All criteria have been fully satisfied.",
+      "summary": "Both the codeword and the count provided in the submission match the requirements set out in the clauses. The submission is accurate and follows the instructions.",
       "model": "gemini-3.1-flash-lite",
       "rubricTitle": "Report color and count",
-      "clauseCount": 2
-    }
+      "clauseCount": 2,
+      "metadata": {
+        "provider": "gemini",
+        "evaluatedAt": "2026-12-12T14:54:21.425Z",
+        "rubricVersion": 2,
+        "submissionHash": "5caeaf6b475ca3de38b95ffbe7b575ed5990e60a346b435f04795d54ecc04d55",
+        "method": "model"
+      },
+      "criteria": [
+        {
+          "index": 0,
+          "passed": true,
+          "status": "pass",
+          "confidence": 100,
+          "evidence": "Codeword: VIOLET.",
+          "missing": "",
+          "improvement": "",
+          "reason": "The submission explicitly includes the required codeword 'VIOLET'.",
+          "id": "criterion-1",
+          "text": "The submitted codeword is VIOLET."
+        },
+        {
+          "index": 1,
+          "passed": true,
+          "status": "pass",
+          "confidence": 100,
+          "evidence": "Count: 42.",
+          "missing": "",
+          "improvement": "",
+          "reason": "The submission explicitly includes the required count of 42.",
+          "id": "criterion-2",
+          "text": "The submission gives the count as 42."
+        }
+      ]
+    },
+    "assessment": null
   },
   "receipts": [
     {
-      "task": "a651b112b52f925062c12fb59ce9db2b",
+      "task": "8aa1b695ea9bbfec6191324e7fdee46b",
       "method": "Seal",
-      "hash": "b8e28f997fd04a881361e7c95a86d1d4e85de5919f8a8937dad5818580b64af9",
-      "height": 169,
-      "time": 1797062136980,
+      "hash": "f41222831d77fd8561575b91d8f3dc94e43658310efa7d40896fac76ed9d859f",
+      "height": 3351,
+      "time": 1797087249236,
       "signer": "",
-      "commitment": "62920c25975e00ac7fec4881af42f9e04b2127d20849569a24c2b8689c84b914"
+      "commitment": "906745ff92d9871e67871026a275014ec4f0a9c12670018a6a752347467e6642"
     },
     {
-      "task": "a651b112b52f925062c12fb59ce9db2b",
+      "task": "8aa1b695ea9bbfec6191324e7fdee46b",
       "method": "SubmitWork",
-      "hash": "f072c6be333752de3e989b554ac6c213ecce8e3766b258ff451c5d653b3414ee",
-      "height": 170,
-      "time": 1797062142006,
+      "hash": "fc82700d27ff7b095acd112cd72caecf1b4f70543f9af524f81db04b25c74a1e",
+      "height": 3352,
+      "time": 1797087254279,
       "signer": "",
       "commitment": "5caeaf6b475ca3de38b95ffbe7b575ed5990e60a346b435f04795d54ecc04d55"
     },
     {
-      "task": "a651b112b52f925062c12fb59ce9db2b",
+      "task": "8aa1b695ea9bbfec6191324e7fdee46b",
       "method": "RecordVerdict",
-      "hash": "4a12305a367441a372cb4537d03944a823ad6939c32f34a6b3efdc5dcf1d098b",
-      "height": 172,
-      "time": 1797062152070,
+      "hash": "78ceb567f4aaacfed477dfafd2bba4fa8fabc0f8c88ad3586d805b0722a7dace",
+      "height": 3353,
+      "time": 1797087259306,
       "signer": "",
-      "commitment": "c2796d49e3e35adac22359edb80c372e7a0f64b0e263a09ebd89b4be1612255d"
+      "commitment": "929dff2e72786c6be6f6af6d2ca9d2c131d3460d943a6a5969521eb750eccdf5"
     }
   ]
 }
