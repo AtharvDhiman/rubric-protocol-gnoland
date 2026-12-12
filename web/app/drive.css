@@ -33,8 +33,8 @@
   animation: none;
 }
 .road-trip article[data-active="false"] .stage-story {
-  opacity: 0.56;
-  transform: translateY(12px);
+  opacity: 0.84;
+  transform: translateY(8px);
 }
 .stage-story .button {
   margin-top: 24px;

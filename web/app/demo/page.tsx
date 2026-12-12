@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { ArrowRight, RotateCcw } from "lucide-react";
+import { ArrowRight, FlaskConical, Radio, RotateCcw } from "lucide-react";
+import { DashboardHeader } from "@/components/DashboardHeader";
 import { gnot, parseSubmission, toUgnot } from "@/lib/circuit";
 import { hashRubricHex, hashSubmissionHex, hashVerdictHex, type Rubric } from "@/lib/hash";
 
@@ -85,14 +86,22 @@ export default function Demo() {
   const verdict = { checks, approved, review: manual ? review : null, simulation: true };
   const next = () => setStep(step + 1);
   return (
-    <div className="wrap dashboard">
-      <div className="eyebrow">
-        <span className="signal" /> {mode === "live" ? "Live Testnet" : "Simulation"}
-      </div>
-      <div className="dash-header">
-        <h1>
-          GUIDED DEMO<em>.</em>
-        </h1>
+    <div className="wrap dashboard demo-dashboard">
+      <DashboardHeader
+        label={
+          mode === "live" ? (
+            <>
+              <Radio size={17} aria-hidden="true" /> Live testnet
+            </>
+          ) : (
+            <>
+              <FlaskConical size={17} aria-hidden="true" /> Simulation
+            </>
+          )
+        }
+        title="GUIDED DEMO"
+        description="Follow a bounty from sealed criteria to a public receipt."
+      >
         <button
           className="button outline"
           onClick={() => {
@@ -103,14 +112,14 @@ export default function Demo() {
           <RotateCcw size={15} />
           Restart
         </button>
-      </div>
-      <div className="actions" aria-label="Demo mode">
+      </DashboardHeader>
+      <div className="actions demo-modes" role="group" aria-label="Demo mode">
         <button
           className="button outline"
           aria-pressed={mode === "simulation"}
           onClick={() => setMode("simulation")}
         >
-          Simulation Mode
+          <FlaskConical size={16} aria-hidden="true" /> Simulation Mode
         </button>
         <button
           className="button outline"
@@ -120,7 +129,7 @@ export default function Demo() {
             void checkLive();
           }}
         >
-          Live Testnet Mode
+          <Radio size={16} aria-hidden="true" /> Live Testnet Mode
         </button>
       </div>
       {mode === "live" ? (
@@ -154,16 +163,20 @@ export default function Demo() {
               <option value="github">GitHub evidence walkthrough</option>
             </select>
           </label>
-          <p className="message">
-            Practice with sample GNOT and local text checks. This demo uses no wallet, AI requests or blockchain
-            transactions.
-          </p>
+          <p className="demo-mode-note">Uses sample GNOT and local checks. No wallet needed.</p>
+          <ol className="demo-progress" aria-label="Practice progress">
+            {steps.map((label, index) => (
+              <li
+                key={label}
+                aria-current={step === index ? "step" : undefined}
+                data-complete={index < step && !(scenario === "expiry" && (index === 1 || index === 2))}
+              >
+                {label}
+              </li>
+            ))}
+          </ol>
           <div className="task-detail">
             <section className="panel detail form demo-step" aria-live="polite">
-              <div className="eyebrow">
-                0{step + 1} / 05 · {steps[step]}
-              </div>
-              <progress value={step + 1} max={5} />
               <h2>{step === 4 ? "Practice complete" : rubric.title}</h2>
               {step < 3 && (
                 <ol>

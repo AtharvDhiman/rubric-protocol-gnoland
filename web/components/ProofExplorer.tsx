@@ -2,7 +2,8 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { Download, ExternalLink, FileCheck2, Printer, Search } from "lucide-react";
+import { ArrowUpRight, Download, ExternalLink, FileCheck2, Printer, ScanLine, Search } from "lucide-react";
+import { DashboardHeader } from "./DashboardHeader";
 import { gnot, parseRubric, type Task } from "@/lib/circuit";
 import {
   parseBundle,
@@ -154,17 +155,19 @@ export function ProofExplorer({ id }: { id?: string }) {
 
   return (
     <div className="wrap dashboard proof-explorer">
-      <div className="eyebrow">
-        <FileCheck2 size={16} /> PUBLIC RECORD
-      </div>
-      <div className="dash-header">
-        <h1>
-          PROOF EXPLORER<em>.</em>
-        </h1>
+      <DashboardHeader
+        label={
+          <>
+            <FileCheck2 size={17} aria-hidden="true" /> Public record
+          </>
+        }
+        title="PROOF EXPLORER"
+        description="Inspect the evidence and transaction receipts behind a bounty."
+      >
         <Link className="button outline" href={id ? "/proof" : "/circuit"}>
-          {id ? "Search proofs" : "Browse bounties"}
+          {id ? "Search proofs" : "Browse bounties"} <ArrowUpRight size={15} aria-hidden="true" />
         </Link>
-      </div>
+      </DashboardHeader>
       {!id && (
         <form className="panel grid-toolbar" onSubmit={search}>
           <label>
@@ -204,7 +207,9 @@ export function ProofExplorer({ id }: { id?: string }) {
           {tasks.length ? (
             tasks.map((task) => (
               <Link key={task.id} href={"/proof/" + task.id} className="panel task-card">
-                <span className="eyebrow">{states[task.status]}</span>
+                <span className="status-chip" data-status={task.status}>
+                  {states[task.status]}
+                </span>
                 <code>{task.id}</code>
                 <strong>{gnot(task.amount)} GNOT</strong>
               </Link>
@@ -227,13 +232,18 @@ export function ProofExplorer({ id }: { id?: string }) {
         </button>
       )}
       {bundle && <Certificate bundle={bundle} live />}
-      <section className="panel detail proof-upload">
-        <h2>Verify a downloaded bundle</h2>
+      <section className="panel detail proof-upload" id="verify-bundle" aria-labelledby="bundle-verification-title">
+        <div className="proof-upload-heading">
+          <span className="strip-icon">
+            <ScanLine size={22} aria-hidden="true" />
+          </span>
+          <h2 id="bundle-verification-title">Verify a downloaded bundle</h2>
+        </div>
         <p>
           Hash checks run in this browser. Compare the listed commitments with Gno.land to establish chain
           provenance.
         </p>
-        <label>
+        <label className="proof-file">
           Proof JSON{" "}
           <input
             type="file"
@@ -242,7 +252,12 @@ export function ProofExplorer({ id }: { id?: string }) {
             onChange={(e) => void readFile(e.target.files?.[0])}
           />
         </label>
-        <button className="button outline" type="button" disabled={importBusy} onClick={() => void loadExample()}>
+        <button
+          className="button outline proof-sample"
+          type="button"
+          disabled={importBusy}
+          onClick={() => void loadExample()}
+        >
           Load a local validator example
         </button>
         {importError && (

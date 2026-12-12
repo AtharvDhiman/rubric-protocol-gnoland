@@ -3,10 +3,11 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Activity, ArrowRight, ArrowUpRight, Flag, LockKeyhole, Plus, RefreshCw, Wallet } from "lucide-react";
+import { Activity, ArrowRight, ArrowUpRight, Flag, LockKeyhole, Plus, Radio, RefreshCw, Wallet } from "lucide-react";
 import { templates } from "@/lib/templates";
 import { connectWallet, callRealm, signNote } from "@/lib/adena";
 import { Telemetry, type Report } from "./Telemetry";
+import { DashboardHeader } from "./DashboardHeader";
 import {
   noteText,
   disputeText,
@@ -71,6 +72,15 @@ const statusLabels = {
   HELD: "In review",
   SETTLED: "Paid",
   REFUNDED: "Refunded",
+};
+const viewDescriptions: Record<string, string> = {
+  grid: "Find funded work with sealed acceptance criteria.",
+  mine: "Follow your bounties, submissions and review activity.",
+  stats: "Follow protocol activity and confirmed payouts.",
+  monitor: "Check the verification queue and receipt index.",
+  review: "Inspect held submissions awaiting an independent decision.",
+  create: "Set the acceptance criteria and fund the bounty.",
+  detail: "Read the criteria, submitted work and settlement evidence.",
 };
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const short = (s: string) => (s ? s.slice(0, 9) + "…" + s.slice(-5) : "—");
@@ -380,7 +390,7 @@ export function Circuit() {
     now < task.deadline + (state.config?.grace ?? 0);
 
   return (
-    <div className="wrap dashboard">
+    <div className="wrap dashboard circuit-dashboard">
       <dialog className="panel signing" ref={dialog} onClose={() => decision.current(false)}>
         {preview && (
           <div className="detail">
@@ -418,16 +428,11 @@ export function Circuit() {
           </div>
         )}
       </dialog>
-      <div className="dash-header">
-        <div>
-          <div className="eyebrow">
-            <span className="signal" /> RACE CONTROL {net && <>/ {net.chainId.toUpperCase()}</>}
-          </div>
-          <h1>
-            {titles[view] ?? titles.grid}
-            <em>.</em>
-          </h1>
-        </div>
+      <DashboardHeader
+        label={<><Radio size={17} aria-hidden="true" /> Race control {net && <>· {net.chainId.toUpperCase()}</>}</>}
+        title={titles[view] ?? titles.grid}
+        description={viewDescriptions[view] ?? viewDescriptions.grid}
+      >
         <button
           className="button outline"
           disabled={busy || !net}
@@ -444,25 +449,23 @@ export function Circuit() {
           <Wallet size={17} />
           {address ? short(address) + " · Disconnect" : "Connect Adena"}
         </button>
-      </div>
+      </DashboardHeader>
       <nav className="dashboard-nav" aria-label="Circuit tools">
-        <Link className={view === "grid" ? "active" : ""} href="/circuit">
+        <Link aria-current={view === "grid" ? "page" : undefined} href="/circuit">
           <Flag size={16} /> Bounties
         </Link>
-        <Link className={view === "mine" ? "active" : ""} href="/circuit?view=mine">
+        <Link aria-current={view === "mine" ? "page" : undefined} href="/circuit?view=mine">
           <Wallet size={16} /> My work
         </Link>
-        <Link className={view === "stats" ? "active" : ""} href="/circuit?view=stats">
+        <Link aria-current={view === "stats" ? "page" : undefined} href="/circuit?view=stats">
           <Activity size={16} /> Telemetry
         </Link>
-        <Link className={view === "monitor" ? "active" : ""} href="/circuit?view=monitor">
+        <Link aria-current={view === "monitor" ? "page" : undefined} href="/circuit?view=monitor">
           Monitor
         </Link>
-        <Link href="/#format">Drive the circuit</Link>
-        <Link href="/demo">Guided demo</Link>
         <Link href="/proof">Proof Explorer</Link>
-        <Link className={view === "review" ? "active" : ""} href="/circuit?view=review">Review</Link>
-        <Link className={view === "create" ? "active" : ""} href="/circuit?view=create">
+        <Link aria-current={view === "review" ? "page" : undefined} href="/circuit?view=review">Review</Link>
+        <Link className="new-bounty-link" aria-current={view === "create" ? "page" : undefined} href="/circuit?view=create">
           <Plus size={16} /> New bounty
         </Link>
       </nav>
@@ -508,19 +511,25 @@ export function Circuit() {
         </p>
       )}
       {state && !state.ready && (
-        <p className="message" role="status">
-          {state.awaitingApproval
-            ? "The Onyx realm is uploaded and awaiting package approval. Bounty transactions open when Onyx activates it."
-            : state.realmStatus === "rejected" ? "The deployment was rejected or is no longer eligible for approval."
-              : state.realmStatus === "unavailable" ? "The configured RPC could not verify the realm."
-              : "The escrow realm path or network needs configuration."}{" "}
-          <Link href="/demo">Try the guided demo</Link>
-          {state.awaitingApproval && (
-            <> · <a href={`https://gpas.onyx.testnets.gno.land/?path=${encodeURIComponent(state.network.realm)}`}>
-              Check package status
-            </a></>
-          )}
-        </p>
+        <section className="panel realm-notice" aria-labelledby="realm-notice-title">
+          <span className="realm-icon"><LockKeyhole size={23} aria-hidden="true" /></span>
+          <div role="status">
+            <h2 id="realm-notice-title">{state.awaitingApproval ? "Awaiting package approval" : "Realm unavailable"}</h2>
+            <p>{state.awaitingApproval
+              ? "The Onyx realm is uploaded. Bounty transactions open when Onyx activates it."
+              : state.realmStatus === "rejected" ? "The deployment was rejected or is no longer eligible for approval."
+                : state.realmStatus === "unavailable" ? "The configured RPC could not verify the realm."
+                : "The escrow realm path or network needs configuration."}</p>
+          </div>
+          <div className="actions realm-actions">
+            <Link className="button primary" href="/demo">Try the guided demo <ArrowRight size={16} /></Link>
+            {state.awaitingApproval && (
+              <a className="button outline" href={`https://gpas.onyx.testnets.gno.land/?path=${encodeURIComponent(state.network.realm)}`}>
+                Check package status <ArrowUpRight size={15} />
+              </a>
+            )}
+          </div>
+        </section>
       )}
       {state?.ready && view === "create" && (
         <form className="panel form" onSubmit={create}>
@@ -644,9 +653,11 @@ export function Circuit() {
             <div className="task-grid">
               {tasks.map((t) => (
                 <Link className="panel task-card" key={t.id} href={`/circuit?id=${t.id}`}>
-                  <span className="eyebrow">
-                    {statusLabels[t.status]} · {t.rubric?.category ?? "Uncategorized"}
-                  </span>
+                  <div className="task-card-meta">
+                    <span className="status-chip" data-status={t.status}>{statusLabels[t.status]}</span>
+                    <span>{t.rubric?.category ?? "Uncategorized"}</span>
+                  </div>
+                  <h2>{t.rubric?.title ?? `Task ${t.id.slice(0, 8)}`}</h2>
                   {view === "mine" && (
                     <span>
                       {t.poster === address ? "Posted" : t.worker === address ? "Worked" : "Reviewed"} ·{" "}
@@ -661,10 +672,9 @@ export function Circuit() {
                         {a.label} · {new Date(a.time).toLocaleString()}
                       </small>
                     ))}
-                  <h2>{t.rubric?.title ?? `Task ${t.id.slice(0, 8)}`}</h2>
-                  <div>
-                    <strong>{gnot(t.amount)} GNOT</strong>
-                    <ArrowUpRight size={18} />
+                  <div className="task-card-footer">
+                    <span><strong>{gnot(t.amount)}</strong> <small>GNOT</small></span>
+                    <span className="card-arrow"><ArrowUpRight size={18} aria-hidden="true" /></span>
                   </div>
                 </Link>
               ))}

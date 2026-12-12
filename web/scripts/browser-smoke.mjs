@@ -19,8 +19,34 @@ const checkBrowser = async (browserType, options, width) => {
       await page.locator("h1").first().waitFor();
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
     }
+    async function checkAccessibility() {
+      // Playwright evaluation keeps the site's CSP in effect.
+      await page.evaluate(axe.source);
+      const violations = await page.evaluate(async () => {
+        const result = await globalThis.axe.run(document, {
+          runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21aa"] },
+        });
+        return result.violations.map((item) => ({ id: item.id, nodes: item.nodes.map((n) => n.target) }));
+      });
+      assert.deepEqual(violations, []);
+    }
     await visit("/");
     await page.getByText("AI-powered bounty escrow", { exact: false }).waitFor();
+    if (width <= 760) {
+      const openMenu = page.getByRole("button", { name: "Open navigation" });
+      const navigation = page.getByRole("navigation", { name: "Primary navigation" });
+      await openMenu.click();
+      await page.waitForFunction(() => document.activeElement?.getAttribute("href") === "/#format");
+      await page.keyboard.press("Escape");
+      assert.equal(await openMenu.getAttribute("aria-expanded"), "false");
+      assert.equal(await navigation.isVisible(), false);
+      await openMenu.click();
+      await navigation.getByRole("link", { name: "Proof Explorer" }).click();
+      await page.getByRole("heading", { name: /^Proof Explorer$/i }).waitFor();
+      assert.equal(await navigation.isVisible(), false);
+      await visit("/");
+    }
+    await checkAccessibility();
     const car = page.locator(".race-car");
     await page.getByRole("button", { name: "Starting grid", exact: true }).click();
     await page.waitForFunction(() => document.querySelector(".race-car")?.hasAttribute("transform"));
@@ -38,8 +64,10 @@ const checkBrowser = async (browserType, options, width) => {
     await page.getByRole("heading", { name: /Review queue/i }).waitFor();
 
     if (state.ready) {
-      await page.getByRole("navigation", { name: "Circuit tools" })
-        .getByRole("link", { name: "Telemetry", exact: true }).click();
+      await page
+        .getByRole("navigation", { name: "Circuit tools" })
+        .getByRole("link", { name: "Telemetry", exact: true })
+        .click();
       await page.getByText("Mean submission to verdict", { exact: true }).waitFor();
       await page.getByRole("link", { name: "New bounty" }).click();
       await page.getByLabel("Start from a template").selectOption({ label: "Documentation" });
@@ -121,15 +149,7 @@ const checkBrowser = async (browserType, options, width) => {
     await page.getByRole("button", { name: "Settle practice bounty" }).click();
     await page.getByRole("heading", { name: "Practice complete" }).waitFor();
 
-    // The injection uses Playwright evaluation, so production CSP remains in effect.
-    await page.evaluate(axe.source);
-    const violations = await page.evaluate(async () => {
-      const result = await globalThis.axe.run(document, {
-        runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21aa"] },
-      });
-      return result.violations.map((item) => ({ id: item.id, nodes: item.nodes.map((n) => n.target) }));
-    });
-    assert.deepEqual(violations, []);
+    await checkAccessibility();
     assert.deepEqual(errors, []);
     if (process.env.RUBRIC_SCREENSHOTS && width === 1440) {
       await visit("/");

@@ -1,25 +1,95 @@
+import Image from "next/image";
 import Link from "next/link";
-import { ArrowDown, ArrowRight, Flag, LockKeyhole, MoveUpRight } from "lucide-react";
+import { ArrowDown, ArrowRight, ArrowUpRight, Fingerprint, Flag, LockKeyhole, ScanLine } from "lucide-react";
 import { RaceGuide } from "@/components/RaceGuide";
 
+const capabilities = [
+  { icon: LockKeyhole, title: "Seal the criteria", description: "Commit to the rules and lock the bounty." },
+  { icon: Fingerprint, title: "Verify the work", description: "Check evidence against every sealed clause." },
+  { icon: Flag, title: "Settle on-chain", description: "Follow the GNOT payout or refund." },
+];
+
 export default function Home() {
-  return <>
-    <section className="hero" aria-labelledby="hero-title">
-      <div className="wrap hero-inner">
-        <div className="hero-copy">
-          <div className="eyebrow"><span className="signal" /> RUBRIC PROTOCOL <span className="divider">/</span> GNO.LAND</div>
-          <h1 id="hero-title">BUILT FOR<br/><em>PROOF.</em></h1>
-          <p>AI-powered bounty escrow with verifiable work and on-chain GNOT payments.</p>
-          <div className="actions"><Link className="button primary" href="/circuit">Browse bounties <ArrowRight size={19}/></Link><a className="button ghost" href="#format">Drive the circuit <ArrowDown size={16}/></a></div>
+  return (
+    <>
+      <section className="hero" aria-labelledby="hero-title">
+        <div className="wrap hero-inner">
+          <div className="hero-copy">
+            <div className="eyebrow hero-label">
+              <span className="signal" /> Bounty escrow on Gno.land
+            </div>
+            <h1 id="hero-title">
+              <span>BUILT FOR</span> <em>PROOF.</em>
+            </h1>
+            <p>AI-powered bounty escrow with verifiable work and on-chain GNOT payments.</p>
+            <div className="actions">
+              <Link className="button primary" href="/circuit">
+                Browse bounties <ArrowRight size={19} />
+              </Link>
+              <a className="button outline hero-secondary" href="#format">
+                Drive the circuit <ArrowDown size={17} />
+              </a>
+            </div>
+          </div>
         </div>
-        <div className="hero-track"><span className="checkers" /> PROOF CIRCUIT <span className="divider">/</span> STARTING GRID</div>
-      </div>
-    </section>
-    <div className="tech-strip"><div className="wrap strip-inner"><span><LockKeyhole size={16} /> SEALED CRITERIA</span><span><Flag size={16} /> AUTHORIZED VERDICTS</span><span><MoveUpRight size={16} /> ON-CHAIN GNOT SETTLEMENT</span></div></div>
-    <RaceGuide />
-    <section className="finish"><div className="wrap finish-inner">
-      <div><span className="eyebrow">FINISH LINE</span><h2>PROOF HAS A<br/><em>FINISH LINE.</em></h2></div>
-      <div><p>Inspect the sealed criteria, the work submission, and the verdict behind every payment.</p><Link className="button primary" href="/circuit">Browse the grid <ArrowRight size={18}/></Link></div>
-    </div></section>
-  </>;
+      </section>
+
+      <section className="tech-strip" aria-label="How a bounty works">
+        <ul className="wrap strip-inner">
+          {capabilities.map(({ icon: Icon, title, description }) => (
+            <li key={title}>
+              <span className="strip-icon">
+                <Icon size={20} aria-hidden="true" />
+              </span>
+              <div>
+                <strong>{title}</strong>
+                <p>{description}</p>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section className="wrap proof-feature" aria-labelledby="proof-feature-title">
+        <div className="proof-feature-copy">
+          <div className="eyebrow">
+            <ScanLine size={17} aria-hidden="true" /> Proof Explorer
+          </div>
+          <h2 id="proof-feature-title">
+            THE WORK.
+            <br />
+            <em>THE RECEIPT.</em>
+          </h2>
+          <p>
+            Trace a decision from the original criteria to the signed verdict and settlement. Try it with a refund
+            recorded on our local validator.
+          </p>
+          <Link className="button outline" href="/proof#verify-bundle">
+            Inspect a proof <ArrowUpRight size={17} />
+          </Link>
+        </div>
+        <div className="proof-feature-art" aria-hidden="true">
+          <Image src="/pit-garage.webp" alt="" fill unoptimized />
+        </div>
+      </section>
+
+      <RaceGuide />
+
+      <section className="finish">
+        <div className="wrap finish-inner">
+          <h2>
+            TAKE IT
+            <br />
+            <em>FOR A DRIVE.</em>
+          </h2>
+          <div>
+            <p>Try the full bounty flow in practice mode, from sealing the criteria to reading the receipt.</p>
+            <Link className="button primary" href="/demo">
+              Try the guided demo <ArrowRight size={18} />
+            </Link>
+          </div>
+        </div>
+      </section>
+    </>
+  );
 }
