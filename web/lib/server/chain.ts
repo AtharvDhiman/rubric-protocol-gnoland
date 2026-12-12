@@ -10,7 +10,7 @@ import {
   type CircuitNetwork,
 } from "../circuit";
 import type { Settlement } from "./storage";
-import { keyAddress, runKey, verifierKey } from "./gnokey";
+import { keyAddress, runKey, signingKey } from "./gnokey";
 
 export function network(): CircuitNetwork {
   return {
@@ -130,7 +130,7 @@ export const isReviewer = (address: string) =>
   addressPattern.test(address) ? render(`reviewer/${address}`, z.boolean()) : Promise.resolve(false);
 
 export async function signSettlement(verifier: string, settlement: Settlement) {
-  const key = verifierKey();
+  const key = await signingKey();
   if (!key || (await keyAddress(key)) !== verifier) throw new Error("Verifier key differs from realm authority.");
   const net = await checkedRPC();
   const fee = await gasFee();
@@ -160,7 +160,7 @@ export async function signSettlement(verifier: string, settlement: Settlement) {
       ...settlement.args.flatMap((value) => ["-args", value]),
       key.name,
     ],
-    process.env.RUBRIC_GNOKEY_PASSWORD + "\n",
+    (key.password ?? process.env.RUBRIC_GNOKEY_PASSWORD) + "\n",
   );
   const hash = transactionHash(output.match(/^TX HASH:\s+(\S+)/m)?.[1]);
   if (!hash || !/^OK!$/m.test(output)) throw new Error("The settlement receipt could not be confirmed.");

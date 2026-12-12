@@ -87,7 +87,7 @@ export async function capture(task: Task, hash: string) {
   const tx = await rpc<{ height: string }>("tx?hash=0x" + hash);
   const records = await atHeight(Number(tx.height));
   const matching = records.filter((r) => r.hash === hash && matchesEvent(task, r));
-  matching.forEach((r) => putReceipt(scope(), r));
+  await Promise.all(matching.map((r) => putReceipt(scope(), r)));
   return matching.length > 0;
 }
 
@@ -97,12 +97,12 @@ export async function indexBlocks() {
   const local = network().chainId === "dev";
   const start = Number(process.env.RUBRIC_FIRST_BLOCK ?? (local ? 1 : Math.max(1, latest - 20)));
   if (!Number.isSafeInteger(start) || start < 1) throw new Error("Invalid first block.");
-  let next = (monitorState(key)?.height || start - 1) + 1;
+  let next = ((await monitorState(key))?.height || start - 1) + 1;
   const end = Math.min(latest, next + (local ? 99 : 11));
   for (; next <= end; next += 4) {
     const last = Math.min(next + 3, end);
     const groups = await Promise.all(Array.from({ length: last - next + 1 }, (_, i) => atHeight(next + i)));
-    for (const receipt of groups.flat()) putReceipt(key, receipt);
-    checkpoint(key, last);
+    await Promise.all(groups.flat().map((receipt) => putReceipt(key, receipt)));
+    await checkpoint(key, last);
   }
 }

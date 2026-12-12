@@ -1,6 +1,11 @@
 import path from "node:path";
 import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
+  outputFileTracingIncludes: {
+    "/api/circuit": ["./.rubric-tools/gnokey"],
+    "/api/circuit/health": ["./.rubric-tools/gnokey"],
+    "/api/circuit/monitor": ["./.rubric-tools/gnokey"],
+  },
   poweredByHeader: false,
   async headers() {
     return [{

@@ -1,7 +1,7 @@
 import { dailyLimit, requiredFunds, type TaskView, type RealmConfig, type Stats, type Receipt } from "../circuit";
 import { confidenceThreshold, judgeModel } from "../verifier";
 import { blockHeight, getTasks, scope, walletFunds } from "./chain";
-import { keyAddress, verifierKey } from "./gnokey";
+import { keyAddress, signingKey, verifierConfigured } from "./gnokey";
 import { judgeAttempt, monitorState, quotaUsed } from "./storage";
 
 export async function allTasks(stats: Stats) {
@@ -103,14 +103,18 @@ export function analytics(tasks: TaskView[], feeBps: number) {
 
 let cached: { until: number; address: Promise<string | undefined> } | undefined;
 export async function health(config: RealmConfig) {
-  const verifier = verifierKey();
+  const verifier = verifierConfigured();
   if (verifier && (!cached || cached.until < Date.now())) {
-    cached = { until: Date.now() + 60_000, address: keyAddress(verifier).catch(() => undefined) };
+    cached = {
+      until: Date.now() + 60_000,
+      address: signingKey()
+        .then((key) => (key ? keyAddress(key) : undefined))
+        .catch(() => undefined),
+    };
   }
   const funds = await walletFunds(config.verifier).catch(() => null);
   const signer = verifier && cached ? await cached.address : undefined;
-  const used = quotaUsed(scope());
-  const monitor = monitorState(scope());
+  const [used, monitor] = await Promise.all([quotaUsed(scope()), monitorState(scope())]);
   return {
     configured: Boolean(process.env.GEMINI_API_KEY),
     model: judgeModel("gemini"),
@@ -135,19 +139,21 @@ export async function health(config: RealmConfig) {
   };
 }
 
-export function queue(tasks: TaskView[]) {
-  return tasks
-    .filter((t) => ["SUBMITTED", "HELD"].includes(t.status))
-    .map((t) => {
-      const attempt = judgeAttempt(scope(), t.id);
-      const retry = attempt?.retry_at ?? 0;
-      return {
-        id: t.id,
-        title: t.rubric?.title ?? t.id,
-        status: t.status,
-        note: t.status === "HELD" ? t.hold : t.judgeNote,
-        retry: t.status === "SUBMITTED" && retry > Date.now() && retry < 8_640_000_000_000_000 ? retry : null,
-        pending: t.status === "SUBMITTED" && !!attempt?.pending,
-      };
-    });
+export async function queue(tasks: TaskView[]) {
+  return Promise.all(
+    tasks
+      .filter((t) => ["SUBMITTED", "HELD"].includes(t.status))
+      .map(async (t) => {
+        const attempt = await judgeAttempt(scope(), t.id);
+        const retry = attempt?.retry_at ?? 0;
+        return {
+          id: t.id,
+          title: t.rubric?.title ?? t.id,
+          status: t.status,
+          note: t.status === "HELD" ? t.hold : t.judgeNote,
+          retry: t.status === "SUBMITTED" && retry > Date.now() && retry < 8_640_000_000_000_000 ? retry : null,
+          pending: t.status === "SUBMITTED" && !!attempt?.pending,
+        };
+      }),
+  );
 }

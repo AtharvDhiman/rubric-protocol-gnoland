@@ -2,6 +2,7 @@ import type { HoldNote, Receipt } from "../circuit";
 import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
+import { Pool, types } from "pg";
 import { randomUUID } from "node:crypto";
 
 type RecordKind = "rubric" | "submission" | "verdict" | "hold";
@@ -12,16 +13,14 @@ export type Settlement = {
   hash: string;
 };
 
-let instance: DatabaseSync | undefined;
+type Value = string | number | null;
 
-export function database() {
-  if (instance) return instance;
-  const file = resolve(/* turbopackIgnore: true */ process.env.RUBRIC_DB_PATH || "data/rubric.sqlite");
-  mkdirSync(dirname(file), { recursive: true });
-  const db = new DatabaseSync(file);
-  db.exec(`
-    PRAGMA busy_timeout = 5000;
-    PRAGMA journal_mode = WAL;
+interface Database {
+  run(sql: string, ...args: Value[]): Promise<number>;
+  rows<T>(sql: string, ...args: Value[]): Promise<T[]>;
+}
+
+const schema = `
     CREATE TABLE IF NOT EXISTS evidence (
       scope TEXT NOT NULL, task TEXT NOT NULL, kind TEXT NOT NULL,
       hash TEXT NOT NULL, body TEXT NOT NULL,
@@ -51,166 +50,275 @@ export function database() {
     CREATE TABLE IF NOT EXISTS quotas (
       scope TEXT PRIMARY KEY, day INTEGER NOT NULL, used INTEGER NOT NULL
     ) STRICT;
-  `);
-  instance = db;
-  return db;
+`;
+
+let connection: Promise<Database> | undefined;
+
+async function connect(): Promise<Database> {
+  const url = process.env.DATABASE_URL || process.env.POSTGRES_URL;
+  if (url) {
+    const pool = new Pool({
+      connectionString: url,
+      max: 4,
+      idleTimeoutMillis: 5000,
+      connectionTimeoutMillis: 8000,
+      query_timeout: 12000,
+      allowExitOnIdle: true,
+      types: { getTypeParser: (oid, format) => (oid === 20 ? Number : types.getTypeParser(oid, format)) },
+    });
+    pool.on("error", () => console.error("Evidence database connection closed."));
+    const migration = schema.replaceAll("INTEGER", "BIGINT").replaceAll(" STRICT", "");
+    try {
+      await pool.query(`BEGIN; SELECT pg_advisory_xact_lock(6571361901); ${migration} COMMIT;`);
+    } catch (error) {
+      await pool.end();
+      throw error;
+    }
+
+    function prepare(sql: string) {
+      let i = 0;
+      return sql.replace(/\?/g, () => "$" + ++i);
+    }
+    return {
+      async run(sql, ...args) {
+        return (await pool.query(prepare(sql), args)).rowCount ?? 0;
+      },
+      async rows<T>(sql: string, ...args: Value[]) {
+        return (await pool.query(prepare(sql), args)).rows as T[];
+      },
+    };
+  }
+
+  if (process.env.VERCEL === "1") throw new Error("Configure a durable Postgres database for Vercel.");
+  const file = resolve(/* turbopackIgnore: true */ process.env.RUBRIC_DB_PATH || "data/rubric.sqlite");
+  mkdirSync(dirname(file), { recursive: true });
+  const db = new DatabaseSync(file);
+  db.exec(`PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; ${schema}`);
+  return {
+    async run(sql, ...args) {
+      return Number(db.prepare(sql).run(...args).changes);
+    },
+    async rows<T>(sql: string, ...args: Value[]) {
+      return db.prepare(sql).all(...args) as T[];
+    },
+  };
 }
 
-export function saveEvidence(scope: string, task: string, kind: RecordKind, hash: string, body: unknown) {
-  database()
-    .prepare("INSERT OR IGNORE INTO evidence VALUES (?, ?, ?, ?, ?)")
-    .run(scope, task, kind, hash, JSON.stringify(body));
+async function database() {
+  connection ??= connect().catch((error) => {
+    connection = undefined;
+    throw error;
+  });
+  return connection;
 }
 
-export function readEvidence<T>(scope: string, task: string, kind: RecordKind, hash: string): T | null {
+async function run(sql: string, ...args: Value[]) {
+  return (await database()).run(sql, ...args);
+}
+
+async function rows<T>(sql: string, ...args: Value[]) {
+  return (await database()).rows<T>(sql, ...args);
+}
+
+async function first<T>(sql: string, ...args: Value[]) {
+  return (await rows<T>(sql, ...args))[0];
+}
+
+export async function checkDatabase() {
+  await first("SELECT 1 AS ok FROM evidence LIMIT 1");
+}
+
+export async function saveEvidence(scope: string, task: string, kind: RecordKind, hash: string, body: unknown) {
+  return run(
+    "INSERT INTO evidence VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+    scope,
+    task,
+    kind,
+    hash,
+    JSON.stringify(body),
+  );
+}
+
+export async function readEvidence<T>(
+  scope: string,
+  task: string,
+  kind: RecordKind,
+  hash: string,
+): Promise<T | null> {
   if (!hash) return null;
-  const row = database()
-    .prepare("SELECT body FROM evidence WHERE scope=? AND task=? AND kind=? AND hash=?")
-    .get(scope, task, kind, hash) as { body: string } | undefined;
-  return row ? (JSON.parse(row.body) as T) : null;
+  const record = await first<{ body: string }>(
+    "SELECT body FROM evidence WHERE scope=? AND task=? AND kind=? AND hash=?",
+    scope,
+    task,
+    kind,
+    hash,
+  );
+  return record ? (JSON.parse(record.body) as T) : null;
 }
 
 export function judgeAttempt(scope: string, task: string) {
-  return database()
-    .prepare("SELECT note, retry_at, pending FROM attempts WHERE scope=? AND task=?")
-    .get(scope, task) as JudgeAttempt | undefined;
+  return first<JudgeAttempt>("SELECT note, retry_at, pending FROM attempts WHERE scope=? AND task=?", scope, task);
 }
 
 export function saveAttempt(scope: string, task: string, note: string, retryAt: number, pending?: Settlement) {
-  database()
-    .prepare(
-      `
-    INSERT INTO attempts VALUES (?, ?, ?, ?, ?)
-    ON CONFLICT(scope, task) DO UPDATE SET note=excluded.note, retry_at=excluded.retry_at, pending=excluded.pending
-  `,
-    )
-    .run(scope, task, note, retryAt, pending ? JSON.stringify(pending) : null);
+  return run(
+    `INSERT INTO attempts VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT(scope, task) DO UPDATE SET note=excluded.note, retry_at=excluded.retry_at, pending=excluded.pending`,
+    scope,
+    task,
+    note,
+    retryAt,
+    pending ? JSON.stringify(pending) : null,
+  );
 }
 
-export function acquireLease(scope: string) {
+export async function acquireLease(scope: string) {
   const token = randomUUID();
   const now = Date.now();
-  const db = database();
-  const result = db
-    .prepare(
-      `
-    INSERT INTO leases VALUES (?, ?, ?)
+  const changed = await run(
+    `INSERT INTO leases VALUES (?, ?, ?)
     ON CONFLICT(scope) DO UPDATE SET token=excluded.token, expires_at=excluded.expires_at
-    WHERE leases.expires_at <= ?
-  `,
-    )
-    .run(scope, token, now + 180_000, now);
-  return result.changes
-    ? () => {
-        db.prepare("DELETE FROM leases WHERE scope=? AND token=?").run(scope, token);
+    WHERE leases.expires_at <= ?`,
+    scope,
+    token,
+    now + 180_000,
+    now,
+  );
+  return changed
+    ? async () => {
+        await run("DELETE FROM leases WHERE scope=? AND token=?", scope, token);
       }
     : null;
 }
 
-export function consumeDailyQuota(scope: string, max: number) {
+export async function consumeDailyQuota(scope: string, max: number) {
   const day = Math.floor(Date.now() / 86_400_000);
   return (
-    database()
-      .prepare(
-        `
-    INSERT INTO quotas VALUES (?, ?, 1)
+    (await run(
+      `INSERT INTO quotas VALUES (?, ?, 1)
     ON CONFLICT(scope) DO UPDATE SET day=excluded.day, used=CASE WHEN quotas.day=excluded.day THEN quotas.used+1 ELSE 1 END
-    WHERE quotas.day != excluded.day OR quotas.used < ?
-  `,
-      )
-      .run(scope, day, max).changes > 0
+    WHERE quotas.day != excluded.day OR quotas.used < ?`,
+      scope,
+      day,
+      max,
+    )) > 0
   );
 }
 
 export function dueSubmissions(scope: string, limit: number) {
-  return database()
-    .prepare(
-      `
-    SELECT evidence.task FROM evidence
+  return rows<{ task: string }>(
+    `SELECT evidence.task FROM evidence
     LEFT JOIN attempts ON evidence.scope=attempts.scope AND evidence.task=attempts.task
     WHERE evidence.scope=? AND evidence.kind='submission' AND (attempts.retry_at IS NULL OR attempts.retry_at<=?)
-    ORDER BY COALESCE(attempts.retry_at, 0), evidence.rowid LIMIT ?
-  `,
-    )
-    .all(scope, Date.now(), limit) as { task: string }[];
+    ORDER BY COALESCE(attempts.retry_at, 0), evidence.task LIMIT ?`,
+    scope,
+    Date.now(),
+    limit,
+  );
 }
 
 export function clearAttempt(scope: string, task: string) {
-  saveAttempt(scope, task, "", 8_640_000_000_000_000);
+  return saveAttempt(scope, task, "", 8_640_000_000_000_000);
 }
 
 export function putReceipt(scope: string, r: Receipt) {
-  database()
-    .prepare("INSERT OR IGNORE INTO receipts VALUES (?,?,?,?,?,?,?,?)")
-    .run(scope, r.task, r.method, r.hash, r.height, r.time, r.signer, r.commitment);
+  return run(
+    "INSERT INTO receipts VALUES (?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING",
+    scope,
+    r.task,
+    r.method,
+    r.hash,
+    r.height,
+    r.time,
+    r.signer,
+    r.commitment,
+  );
 }
 
 export function receipts(scope: string, task?: string) {
-  return database()
-    .prepare(
+  if (task)
+    return rows<Receipt>(
       `SELECT task,method,hash,height,time,signer,commitment FROM receipts
-    WHERE scope=? AND (? IS NULL OR task=?) ORDER BY height,rowid`,
-    )
-    .all(scope, task ?? null, task ?? null) as Receipt[];
+    WHERE scope=? AND task=? ORDER BY height,method`,
+      scope,
+      task,
+    );
+  return rows<Receipt>(
+    `SELECT task,method,hash,height,time,signer,commitment FROM receipts
+    WHERE scope=? ORDER BY height,method`,
+    scope,
+  );
 }
 
-export function saveNote(scope: string, task: string, nonce: string, note: HoldNote) {
+export async function saveNote(scope: string, task: string, nonce: string, note: HoldNote) {
   return (
-    database()
-      .prepare("INSERT OR IGNORE INTO notes VALUES (?,?,?,?,?,?,?)")
-      .run(scope, task, nonce, note.signer, note.reason, note.time, note.proof).changes > 0
+    (await run(
+      "INSERT INTO notes VALUES (?,?,?,?,?,?,?) ON CONFLICT DO NOTHING",
+      scope,
+      task,
+      nonce,
+      note.signer,
+      note.reason,
+      note.time,
+      note.proof,
+    )) > 0
   );
 }
 
 export function holdNotes(scope: string, task: string) {
-  return database()
-    .prepare("SELECT signer,reason,time,proof FROM notes WHERE scope=? AND task=? ORDER BY time")
-    .all(scope, task) as HoldNote[];
+  return rows<HoldNote>(
+    "SELECT signer,reason,time,proof FROM notes WHERE scope=? AND task=? ORDER BY time",
+    scope,
+    task,
+  );
 }
 
 export function monitorState(scope: string) {
-  return database()
-    .prepare("SELECT height,lastRun,lastWork,result,healthy FROM monitor WHERE scope=?")
-    .get(scope) as
-    | {
-        height: number;
-        lastRun: number | null;
-        lastWork: number | null;
-        result: string | null;
-        healthy: number | null;
-      }
-    | undefined;
+  return first<{
+    height: number;
+    lastRun: number | null;
+    lastWork: number | null;
+    result: string | null;
+    healthy: number | null;
+  }>(`SELECT height,lastRun AS "lastRun",lastWork AS "lastWork",result,healthy FROM monitor WHERE scope=?`, scope);
 }
 
 export function checkpoint(scope: string, height: number) {
-  database()
-    .prepare(
-      `INSERT INTO monitor(scope,height) VALUES(?,?)
-    ON CONFLICT(scope) DO UPDATE SET height=max(height,excluded.height)`,
-    )
-    .run(scope, height);
+  return run(
+    `INSERT INTO monitor(scope,height) VALUES(?,?)
+    ON CONFLICT(scope) DO UPDATE SET height=excluded.height WHERE monitor.height < excluded.height`,
+    scope,
+    height,
+  );
 }
 
 export function heartbeat(scope: string, healthy: boolean, result?: string) {
   const now = Date.now();
-  database()
-    .prepare(
-      `INSERT INTO monitor(scope,lastRun,lastWork,result,healthy) VALUES(?,?,?,?,?)
+  return run(
+    `INSERT INTO monitor(scope,lastRun,lastWork,result,healthy) VALUES(?,?,?,?,?)
     ON CONFLICT(scope) DO UPDATE SET lastRun=excluded.lastRun,healthy=excluded.healthy,
-    lastWork=coalesce(excluded.lastWork,lastWork),result=coalesce(excluded.result,result)`,
-    )
-    .run(scope, now, result ? now : null, result ?? null, Number(healthy));
+    lastWork=coalesce(excluded.lastWork,monitor.lastWork),result=coalesce(excluded.result,monitor.result)`,
+    scope,
+    now,
+    result ? now : null,
+    result ?? null,
+    Number(healthy),
+  );
 }
 
-export function quotaUsed(scope: string) {
-  const row = database()
-    .prepare("SELECT used FROM quotas WHERE scope=? AND day=?")
-    .get(scope, Math.floor(Date.now() / 86_400_000)) as { used: number } | undefined;
-  return row?.used ?? 0;
+export async function quotaUsed(scope: string) {
+  const record = await first<{ used: number }>(
+    "SELECT used FROM quotas WHERE scope=? AND day=?",
+    scope,
+    Math.floor(Date.now() / 86_400_000),
+  );
+  return record?.used ?? 0;
 }
 
 export function reviewActivity(scope: string, signer: string) {
-  return database()
-    .prepare("SELECT task,time FROM notes WHERE scope=? AND signer=? ORDER BY time")
-    .all(scope, signer) as { task: string; time: number }[];
+  return rows<{ task: string; time: number }>(
+    "SELECT task,time FROM notes WHERE scope=? AND signer=? ORDER BY time",
+    scope,
+    signer,
+  );
 }

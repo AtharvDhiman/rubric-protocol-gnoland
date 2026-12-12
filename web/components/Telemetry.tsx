@@ -5,7 +5,7 @@ import type { analytics, health, queue } from "@/lib/server/dashboard";
 export type Report = {
   analytics: ReturnType<typeof analytics>;
   health: Awaited<ReturnType<typeof health>>;
-  queue: ReturnType<typeof queue>;
+  queue: Awaited<ReturnType<typeof queue>>;
 };
 
 function Metrics({ rows }: { rows: [string, string | number][] }) {
