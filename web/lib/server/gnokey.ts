@@ -19,23 +19,45 @@ export function runKey(config: KeyNames, args: string[], secretInput?: string) {
     const child = execFile(
       wsl ? "wsl.exe" : bin,
       wsl ? ["-e", bin, ...args] : args,
-      { timeout: 55_000, windowsHide: true, maxBuffer: 256_000 },
+      {
+        timeout: 55_000,
+        windowsHide: true,
+        maxBuffer: 256_000,
+        // gnokey resolves its home before processing flags. Give hosted calls
+        // a writable home without forwarding the web function's credentials.
+        env: config.password ? { NODE_ENV: process.env.NODE_ENV, GNOHOME: config.home } : undefined,
+      },
       (error, stdout, stderr) => {
         if (error) {
-          const reason = /GLIBC_[0-9.]+.*not found/.test(stderr) ? "Linux C library version unavailable"
-            : error.code === "EACCES" ? "process execution denied"
-              : error.code === "ENOENT" ? "binary loader unavailable"
+          const reason = /GLIBC_[0-9.]+.*not found/.test(stderr)
+            ? "Linux C library version unavailable"
+            : error.code === "EACCES"
+              ? "process execution denied"
+              : error.code === "ENOENT"
+                ? "binary loader unavailable"
                 : "command failed";
-          const known = ["invalid bip39 mnemonic", "passwords do not match", "operation not permitted",
-            "permission denied", "read-only file system", "failed to create new OS thread",
-            "no such file or directory", "fatal error", "inappropriate ioctl", "failed to listen", "end of file",
-            "bad system call", "no such device", "network is unreachable"];
+          const known = [
+            "invalid bip39 mnemonic",
+            "passwords do not match",
+            "operation not permitted",
+            "permission denied",
+            "read-only file system",
+            "failed to create new OS thread",
+            "no such file or directory",
+            "couldn't get user config dir",
+            "fatal error",
+            "inappropriate ioctl",
+            "failed to listen",
+            "end of file",
+            "bad system call",
+            "no such device",
+            "network is unreachable",
+          ];
           const diagnostics = (stdout + "\n" + stderr).toLowerCase();
-          const detail = known.find(value => diagnostics.includes(value));
+          const detail = known.find((value) => diagnostics.includes(value));
           const code = error.signal || (typeof error.code === "number" ? error.code : "startup");
           reject(new Error(`gnokey: ${args[0]} ${reason} (${code})${detail ? " · " + detail : ""}`));
-        }
-        else resolve(stdout);
+        } else resolve(stdout);
       },
     );
     child.stdin?.on("error", () => {});
@@ -76,8 +98,9 @@ async function importSigner(mnemonic: string) {
   const password = randomBytes(32).toString("hex");
   const key = { home, bin, name, password, wsl: false };
   try {
-    await copyFile(join(/* turbopackIgnore: true */ process.cwd(), ".rubric-tools", "gnokey"), bin)
-      .catch(() => { throw new Error("Bundled gnokey was not found."); });
+    await copyFile(join(/* turbopackIgnore: true */ process.cwd(), ".rubric-tools", "gnokey"), bin).catch(() => {
+      throw new Error("Bundled gnokey was not found.");
+    });
     await chmod(bin, 0o700);
     await runKey(
       key,

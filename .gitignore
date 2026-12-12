@@ -10,8 +10,4 @@ next-env.d.ts
 *.tsbuildinfo
 npm-debug.log*
 .vercel/
-.vercel
-.env*
-
-.vercel/
 .rubric-tools/
