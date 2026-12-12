@@ -2,6 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { ArrowDown, ArrowRight, ArrowUpRight, Fingerprint, Flag, LockKeyhole, ScanLine } from "lucide-react";
 import { RaceGuide } from "@/components/RaceGuide";
+import { HeroRace } from "@/components/HeroRace";
 
 const capabilities = [
   { icon: LockKeyhole, title: "Seal the criteria", description: "Commit to the rules and lock the bounty." },
@@ -13,6 +14,7 @@ export default function Home() {
   return (
     <>
       <section className="hero" aria-labelledby="hero-title">
+        <HeroRace />
         <div className="wrap hero-inner">
           <div className="hero-copy">
             <div className="eyebrow hero-label">

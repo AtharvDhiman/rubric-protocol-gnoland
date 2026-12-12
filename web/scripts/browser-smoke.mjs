@@ -33,6 +33,23 @@ const checkBrowser = async (browserType, options, width) => {
     }
     await visit("/");
     await page.getByText("AI-powered bounty escrow", { exact: false }).waitFor();
+    const motion = page.locator(".hero-race");
+    assert.equal(await motion.getAttribute("data-ready"), "false");
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.locator('.hero-race[data-playing="true"]').waitFor();
+    const captureMotionFrame = () => motion.evaluate((canvas) => canvas.toDataURL());
+    const firstFrame = await captureMotionFrame();
+    const waitForMovement = (frame) =>
+      page.waitForFunction((previous) => document.querySelector(".hero-race").toDataURL() !== previous, frame);
+    await waitForMovement(firstFrame);
+    await page.getByRole("button", { name: "Pause motion" }).click();
+    const pausedFrame = await captureMotionFrame();
+    await page.waitForTimeout(160);
+    assert.equal(await captureMotionFrame(), pausedFrame);
+    await page.getByRole("button", { name: "Play motion" }).click();
+    await waitForMovement(pausedFrame);
+    await page.getByRole("button", { name: "Pause motion" }).click();
+    await page.emulateMedia({ reducedMotion: "reduce" });
     if (width <= 760) {
       const openMenu = page.getByRole("button", { name: "Open navigation" });
       const navigation = page.getByRole("navigation", { name: "Primary navigation" });
