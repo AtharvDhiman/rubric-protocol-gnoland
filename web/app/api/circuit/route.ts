@@ -26,6 +26,7 @@ import { allTasks, analytics, health, queue, selectTasks } from "@/lib/server/da
 import { verifiedNote } from "@/lib/server/notes";
 import { capture, indexBlocks, matchesEvent } from "@/lib/server/receipts";
 import {
+  database,
   reviewActivity,
   heartbeat,
   receipts,
@@ -45,6 +46,15 @@ export const dynamic = "force-dynamic";
 const reply = (data: unknown, status = 200) =>
   Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
 const error = (message: string, status: number) => reply({ error: message }, status);
+
+function evidenceStorageAvailable() {
+  try {
+    database();
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 function expand(task: Task): TaskView {
   const key = scope();
@@ -85,7 +95,10 @@ export async function GET(request: Request) {
   if (!net.realm) return offline(false);
   try {
     if (viewer && !addressPattern.test(viewer)) return error("Invalid address.", 400);
-    if (params.has("funds") && viewer) return reply(await walletFunds(viewer));
+    if (params.has("funds") && viewer) {
+      if (!evidenceStorageAvailable()) return error("Bounty signing requires a writable evidence database.", 503);
+      return reply(await walletFunds(viewer));
+    }
     const [now, config, stats, detail, reviewer, funds] = await Promise.all([
       chainTime(),
       getSettings(),
@@ -94,6 +107,7 @@ export async function GET(request: Request) {
       viewer ? isReviewer(viewer) : false,
       viewer ? walletFunds(viewer).catch(() => null) : null,
     ]);
+    if (!evidenceStorageAvailable()) return error("The evidence database is unavailable.", 503);
     if (id && !detail) return error("Task was not found in the realm.", 404);
     const view = params.get("view");
     const overview = view === "stats" || view === "monitor";
