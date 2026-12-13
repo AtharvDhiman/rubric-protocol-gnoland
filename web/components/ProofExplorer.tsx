@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { ArrowUpRight, Download, ExternalLink, FileCheck2, Printer, ScanLine, Search } from "lucide-react";
+import { ArrowUpRight, Download, ExternalLink, FileCheck2, Printer, RefreshCw, ScanLine, Search } from "lucide-react";
 import { DashboardHeader } from "./DashboardHeader";
 import { gnot, parseRubric, type Task } from "@/lib/circuit";
 import {
@@ -57,6 +57,7 @@ export function ProofExplorer({ id }: { id?: string }) {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(true);
   const [importBusy, setImportBusy] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -64,8 +65,9 @@ export function ProofExplorer({ id }: { id?: string }) {
     const args = new URLSearchParams(id ? { id } : { q: query, cursor });
     fetch("/api/proof?" + args, { signal: controller.signal, cache: "no-store" })
       .then(async (response) => {
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.error || "Proof is unavailable.");
+        const data = await response.json().catch(() => null);
+        if (!response.ok || !data) throw new Error(data?.error || "Proof records are unavailable. Please try again.");
+        if (controller.signal.aborted) return;
         if (id) {
           const proof = parseBundle(data.proof);
           if (!proof) throw new Error("The server returned an unreadable proof.");
@@ -88,7 +90,7 @@ export function ProofExplorer({ id }: { id?: string }) {
       clearTimeout(timeout);
       controller.abort();
     };
-  }, [id, query, cursor]);
+  }, [id, query, cursor, attempt]);
 
   function search(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -186,7 +188,14 @@ export function ProofExplorer({ id }: { id?: string }) {
       )}
       {error && (
         <p role="alert" className="message fault">
-          {error}
+          {error}{" "}
+          <button type="button" onClick={() => {
+            setError("");
+            setBusy(true);
+            setAttempt((value) => value + 1);
+          }}>
+            <RefreshCw size={14} /> Retry proof records
+          </button>
         </p>
       )}
       {activity && !busy && !error && (

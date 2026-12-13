@@ -43,3 +43,9 @@ A sample of 600 recent Onyx blocks implied roughly 1,015 blocks per hour. The in
 - **Local chain verification passed.** The app rejected tampered rubric recovery, restored matching evidence, and exported a human refund with four matching commitments and a verified hold signature. Changing the archived reason invalidated the signature. [Signed local refund bundle](web/public/examples/local-review-proof.json)
 - **Chrome desktop and Firefox mobile passed.** The expanded browser suite checks proof loading, JSON download, a tampered signature, and all seven guided scenarios. The demo passed its axe accessibility check.
 - **Indexed verdict timing verified.** The local telemetry API measured 18,955 ms across 17 paired submission and verdict receipts. The dashboard identifies this as elapsed time and reports the sample size.
+
+## 13 December 2026 release verification
+
+The local production build passed browser smoke tests in desktop Chrome and mobile Firefox. The suite injected a temporary HTTP 502 into Race Control and Proof Explorer and recovered both views using their Retry controls. It also checked the static homepage artwork, decoded the garage image, and verified the signed proof export and seven guided scenarios.
+
+Lint, type checking, the production build and dependency audit passed. Vitest reported 142 passed and seven credential-gated tests skipped in the default run. Gno v1.8.1 lint and all four contract tests passed. The offline proof verifier matched four commitments and the signed review note in the bundled example.

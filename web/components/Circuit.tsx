@@ -87,8 +87,9 @@ const short = (s: string) => (s ? s.slice(0, 9) + "…" + s.slice(-5) : "—");
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, { cache: "no-store", ...init });
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.error ?? "The request failed.");
+  const data = await response.json().catch(() => null);
+  if (!response.ok) throw new Error(data?.error ?? "The request failed. Please try again.");
+  if (data === null) throw new Error("The server returned an unreadable response. Please try again.");
   return data;
 }
 
@@ -106,15 +107,22 @@ export function Circuit() {
   const id = params.get("id");
   const view = id ? "detail" : (params.get("view") ?? "grid");
   const page = Math.max(0, Number(params.get("page")) || 0);
-  const [state, setState] = useState<State | null>(null);
+  const [read, setRead] = useState<{ key: string; data?: State; error?: string }>();
   const [address, setAddress] = useState("");
   const [notice, setNotice] = useState("");
   const [problem, setProblem] = useState("");
-  const [loadError, setLoadError] = useState("");
   const [busy, setBusy] = useState(false);
   const inProgress = useRef(false);
   const [recovery, setRecovery] = useState<Evidence | null>(null);
   const filters = params.toString();
+  const query = new URLSearchParams(filters);
+  query.delete("funds");
+  query.delete("viewer");
+  if (address) query.set("viewer", address);
+  const readKey = query.toString();
+  const state = read?.key === readKey ? read.data : undefined;
+  const loadError = read?.key === readKey ? read.error : undefined;
+  const readLatest = useRef<() => Promise<void>>(async () => {});
   const dialog = useRef<HTMLDialogElement>(null);
   const decision = useRef<(yes: boolean) => void>(() => {});
   const [preview, setPreview] = useState<{
@@ -134,34 +142,44 @@ export function Circuit() {
     return "/circuit?" + next;
   }
 
-  const refresh = useCallback(
-    async (signal?: AbortSignal) => {
-      const query = new URLSearchParams(filters);
-      query.delete("funds");
-      query.delete("viewer");
-      if (address) query.set("viewer", address);
-      try {
-        const next = await request<State>(`/api/circuit?${query}`, { signal });
-        if (signal?.aborted) return;
-        setState(next);
-        setLoadError("");
-      } catch (error) {
-        if (!signal?.aborted) setLoadError((error as Error).message);
-      }
-    },
-    [address, filters],
-  );
+  const refresh = useCallback(() => readLatest.current(), []);
 
   useEffect(() => {
-    const controller = new AbortController();
-    const initial = window.setTimeout(() => void refresh(controller.signal), 0);
-    const timer = window.setInterval(() => void refresh(controller.signal), 12_000);
-    return () => {
-      controller.abort();
-      window.clearTimeout(initial);
-      window.clearInterval(timer);
+    let timer: number;
+    let current: AbortController | undefined;
+    const load = async () => {
+      window.clearTimeout(timer);
+      current?.abort();
+      const controller = new AbortController();
+      current = controller;
+      const timeout = AbortSignal.timeout(16_000);
+      try {
+        const data = await request<State>(`/api/circuit?${readKey}`, {
+          signal: AbortSignal.any([controller.signal, timeout]),
+        });
+        if (!controller.signal.aborted) setRead({ key: readKey, data });
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        const message = timeout.aborted
+          ? "Race Control took too long to respond. Please try again."
+          : (error as Error).message;
+        setRead((previous) => ({
+          key: readKey,
+          data: previous?.key === readKey ? previous.data : undefined,
+          error: message,
+        }));
+      } finally {
+        if (!controller.signal.aborted) timer = window.setTimeout(load, 12_000);
+      }
     };
-  }, [refresh]);
+    readLatest.current = load;
+    void load();
+    return () => {
+      current?.abort();
+      window.clearTimeout(timer);
+      readLatest.current = async () => {};
+    };
+  }, [readKey]);
 
   const net = state?.network;
   const task = state?.task?.id === id ? state.task : null;
@@ -523,6 +541,7 @@ export function Circuit() {
           </div>
           <div className="actions realm-actions">
             <Link className="button primary" href="/demo">Try the guided demo <ArrowRight size={16} /></Link>
+            <Link className="button outline" href="/proof#verify-bundle">Verify a sample proof <ArrowRight size={16} /></Link>
             {state.awaitingApproval && (
               <a className="button outline" href={`https://gpas.onyx.testnets.gno.land/?path=${encodeURIComponent(state.network.realm)}`}>
                 Check package status <ArrowUpRight size={15} />

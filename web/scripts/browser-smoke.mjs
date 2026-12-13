@@ -66,8 +66,18 @@ const checkBrowser = async (browserType, options, width) => {
       (initial) => document.querySelector(".race-car")?.getAttribute("transform") !== initial,
       start,
     );
+    await page.route((url) => url.pathname === "/api/circuit", (route) => route.fulfill({
+      status: 502, contentType: "text/html", body: "<h1>Bad Gateway</h1>",
+    }), { times: 1 });
     await page.getByRole("link", { name: "Browse bounties", exact: true }).click();
     await page.getByRole("heading", { name: /Starting grid/i }).waitFor();
+    const circuitError = page.getByRole("alert").filter({ hasText: "The request failed. Please try again." });
+    await circuitError.waitFor();
+    await circuitError.getByRole("button", { name: "Retry" }).click();
+    await circuitError.waitFor({ state: "hidden" });
+    if (!state.ready) {
+      await page.getByRole("link", { name: "Verify a sample proof" }).waitFor();
+    }
     await page.getByRole("link", { name: "My work", exact: true }).click();
     await page.getByRole("heading", { name: /My Work/i }).waitFor();
     await page.getByRole("link", { name: "Review", exact: true }).click();
@@ -97,7 +107,14 @@ const checkBrowser = async (browserType, options, width) => {
       }
     }
 
+    await page.route((url) => url.pathname === "/api/proof", (route) => route.fulfill({
+      status: 502, contentType: "text/html", body: "<h1>Bad Gateway</h1>",
+    }), { times: 1 });
     await visit("/proof");
+    const proofError = page.getByRole("alert").filter({ hasText: "Proof records are unavailable. Please try again." });
+    await proofError.getByRole("button", { name: "Retry proof records" }).click();
+    await page.getByText("Reading proof records…").waitFor({ state: "hidden" });
+    assert.equal(await proofError.count(), 0);
     await page.getByRole("heading", { name: /Verify a downloaded bundle/i }).waitFor();
     await page.getByRole("button", { name: "Load a local validator example" }).click();
     await page.getByText("Imported data · chain provenance unchecked").waitFor();
@@ -165,7 +182,7 @@ const checkBrowser = async (browserType, options, width) => {
       await visit("/");
       await page.screenshot({ path: process.env.RUBRIC_SCREENSHOTS + "/homepage.png" });
     }
-    console.log(`PASS ${browserType.name()} at ${width}px · navigation, demo, proof, axe and console`);
+    console.log(`PASS ${browserType.name()} at ${width}px · navigation, retry, demo, proof, axe and console`);
   } finally {
     await browser.close();
   }

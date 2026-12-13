@@ -5,6 +5,7 @@ permissions:
 jobs:
   web:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: web
@@ -20,3 +21,38 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - name: Install browser test dependencies
+        run: npx playwright install --with-deps chrome firefox
+      - name: Verify the production build in Chrome and Firefox
+        run: |
+          npm run start -- --hostname 127.0.0.1 --port 3100 > "$RUNNER_TEMP/rubric-server.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          if ! curl --fail --silent --show-error --retry 15 --retry-delay 1 --retry-connrefused --max-time 5 http://127.0.0.1:3100/api/circuit/health > /dev/null; then
+            cat "$RUNNER_TEMP/rubric-server.log"
+            exit 1
+          fi
+          npm run test:browser
+  realm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the realm with Gno v1.8.1
+        run: |
+          tools="$(mktemp -d)"
+          curl -fsSL --retry 2 --max-time 60 https://github.com/gnolang/gno/releases/download/v1.8.1/gno_linux_amd64 -o "$tools/gno"
+          curl -fsSL --retry 2 --max-time 60 https://codeload.github.com/gnolang/gno/tar.gz/refs/tags/v1.8.1 -o "$tools/gno.tar.gz"
+          (
+            cd "$tools"
+            sha256sum --check <<'SUMS'
+          8fd0cb38dee165891aceeb225c65d97d5ffdb4424109854472f07e45e4175d92  gno
+          0ffa537f1a828567179f697fbc62e4354bb9fe16d7dd8e8e192f8c7e9a3dce54  gno.tar.gz
+          SUMS
+            tar -xzf gno.tar.gz
+            chmod +x gno
+          )
+          export GNOROOT="$tools/gno-1.8.1"
+          cd realm
+          "$tools/gno" lint -root-dir "$GNOROOT" .
+          "$tools/gno" test -root-dir "$GNOROOT" -v .
