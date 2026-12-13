@@ -34,27 +34,20 @@ const checkBrowser = async (browserType, options, width) => {
     await visit("/");
     await page.getByText("AI-powered bounty escrow", { exact: false }).waitFor();
     const motion = page.locator(".hero-race");
-    assert.equal(await motion.getAttribute("src"), null);
+    assert.equal(await motion.getAttribute("data-ready"), "false");
     await page.emulateMedia({ reducedMotion: "no-preference" });
-    await page.getByRole("button", { name: "Pause motion" }).waitFor();
-    await page.waitForFunction(() => document.querySelector(".hero-race").currentTime > 0.1);
+    await page.locator('.hero-race[data-playing="true"]').waitFor();
+    const captureMotionFrame = () => motion.evaluate((canvas) => canvas.toDataURL());
+    const firstFrame = await captureMotionFrame();
+    const waitForMovement = (frame) =>
+      page.waitForFunction((previous) => document.querySelector(".hero-race").toDataURL() !== previous, frame);
+    await waitForMovement(firstFrame);
     await page.getByRole("button", { name: "Pause motion" }).click();
-    await page.getByRole("button", { name: "Play motion" }).waitFor();
-    const pausedAt = await motion.evaluate((video) => video.currentTime);
+    const pausedFrame = await captureMotionFrame();
     await page.waitForTimeout(160);
-    assert.equal(await motion.evaluate((video) => video.currentTime), pausedAt);
+    assert.equal(await captureMotionFrame(), pausedFrame);
     await page.getByRole("button", { name: "Play motion" }).click();
-    await page.waitForFunction(
-      (previous) => document.querySelector(".hero-race").currentTime !== previous,
-      pausedAt,
-    );
-    await motion.evaluate((video) => {
-      video.currentTime = video.duration - 0.2;
-    });
-    await page.waitForFunction(() => {
-      const video = document.querySelector(".hero-race");
-      return !video.seeking && video.currentTime < 1 && !video.paused;
-    });
+    await waitForMovement(pausedFrame);
     await page.getByRole("button", { name: "Pause motion" }).click();
     await page.emulateMedia({ reducedMotion: "reduce" });
     const garage = page.locator(".garage-rollout");

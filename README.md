@@ -39,7 +39,7 @@ On Windows with WSL, set `RUBRIC_GNOKEY_WSL=1` and set `RUBRIC_GNOKEY_BIN` and `
 
 Use **Drive the circuit** to follow the car by scrolling or selecting a sector. Auto Drive stops on manual scrolling. Reduced motion snaps to each sector. The guided demo at `/demo` simulates funding, checking text, manual review, payout and refund locally.
 
-The homepage loops a muted night drive. The black car in the Proof Explorer showcase rolls forward once when visible and can be replayed. With reduced motion enabled, use the playback buttons to start either scene.
+The homepage animates a lime-lit race car on a wet night circuit. The black car in the Proof Explorer showcase rolls forward once when visible and can be replayed. With reduced motion enabled, use the playback buttons to start either scene.
 
 New rubrics include the category in a version 2 commitment. Older tasks retain their version 1 digest and appear under Uncategorized. My Work filters the full grid before pagination and includes signed activity from the receipt index. Telemetry reports realm totals, signer configuration, gas reserves and daily request usage. The monitor screen shows queue entries, retry timing, the last heartbeat and block coverage.
 
@@ -73,4 +73,4 @@ npm run build
 
 For provider tests, export `RUN_JUDGE_TESTS=1` and a free-tier Gemini key, then run `npm run test:live`. For escrow integration, deploy the realm to a funded local Gno validator, configure the app with the local admin fixture key, and run `npm run test:e2e` with the same key settings and operator token. The integration script refuses public networks.
 
-Proof Circuit was adapted from the supplied HTML sketch and the pacing of the Superteam winter challenge reference. The garage artwork was generated for Rubric. The homepage uses an edited, muted loop from Erik Mclean's night driving footage. Protocol source was adapted from the original Rubric repository. [Footage](https://www.pexels.com/video/car-on-street-at-night-13795917/) · [Pexels license](https://www.pexels.com/license/) · [Source lineage](https://github.com/AtharvDhiman/rubric-protocol-coingecko/tree/2c1116e) · [Winter Challenge](https://vn.superteam.fun/winter-challenge/)
+Proof Circuit was adapted from the supplied HTML sketch and the pacing of the Superteam winter challenge reference. Racing photography was generated for this project. Protocol source was adapted from the original Rubric repository. [Source lineage](https://github.com/AtharvDhiman/rubric-protocol-coingecko/tree/2c1116e) · [Winter Challenge](https://vn.superteam.fun/winter-challenge/)
