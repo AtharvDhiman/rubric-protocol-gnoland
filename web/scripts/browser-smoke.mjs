@@ -31,42 +31,17 @@ const checkBrowser = async (browserType, options, width) => {
       });
       assert.deepEqual(violations, []);
     }
+    await page.emulateMedia({ reducedMotion: "no-preference" });
     await visit("/");
     await page.getByText("AI-powered bounty escrow", { exact: false }).waitFor();
-    const motion = page.locator(".hero-race");
-    assert.equal(await motion.getAttribute("data-ready"), "false");
-    await page.emulateMedia({ reducedMotion: "no-preference" });
-    await page.locator('.hero-race[data-playing="true"]').waitFor();
-    const captureMotionFrame = () => motion.evaluate((canvas) => canvas.toDataURL());
-    const firstFrame = await captureMotionFrame();
-    const waitForMovement = (frame) =>
-      page.waitForFunction((previous) => document.querySelector(".hero-race").toDataURL() !== previous, frame);
-    await waitForMovement(firstFrame);
-    await page.getByRole("button", { name: "Pause motion" }).click();
-    const pausedFrame = await captureMotionFrame();
-    await page.waitForTimeout(160);
-    assert.equal(await captureMotionFrame(), pausedFrame);
-    await page.getByRole("button", { name: "Play motion" }).click();
-    await waitForMovement(pausedFrame);
-    await page.getByRole("button", { name: "Pause motion" }).click();
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    const garage = page.locator(".garage-rollout");
+    const hero = page.locator(".hero");
+    assert.match(await hero.evaluate((el) => getComputedStyle(el).backgroundImage), /proof-circuit\.webp/);
+    const garage = page.locator(".proof-feature-art img");
     await garage.scrollIntoViewIfNeeded();
-    assert.equal(await garage.getAttribute("src"), null);
-    await page.getByRole("button", { name: "Roll car forward" }).click();
-    await page.getByRole("button", { name: "Pause rollout" }).waitFor();
-    await page.waitForFunction(() => document.querySelector(".garage-rollout").currentTime > 0.4);
-    await page.getByRole("button", { name: "Pause rollout" }).click();
-    await page.getByRole("button", { name: "Resume rollout" }).click();
-    await garage.evaluate((video) => {
-      video.currentTime = video.duration - 0.2;
-    });
-    await page.getByRole("button", { name: "Replay rollout" }).click();
-    await page.waitForFunction(() => {
-      const video = document.querySelector(".garage-rollout");
-      return !video.seeking && !video.paused && video.currentTime < 1;
-    });
-    await page.getByRole("button", { name: "Pause rollout" }).click();
+    await garage.evaluate((image) => image.decode());
+    assert.equal(await page.locator(".hero :is(canvas, video), .proof-feature-art :is(canvas, video)").count(), 0);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
     if (width <= 760) {
       const openMenu = page.getByRole("button", { name: "Open navigation" });
       const navigation = page.getByRole("navigation", { name: "Primary navigation" });
