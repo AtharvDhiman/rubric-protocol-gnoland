@@ -59,6 +59,8 @@ RUBRIC_EXPLORER=https://onyx.testnets.gno.land
 
 To reproduce the deployment under another namespace, install `gno` and `gnokey`, fund a dedicated Onyx key and use `bash scripts/deploy-realm.sh onyx-1 <rpc> <key-name> <wallet-address>`. To use a local validator, use chain ID `dev` and its local RPC. The script inserts the wallet address in the realm path and bootstrap admin. The address in the source realm is Gno's known development fixture.
 
+For the hackathon's mainnet deployment, use the [mainnet preflight, simulation and approval checklist](DEPLOYMENT.md#mainnet-deployment-checklist).
+
 ## Verification
 
 ```sh
