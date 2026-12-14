@@ -7,9 +7,9 @@ The baseline on 14 December 2026 is `d54e780`. The workspace contains uncommitte
 | 0 | Production baseline and historical settlement | Verified on public Onyx and Vercel. Original package is callable and GPAS passed. |
 | 0 | Mandatory mainnet and hackathon eligibility | Externally blocked by 0 GNOT, owner authorization and approvals. |
 | 1 | Verification pipeline | Tested locally with deterministic fixtures, Gemini suite and a local signed settlement. |
-| 1 | Circuit Builder and Race Engineer | Tested locally. Real Gemini draft response, browser-local worker audit and manual draft approval. |
+| 1 | Circuit Builder and Race Engineer | Workbench and Gemini generation verified in production. Worker draft checks and manual draft approval flow tested locally. |
 | 1 | Gno SDK and blockchain evidence | Candidate tested locally. Trusted package and event checks implemented. |
-| 1 | Certificates, Race Passport and Race Replay | Implemented. Old archives remain compatible. New public browser checks are recorded in the report. |
+| 1 | Certificates, Race Passport and Race Replay | Legacy payout proof and Race Passport verified in production. Replay tested with genuine receipt fixtures. |
 | 2 | Evidence adapters and GitHub integration | Partial. Literal, JSON, PR, pinned commit, exact file and Gno event support. Public issue import works as a draft. |
 | 2 | Agent marketplace and fraud detection | Partial. Bounded reference runner with explicit signing boundary and advisory risk trace. |
 | 2 | Reputation and telemetry | Partial. Scoped wallet passport and existing live telemetry, with per-decision trace timing. |

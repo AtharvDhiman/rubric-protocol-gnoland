@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { DashboardHeader } from "@/components/DashboardHeader";
+import { ShareQr } from "@/components/ShareQr";
 import { addressPattern, gnot } from "@/lib/circuit";
 import { getPassport } from "@/lib/server/passport";
 
@@ -26,6 +27,7 @@ export default async function Passport({ params }: { params: Promise<{ wallet: s
         </dl>
         <p>Indexed settlement counts use distinct addresses and bounties of at least 0.1 GNOT. Coverage depends on the receipt index. A wallet profile does not prove anyone’s identity.</p>
         <Link href={"/api/v2/passport?wallet=" + wallet} className="button outline">Inspect JSON summary</Link>
+        <ShareQr path={"/passport/" + wallet} label="QR code for this public wallet passport" />
         <h3>Recent indexed bounties</h3>
         {profile.recent.length ? <ul>{profile.recent.map(task => <li key={task.id}>
           <Link href={"/proof/" + task.id}>{task.id}</Link> · {task.role} · {task.status}

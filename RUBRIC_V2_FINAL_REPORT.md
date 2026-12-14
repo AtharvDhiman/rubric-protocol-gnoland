@@ -18,6 +18,7 @@ The candidate contract adds atomic milestone funding and opt-in permissioned com
 - npm audit reported zero known dependency vulnerabilities in the installed dependency tree.
 - The local browser-independent integration exercised real Gemini and signed transfer on the disposable validator, commitment matching, signed hold review, expiry and dispute resolution. Local dispute settlement transaction was `8da93d87c69995f7ccae4ed59bf636f2ffa1e4c0cd9483d627abd2a381cf9c56`.
 - The Gemini draft endpoint produced three validated suggestions after the request deadline was raised above the provider's 10-second minimum.
+- Mobile Chromium opened and decoded the share QR, advanced Race Replay, verified a settled certificate and fetched its PNG badge. A nonexistent proof returned HTTP 404.
 - The synthetic 10,000-row SQLite filter benchmark measured p50 **2.239 ms** and p95 **2.914 ms** across 75 reads. Production-scale capacity was not measured.
 
 [Full test commands](docs/TEST_REPORT_V2.md) · [Performance notes](docs/PERFORMANCE_REPORT.md)
@@ -26,6 +27,7 @@ The candidate contract adds atomic milestone funding and opt-in permissioned com
 
 | Network | Verified state |
 | --- | --- |
+| Production Vercel | V2 web release `c6e2d9d` served Workbench, generated validated Gemini criteria, imported a confirmed public GitHub issue, returned the Race Passport and rechecked the legacy Onyx settlement. [Release CI](https://github.com/AtharvDhiman/rubric-protocol-gnoland/actions/runs/49246765345) |
 | Public Onyx | Original realm is active. Official GPAS reports passed, with a verdict at 13 December 2026, 18:45:56 UTC. The real historical payout still has three confirmed receipts. |
 | Development candidate | The end-to-end run used `gno.land/r/g1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsqf5/proofcircuit/v2`. The final candidate including the fee-recipient conflict guard was deployed as `/v21` under the same local namespace at block 89. Upload hash `09f53e9f1a880cb3b4e60256a9bd9c9cb0fdaea298f996fb928cbea57b590785`. Gnoweb served the overview. |
 | Public candidate | The versioned Onyx upload and public candidate approval are pending owner key access and deployment. |

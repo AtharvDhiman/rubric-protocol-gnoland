@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowUpRight, Copy, Download, ExternalLink, FileCheck2, Printer, RefreshCw, ScanLine, Search } from "lucide-react";
 import { DashboardHeader } from "./DashboardHeader";
 import { RaceReplay } from "./RaceReplay";
+import { ShareQr } from "./ShareQr";
 import { gnot, parseRubric, type Task } from "@/lib/circuit";
 import {
   parseBundle,
@@ -383,6 +384,9 @@ function Certificate({ bundle, live }: { bundle: ProofBundle; live: boolean }) {
         {live && <button type="button" className="button outline" onClick={() => void copy(window.location.href, "Proof link copied.")}>
           <Copy size={14} /> Copy proof link
         </button>}
+        {live && <ShareQr path={"/proof/" + task.id} label="QR code for this public settlement proof" />}
+        {live && chain?.verified && task.status === "SETTLED" &&
+          <a className="button outline" href={"/api/v2/proof-badge?id=" + task.id}>Open embeddable badge</a>}
       </div>
       {chainError && <p className="message fault" role="alert">{chainError}</p>}
       {copyNotice && <p role="status">{copyNotice}</p>}
