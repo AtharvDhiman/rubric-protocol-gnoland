@@ -1,0 +1,55 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import type { CircuitNetwork } from "../circuit";
+import { onyxV24FirstBlock, onyxV24Realm } from "../onyx-v24";
+import { mainnetRPC, onyxRPC, rpcOrigins } from "./rpc";
+
+const legacyRealm = onyxV24Realm.replace(/\/v24$/, "");
+const scopedNetwork = new AsyncLocalStorage<Readonly<CircuitNetwork>>();
+
+function configuredNetwork(): CircuitNetwork {
+  const chainId = process.env.RUBRIC_CHAIN_ID ?? "onyx-1";
+  return {
+    chainId,
+    rpc: process.env.RUBRIC_RPC ?? (chainId === "gnoland-1" ? mainnetRPC : onyxRPC),
+    realm: process.env.RUBRIC_REALM ?? "",
+    explorer: process.env.RUBRIC_EXPLORER ?? (chainId === "dev" ? process.env.RUBRIC_RPC ?? "" :
+      chainId === "gnoland-1" ? "https://gno.land" : "https://onyx.testnets.gno.land"),
+  };
+}
+
+export function network(): CircuitNetwork {
+  return scopedNetwork.getStore() ?? configuredNetwork();
+}
+
+/** Only the explicit V24 routes can select the second realm. No caller-supplied path or RPC. */
+export async function withOnyxV24(handler: () => Promise<Response>) {
+  const net = configuredNetwork();
+  const disabled = () => Response.json({ error: "This deployment does not support the Onyx V24 realm." },
+    { status: 503, headers: { "Cache-Control": "no-store" } });
+  if (process.env.RUBRIC_CHAIN_ID !== "onyx-1" || ![legacyRealm, onyxV24Realm].includes(net.realm) ||
+      net.explorer.replace(/\/$/, "") !== "https://onyx.testnets.gno.land") return disabled();
+  try {
+    rpcOrigins(net.chainId, net.rpc);
+  } catch {
+    return disabled();
+  }
+  return scopedNetwork.run(Object.freeze({ ...net, realm: onyxV24Realm }), handler);
+}
+
+/** Next's after() may invoke this callback outside the route's async context. */
+export function bindRealm<T>(handler: () => Promise<T>) {
+  const selected = Object.freeze({ ...network() });
+  return () => scopedNetwork.run(selected, handler);
+}
+
+export function receiptFloor() {
+  const net = network();
+  return net.chainId === "onyx-1" && net.realm === onyxV24Realm ? onyxV24FirstBlock : undefined;
+}
+
+// Both routes use one server key and provider allowance. Only those resources
+// share a lock and quota. Jobs, evidence, receipts and checkpoints keep their realm.
+export function verifierResources(key: string) {
+  return key === "onyx-1:" + onyxV24Realm && process.env.RUBRIC_REALM === legacyRealm
+    ? "onyx-1:" + legacyRealm : key;
+}

@@ -29,11 +29,13 @@ export function Telemetry({
   stats,
   config,
   monitor,
+  circuitPath = "/circuit",
 }: {
   report: Report;
   stats: Stats;
   config: RealmConfig;
   monitor: boolean;
+  circuitPath?: "/circuit" | "/v24/circuit";
 }) {
   const { health: h, analytics: a, queue } = report;
   return (
@@ -62,7 +64,7 @@ export function Telemetry({
             <h2>Verification queue</h2>
             {queue.length === 0 && <p>No submissions waiting.</p>}
             {queue.map((row) => (
-              <Link className="queue-row" href={`/circuit?id=${row.id}`} key={row.id}>
+              <Link className="queue-row" href={`${circuitPath}?id=${row.id}`} key={row.id}>
                 <strong>{row.title} ↗</strong>
                 <span>
                   {row.status === "dead" ? "Needs operator attention" : row.pending ? "In progress" : row.status === "retry" ? "Retry scheduled" : "Verifier queue"}
@@ -114,7 +116,7 @@ export function Telemetry({
             <h2>Tasks by category</h2>
             {!a.total && <p>No tasks yet.</p>}
             {a.categories.map(([label, n]) => (
-              <Link key={label} className="distribution" href={`/circuit?category=${label}`}>
+              <Link key={label} className="distribution" href={`${circuitPath}?category=${label}`}>
                 <span>{label}</span>
                 <progress value={n} max={a.total} />
                 <strong>{n}</strong>
@@ -142,7 +144,7 @@ export function Telemetry({
             ? `${gnot(h.funds.balance)} GNOT · ${h.funded ? "Fee reserve available" : "Check fee budget or balance"}`
             : "Balance unavailable"}
         </p>
-        <Link className="eyebrow" href={monitor ? "/circuit?view=stats" : "/circuit?view=monitor"}>
+        <Link className="eyebrow" href={`${circuitPath}?view=${monitor ? "stats" : "monitor"}`}>
           {monitor ? "Telemetry" : "Monitor · " + h.monitor} ↗
         </Link>
       </section>

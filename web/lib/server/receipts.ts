@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { addressPattern, hashPattern, idPattern, type Receipt, type Task } from "../circuit";
 import { blockHeight, getTask, getVerifierQuorum, getWorkflow, network, rpcRead, scope } from "./chain";
 import { projectTask } from "./task-index";
+import { receiptFloor } from "./realm-context";
 import { checkpoint, monitorState, putReceipt } from "./storage";
 import type { Workflow } from "../workflow";
 import type { VerifierQuorum } from "../quorum";
@@ -99,7 +100,7 @@ export async function confirmReceipts(task: Task, hash: string, workflow?: Workf
   if (!hashPattern.test(hash)) return [];
   const tx = await rpcRead<{ height: string }>("tx?hash=0x" + hash);
   const height = Number(tx.height);
-  if (!Number.isSafeInteger(height) || height < 1) return [];
+  if (!Number.isSafeInteger(height) || height < (receiptFloor() ?? 1)) return [];
   const records = await atHeight(height);
   return records.filter((r) => r.hash === hash && matchesProofEvent(task, r, workflow, quorum));
 }
@@ -139,9 +140,11 @@ export async function indexBlocks() {
   const key = scope();
   const latest = await blockHeight();
   const local = network().chainId === "dev";
-  const start = Number(process.env.RUBRIC_FIRST_BLOCK ?? (local ? 1 : Math.max(1, latest - 20)));
+  const floor = receiptFloor();
+  const start = floor ?? Number(process.env.RUBRIC_FIRST_BLOCK ?? (local ? 1 : Math.max(1, latest - 20)));
   if (!Number.isSafeInteger(start) || start < 1) throw new Error("Invalid first block.");
   let lastIndexed = (await monitorState(key))?.height || start - 1;
+  if (floor) lastIndexed = Math.max(lastIndexed, floor - 1);
   const max = Number(process.env.RUBRIC_INDEX_BLOCKS ?? (local ? 200 : 1800));
   if (!Number.isSafeInteger(max) || max < 20 || max > 4000) throw new Error("Invalid index batch.");
   const end = Math.min(latest, lastIndexed + max);

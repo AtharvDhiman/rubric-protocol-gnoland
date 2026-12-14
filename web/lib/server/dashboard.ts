@@ -1,6 +1,7 @@
 import { dailyLimit, requiredFunds, type TaskView, type RealmConfig, type Receipt } from "../circuit";
 import { confidenceThreshold, judgeConfigured, judgeModel } from "../verifier";
 import { chainHead, scope, walletFunds } from "./chain";
+import { verifierResources } from "./realm-context";
 import { keyAddress, signingKey, verifierConfigured } from "./gnokey";
 import { monitorState, quotaUsed, queueCounts, recentJobs } from "./storage";
 
@@ -103,7 +104,7 @@ export async function health(config: RealmConfig) {
   }
   const funds = await walletFunds(config.verifier).catch(() => null);
   const signer = verifier && cached ? await cached.address : undefined;
-  const [used, monitor, jobs, head] = await Promise.all([quotaUsed(scope()), monitorState(scope()), queueCounts(scope()), chainHead()]);
+  const [used, monitor, jobs, head] = await Promise.all([quotaUsed(verifierResources(scope())), monitorState(scope()), queueCounts(scope()), chainHead()]);
   return {
     configured: judgeConfigured(),
     model: judgeModel(),

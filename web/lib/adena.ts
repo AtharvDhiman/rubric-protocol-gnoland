@@ -1,3 +1,4 @@
+import { onyxV24Realm } from "./onyx-v24";
 import { bech32 } from "@scure/base";
 import type { CircuitNetwork, Funds } from "./circuit";
 import { addressPattern, gnot, idPattern, transactionHash, maxDeposit, notePurpose, requiredFunds } from "./circuit";
@@ -93,7 +94,8 @@ export async function checkFunds(net: CircuitNetwork, caller: string, amount: nu
     throw new Error("The escrow realm is unavailable.");
   if (!validGnoAddress(caller)) throw new Error("Invalid Gno.land address.");
   if (!Number.isSafeInteger(amount) || amount < 0) throw new Error("Invalid GNOT amount.");
-  const response = await fetch("/api/circuit?funds=1&viewer=" + caller, {
+  const endpoint = net.chainId === "onyx-1" && net.realm === onyxV24Realm ? "/api/v24/circuit" : "/api/circuit";
+  const response = await fetch(endpoint + "?funds=1&viewer=" + caller, {
     cache: "no-store", signal: AbortSignal.timeout(16_000),
   }).catch(() => null);
   const funds: (Funds & { chainId: string; realm: string; error?: string }) | null =

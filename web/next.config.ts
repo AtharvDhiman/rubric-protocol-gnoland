@@ -17,6 +17,7 @@ const browserPolicy = [
 const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/api/circuit": ["./.rubric-tools/gnokey"],
+    "/api/v24/circuit": ["./.rubric-tools/gnokey"],
     "/api/circuit/health": ["./.rubric-tools/gnokey"],
     "/api/circuit/monitor": ["./.rubric-tools/gnokey"],
   },

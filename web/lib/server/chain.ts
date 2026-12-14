@@ -1,4 +1,5 @@
-import { mainnetRPC, makeRpc, onyxRPC, rpcOrigins } from "./rpc";
+import { makeRpc, rpcOrigins } from "./rpc";
+import { network } from "./realm-context";
 import * as z from "zod";
 import {
   transactionHash,
@@ -8,23 +9,13 @@ import {
   configSchema,
   statsSchema,
   taskSchema,
-  type CircuitNetwork,
 } from "../circuit";
 import type { Settlement } from "./storage";
 import { keyAddress, runKey, signingKey } from "./gnokey";
 import { panelSchema, projectSchema, workflowSchema } from "../workflow";
 import { quorumPolicy, quorumProfileSchema, quorumSchema, quorumTranscriptSchema } from "../quorum";
 
-export function network(): CircuitNetwork {
-  const chainId = process.env.RUBRIC_CHAIN_ID ?? "onyx-1";
-  return {
-    chainId,
-    rpc: process.env.RUBRIC_RPC ?? (chainId === "gnoland-1" ? mainnetRPC : onyxRPC),
-    realm: process.env.RUBRIC_REALM ?? "",
-    explorer: process.env.RUBRIC_EXPLORER ?? (chainId === "dev" ? process.env.RUBRIC_RPC ?? "" :
-      chainId === "gnoland-1" ? "https://gno.land" : "https://onyx.testnets.gno.land"),
-  };
-}
+export { network };
 
 export const scope = () => {
   const net = network();
@@ -132,14 +123,14 @@ export const getTask = (id: string) => render(`task/${id}`, taskSchema.nullable(
 export const getWorkflow = (id: string) => render(`workflow/${id}`, workflowSchema.nullable());
 export const getMilestones = (id: string) => render(`milestones/${id}`, projectSchema.nullable());
 export const getPanel = (id: string) => render(`panel/${id}`, panelSchema.nullable());
-let capabilityCache: { key: string; until: number; result: Promise<"rubric-workflow-v1" | null> } | undefined;
+const capabilityCache = new Map<string, { until: number; result: Promise<"rubric-workflow-v1" | null> }>();
 export function workflowVersion() {
   const key = scope();
-  if (capabilityCache?.key !== key || capabilityCache.until < Date.now()) {
-    capabilityCache = { key, until: Date.now() + 15000,
-      result: render("workflow-version", z.literal("rubric-workflow-v1")).catch(() => null) };
-  }
-  return capabilityCache.result;
+  const entry = capabilityCache.get(key);
+  if (entry && entry.until >= Date.now()) return entry.result;
+  const result = render("workflow-version", z.literal("rubric-workflow-v1")).catch(() => null);
+  capabilityCache.set(key, { until: Date.now() + 15_000, result });
+  return result;
 }
 export const getPanelVerdict = (id: string) => render("panelverdict/" + id, z.unknown());
 export const getVerifierQuorum = (id: string) => render("quorum/" + id, quorumSchema.nullable());

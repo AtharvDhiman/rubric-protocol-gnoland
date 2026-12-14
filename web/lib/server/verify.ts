@@ -22,6 +22,7 @@ import {
 } from "./storage";
 import { recordProviderTelemetry } from "./storage-ops";
 import { capture } from "./receipts";
+import { verifierResources } from "./realm-context";
 import { dailyLimit, hashPattern, idPattern, matchesRubric, matchesSubmission, parseRubric, parseSubmission,
   type RealmConfig, type Task } from "../circuit";
 import { hashVerdictHex } from "../hash";
@@ -53,7 +54,7 @@ export async function verify(id: string) {
     return initial?.quorumThreshold ? "This bounty uses independent on-chain verifier votes." :
       "The submission is not awaiting the verifier.";
   }
-  const lease = await acquireLease(key);
+  const lease = await acquireLease(verifierResources(key));
   if (!lease) return "A verifier run is already in progress.";
   try {
     const job = await claimJob(key, id);
@@ -189,7 +190,7 @@ async function evaluate(id: string, key: string, renew: () => Promise<boolean>, 
     } else {
       const needsModel = rubric.clauses.some(clause => criterionKind(clause) === "semantic") &&
         !requiresPromptReview(rubric, submission);
-      if (needsModel && (!judgeConfigured() || !(await consumeDailyQuota(key, dailyLimit)))) {
+      if (needsModel && (!judgeConfigured() || !(await consumeDailyQuota(verifierResources(key), dailyLimit)))) {
         const note = "The verifier is unavailable. The submission remains in escrow.";
         await saveAttempt(key, id, note, Date.now() + 900_000);
         return note;
@@ -199,7 +200,7 @@ async function evaluate(id: string, key: string, renew: () => Promise<boolean>, 
         rubric,
         { content: submission, workerAddress: task.worker },
         { secondaryModel: judgeProvider() === "gemini" ? process.env.GEMINI_REVIEW_MODEL : undefined,
-          reserveSecondary: () => consumeDailyQuota(key,dailyLimit) },
+          reserveSecondary: () => consumeDailyQuota(verifierResources(key), dailyLimit) },
       ).catch(async error => {
         await completeVerificationRun(key, runId, {
           outcome: "needs_manual_review", model: "", holdKind: "operational", heldReason: "Verification was interrupted.",

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { onyxV24Realm } from "../lib/onyx-v24";
 import { chromium, firefox } from "playwright";
 import { secp256k1 } from "@noble/curves/secp256k1.js";
 import { ripemd160 } from "@noble/hashes/legacy.js";
@@ -16,7 +17,7 @@ const publicReads = [
 ];
 const privateReads = ["/api/v2/activity", "/api/v2/teams", "/api/v2/runs?id=" + proofId];
 const pages = ["/", "/workbench", "/garage", "/evidence", "/workflows", "/activity", "/teams", "/telemetry",
-  "/podium", "/developers", "/pit-wall", "/proof", "/proof/" + proofId];
+  "/podium", "/developers", "/pit-wall", "/proof", "/proof/" + proofId, "/v24/circuit?view=create", "/v24/proof"];
 
 const headers = { Origin: origin, "Content-Type": "application/json" };
 const response = await fetch(origin + "/api/circuit/health", { signal: AbortSignal.timeout(20000) });
@@ -26,6 +27,24 @@ assert.equal(health.database, "connected");
 assert.equal(health.network, "onyx-1");
 assert.equal(health.callable, true);
 assert.equal(health.realmStatus, "active");
+assert.equal(health.realm + "/v24", onyxV24Realm);
+const scoped = async (endpoint: string) => {
+  const res = await fetch(origin + endpoint, { signal: AbortSignal.timeout(25000) });
+  assert.equal(res.status, 200, endpoint);
+  return res.json();
+};
+const [candidate, v24, original] = await Promise.all([
+  scoped("/api/v24/circuit/health"),
+  scoped("/api/v24/circuit?view=create"),
+  scoped("/api/circuit?view=create"),
+]);
+assert.equal(candidate.realm, onyxV24Realm);
+assert.equal(candidate.callable, true);
+assert.equal(candidate.database, "connected");
+assert.equal(v24.network.realm, onyxV24Realm);
+assert.equal(original.network.realm, health.realm);
+assert.equal(v24.config.verifier, original.config.verifier);
+console.log("PASS live V24 and original Onyx network isolation");
 const quorum = await fetch(origin + "/api/v2/quorum", { signal: AbortSignal.timeout(20000) }).then(r => r.json());
 assert.equal(quorum.network.realm, health.realm);
 assert.ok(quorum.version === null || quorum.version === "rubric-quorum-v1");

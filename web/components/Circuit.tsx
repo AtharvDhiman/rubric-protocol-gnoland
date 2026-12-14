@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Activity, ArrowRight, ArrowUpRight, Flag, LockKeyhole, Plus, Radio, RefreshCw, Wallet } from "lucide-react";
 import { templates } from "@/lib/templates";
+import { onyxV24Realm } from "@/lib/onyx-v24";
 import { workbenchDraftKey } from "@/lib/workbench";
 import { checkFunds, connectWallet, currentAccount, callRealm, signNote, UnknownTransactionError } from "@/lib/adena";
 import { Telemetry, type Report } from "./Telemetry";
@@ -99,15 +100,16 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   return data;
 }
 
-async function publish(evidence: Evidence) {
-  return request<{ task: TaskView }>("/api/circuit", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(evidence),
-  });
+function assertNetwork(network: CircuitNetwork, v24: boolean) {
+  if (v24 && (network?.chainId !== "onyx-1" || network.realm !== onyxV24Realm))
+    throw new Error("Expected the Onyx V24 realm. Refresh before connecting or signing.");
 }
 
-export function Circuit() {
+export function Circuit({ v24 = false }: { v24?: boolean }) {
+  const circuitPath = v24 ? "/v24/circuit" : "/circuit";
+  const proofPath = v24 ? "/v24/proof" : "/proof";
+  const endpoint = v24 ? "/api/v24/circuit" : "/api/circuit";
+  const workflowsEndpoint = v24 ? "/api/v24/workflows" : "/api/v2/workflows";
   const params = useSearchParams();
   const router = useRouter();
   const id = params.get("id");
@@ -125,7 +127,7 @@ export function Circuit() {
   query.delete("funds");
   query.delete("viewer");
   if (address) query.set("viewer", address);
-  const readKey = query.toString();
+  const readKey = `${endpoint}?${query}`;
   const state = read?.key === readKey ? read.data : undefined;
   const loadError = read?.key === readKey ? read.error : undefined;
   const readLatest = useRef<() => Promise<void>>(async () => {});
@@ -145,7 +147,7 @@ export function Circuit() {
     if (key === "cursor") next.delete("page");
     if (value) next.set(key, value);
     else next.delete(key);
-    return "/circuit?" + next;
+    return circuitPath + "?" + next;
   }
 
   const refresh = useCallback(() => readLatest.current(), []);
@@ -160,9 +162,10 @@ export function Circuit() {
       current = controller;
       const timeout = AbortSignal.timeout(16_000);
       try {
-        const data = await request<State>(`/api/circuit?${readKey}`, {
+        const data = await request<State>(readKey, {
           signal: AbortSignal.any([controller.signal, timeout]),
         });
+        assertNetwork(data.network, v24);
         if (!controller.signal.aborted) setRead({ key: readKey, data });
       } catch (error) {
         if (controller.signal.aborted) return;
@@ -171,7 +174,7 @@ export function Circuit() {
           : (error as Error).message;
         setRead((previous) => ({
           key: readKey,
-          data: previous?.key === readKey ? previous.data : undefined,
+          data: !v24 && previous?.key === readKey ? previous.data : undefined,
           error: message,
         }));
       } finally {
@@ -185,15 +188,15 @@ export function Circuit() {
       window.clearTimeout(timer);
       readLatest.current = async () => {};
     };
-  }, [readKey]);
+  }, [readKey, v24]);
 
   const net = state?.network;
   const walletChain = read?.data?.network.chainId;
+  const session = "rubric:wallet:" + walletChain + (v24 ? ":" + onyxV24Realm : "");
   const readOnly = walletChain === "gnoland-1";
   useEffect(() => {
     if (!walletChain) return;
     const chainId = walletChain;
-    const session = "rubric:wallet:" + chainId;
     let active = true;
     async function restore() {
       try {
@@ -214,9 +217,10 @@ export function Circuit() {
       window.clearTimeout(timer);
       window.removeEventListener("focus", restore);
     };
-  }, [walletChain]);
+  }, [walletChain, session]);
   const task = state?.task?.id === id ? state.task : null;
-  const recoveryKey = net ? `rubric:pending:${net.chainId}:${net.realm}` : "";
+  const recoveryKey = v24 ? `rubric:pending:onyx-1:${onyxV24Realm}` :
+    net ? `rubric:pending:${net.chainId}:${net.realm}` : "";
   useEffect(() => {
     if (!recoveryKey) return;
     const timer = window.setTimeout(() => {
@@ -254,6 +258,14 @@ export function Circuit() {
     } catch { /* Recovery remains available in this tab. */ }
   }
 
+  async function publish(evidence: Evidence) {
+    return request<{ task: TaskView }>(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(evidence),
+    });
+  }
+
   async function complete(evidence: Evidence) {
     let cause = "The chain has not confirmed the commitment yet.";
     for (let i = 0; i < 8; i++) {
@@ -278,12 +290,13 @@ export function Circuit() {
     confirmed?: (t: TaskView) => boolean,
   ) {
     if (!net || !address) throw new Error("Connect an Adena wallet first.");
+    assertNetwork(net, v24);
     if (recovery) throw new Error("Finish publishing the pending transaction evidence first.");
     if (task && (task.participation || task.panelSize) &&
       ["SubmitWork", "CancelBounty", "RecordVerdict"].includes(method)) {
       const check = await request<{
         workflow?: Workflow | null; panel?: Panel | null; now: number; network: CircuitNetwork;
-      }>(`/api/v2/workflows?id=${task.id}`);
+      }>(`${workflowsEndpoint}?id=${task.id}`);
       const { workflow, panel, now } = check;
       if ((task.participation && !workflow) || (task.panelSize && !panel) || !Number.isSafeInteger(now) ||
         check.network.chainId !== net.chainId || check.network.realm !== net.realm)
@@ -298,7 +311,8 @@ export function Circuit() {
           throw new Error("All team members must accept their shares before the lead submits the work.");
         if (workflow && ["selection", "invitation"].includes(workflow.mode) &&
           (!reserved || workflow.selected !== address))
-          throw new Error("Accept an active assignment in Workflow Garage before submitting.");
+          throw new Error(v24 ? "Accept an active assignment on the V24 realm before submitting." :
+            "Accept an active assignment in Workflow Garage before submitting.");
       }
       if (method === "CancelBounty" && (reserved || teamReady))
         throw new Error("This bounty has an active assignment or accepted team shares and cannot be cancelled.");
@@ -336,7 +350,8 @@ export function Circuit() {
     if (confirmed && id) {
       for (let i = 0; i < 8; i++) {
         try {
-          const result = await request<State>(`/api/circuit?id=${id}`);
+          const result = await request<State>(`${endpoint}?id=${id}`);
+          assertNetwork(result.network, v24);
           if (result.task && confirmed(result.task)) {
             await publish({ action: "receipt", id, value: null, tx });
             setNotice(`Transaction ${tx} confirmed on Gno.land.`);
@@ -377,7 +392,7 @@ export function Circuit() {
         id: newId,
         value: rubric,
       });
-      router.push(`/circuit?id=${newId}`);
+      router.push(`${circuitPath}?id=${newId}`);
     });
   };
 
@@ -483,7 +498,7 @@ export function Circuit() {
         {preview && (
           <div className="detail">
             <div className="eyebrow">
-              {net?.chainId} / {preview.method}
+              {net?.chainId}{v24 && " · V24"} / {preview.method}
             </div>
             <h2>Review transaction</h2>
             <code>{net?.realm}</code>
@@ -505,6 +520,7 @@ export function Circuit() {
               </button>
               <button
                 className="button primary"
+                disabled={v24 && (!state?.ready || net?.chainId !== "onyx-1" || net.realm !== onyxV24Realm)}
                 onClick={() => {
                   decision.current(true);
                   dialog.current?.close();
@@ -517,7 +533,7 @@ export function Circuit() {
         )}
       </dialog>
       <DashboardHeader
-        label={<><Radio size={17} aria-hidden="true" /> Race control {net && <>· {net.chainId.toUpperCase()}</>}</>}
+        label={<><Radio size={17} aria-hidden="true" /> Race control {v24 ? "· Onyx V24" : net && <>· {net.chainId.toUpperCase()}</>}</>}
         title={titles[view] ?? titles.grid}
         description={viewDescriptions[view] ?? viewDescriptions.grid}
       >
@@ -528,12 +544,13 @@ export function Circuit() {
             void action(async () => {
               if (address) {
                 setAddress("");
-                try { sessionStorage.removeItem("rubric:wallet:" + walletChain); } catch { /* Optional session storage. */ }
+                try { sessionStorage.removeItem(session); } catch { /* Optional session storage. */ }
                 return;
               }
               if (net) {
+                assertNetwork(net, v24);
                 setAddress(await connectWallet(net));
-                try { sessionStorage.setItem("rubric:wallet:" + net.chainId, "1"); } catch { /* Optional session storage. */ }
+                try { sessionStorage.setItem(session, "1"); } catch { /* Optional session storage. */ }
               }
             })
           }
@@ -542,26 +559,37 @@ export function Circuit() {
           {address ? short(address) + " · Disconnect" : "Connect Adena"}
         </button>
       </DashboardHeader>
+      {v24 && (
+        <p className="message">
+          <strong>Onyx V24 testnet</strong> · Use test GNOT only. Bounties and proofs here are separate from the{" "}
+          <Link href="/circuit">original V1 circuit</Link>.
+        </p>
+      )}
       <nav className="dashboard-nav" aria-label="Circuit tools">
-        <Link aria-current={view === "grid" ? "page" : undefined} href="/circuit">
+        <Link aria-current={view === "grid" ? "page" : undefined} href={circuitPath}>
           <Flag size={16} /> Bounties
         </Link>
-        <Link aria-current={view === "mine" ? "page" : undefined} href="/circuit?view=mine">
+        <Link aria-current={view === "mine" ? "page" : undefined} href={circuitPath + "?view=mine"}>
           <Wallet size={16} /> My work
         </Link>
-        <Link aria-current={view === "stats" ? "page" : undefined} href="/circuit?view=stats">
+        <Link aria-current={view === "stats" ? "page" : undefined} href={circuitPath + "?view=stats"}>
           <Activity size={16} /> Telemetry
         </Link>
-        <Link aria-current={view === "monitor" ? "page" : undefined} href="/circuit?view=monitor">
+        <Link aria-current={view === "monitor" ? "page" : undefined} href={circuitPath + "?view=monitor"}>
           Monitor
         </Link>
-        <Link href="/proof">Proof Explorer</Link>
-        <Link href="/verifiers">Verifiers</Link>
-        <Link href="/safety-car">Safety Car</Link>
-        <Link href="/garage">Agent Garage</Link>
-        <Link href="/workflows">Workflows</Link>
-        <Link aria-current={view === "review" ? "page" : undefined} href="/circuit?view=review">Review</Link>
-        <Link className="new-bounty-link" aria-current={view === "create" ? "page" : undefined} href="/circuit?view=create">
+        <Link href={proofPath}>{v24 && "V24 "}Proof Explorer</Link>
+        {!v24 && net?.chainId === "onyx-1" && net.realm + "/v24" === onyxV24Realm && (
+          <Link href="/v24/circuit">Onyx V24</Link>
+        )}
+        {!v24 && <>
+          <Link href="/verifiers">Verifiers</Link>
+          <Link href="/safety-car">Safety Car</Link>
+          <Link href="/garage">Agent Garage</Link>
+          <Link href="/workflows">Workflows</Link>
+        </>}
+        <Link aria-current={view === "review" ? "page" : undefined} href={circuitPath + "?view=review"}>Review</Link>
+        <Link className="new-bounty-link" aria-current={view === "create" ? "page" : undefined} href={circuitPath + "?view=create"}>
           <Plus size={16} /> New bounty
         </Link>
       </nav>
@@ -599,10 +627,10 @@ export function Circuit() {
       )}
       {recovery && (
         <section className="panel form">
-          <p>Pending evidence for <Link href={`/circuit?id=${recovery.id}`}>{recovery.id}</Link>. Retrying publication will never sign another transaction.</p>
+          <p>Pending {v24 && "V24 "}evidence for <Link href={`${circuitPath}?id=${recovery.id}`}>{recovery.id}</Link>. Retrying publication will never sign another transaction.</p>
           {recovery.tx && <code>{recovery.tx}</code>}
           <div className="actions">
-            <button className="button outline" disabled={busy} onClick={() => void action(() => complete(recovery))}>
+            <button className="button outline" disabled={busy || (v24 && !state?.ready)} onClick={() => void action(() => complete(recovery))}>
               Retry publishing evidence <RefreshCw size={15} />
             </button>
             <button className="button outline" disabled={busy} onClick={() => {
@@ -628,8 +656,10 @@ export function Circuit() {
                 : "The escrow realm path or network needs configuration."}</p>
           </div>
           <div className="actions realm-actions">
-            <Link className="button primary" href="/demo">Try the guided demo <ArrowRight size={16} /></Link>
-            <Link className="button outline" href="/proof#verify-bundle">Verify a sample proof <ArrowRight size={16} /></Link>
+            {!v24 && <>
+              <Link className="button primary" href="/demo">Try the guided demo <ArrowRight size={16} /></Link>
+              <Link className="button outline" href="/proof#verify-bundle">Verify a sample proof <ArrowRight size={16} /></Link>
+            </>}
             {state.awaitingApproval && (
               <a className="button outline" href={`https://${readOnly ? "gpas.gno.land" : "gpas.onyx.testnets.gno.land"}/?path=${encodeURIComponent(state.network.realm)}`}>
                 Check package status <ArrowUpRight size={15} />
@@ -641,7 +671,7 @@ export function Circuit() {
       {state?.ready && !readOnly && view === "create" && (
         <form className="panel form" onSubmit={create}>
           <h2>Fund a new task</h2>
-          <div className="actions">
+          {!v24 && <div className="actions">
             <Link className="button outline" href="/workbench">Circuit Builder</Link>
             <button type="button" className="button outline" onClick={event => {
               try {
@@ -658,7 +688,7 @@ export function Circuit() {
                 setNotice("Draft loaded. Review the criteria and choose the funding details before signing.");
               } catch { setNotice("Unable to read the draft in this tab."); }
             }}>Load workbench draft</button>
-          </div>
+          </div>}
           <label>Start from a template<select defaultValue="" onChange={event=>{
             if (!event.currentTarget.value) return;
             const template = templates[Number(event.currentTarget.value)];
@@ -718,6 +748,7 @@ export function Circuit() {
         state.analytics &&
         state.queue && (
           <Telemetry
+            circuitPath={circuitPath}
             report={{ health: state.health, analytics: state.analytics, queue: state.queue }}
             stats={state.stats}
             config={state.config}
@@ -738,7 +769,7 @@ export function Circuit() {
               }
               search.delete("cursor");
               search.delete("page");
-              router.replace("/circuit?" + search);
+              router.replace(circuitPath + "?" + search);
             }}>
               <label>Bounty title or ID<input name="q" maxLength={120} defaultValue={params.get("q") ?? ""} /></label>
               <label>Minimum GNOT<input name="minimum" inputMode="decimal" defaultValue={params.get("minimum") ?? ""} /></label>
@@ -793,7 +824,7 @@ export function Circuit() {
             <span>{state.total} tasks</span>
             <Link
               className="button outline"
-              href={params.get("q") ? `/proof?search=${encodeURIComponent(params.get("q")!)}` : "/proof"}
+              href={params.get("q") ? `${proofPath}?search=${encodeURIComponent(params.get("q")!)}` : proofPath}
             >
               Search proofs
             </Link>
@@ -812,7 +843,7 @@ export function Circuit() {
           ) : tasks.length ? (
             <div className="task-grid">
               {tasks.map((t) => (
-                <Link className="panel task-card" key={t.id} href={`/circuit?id=${t.id}`}>
+                <Link className="panel task-card" key={t.id} href={`${circuitPath}?id=${t.id}`}>
                   <div className="task-card-meta">
                     <span className="status-chip" data-status={t.status}>{statusLabels[t.status]}</span>
                     <span>{t.rubric?.category ?? "Uncategorized"}</span>
@@ -868,7 +899,7 @@ export function Circuit() {
               {statusLabels[task.status]} · {task.rubric?.category ?? "Uncategorized"} · {gnot(task.amount)} GNOT
             </div>
             <h2>{task.rubric?.title ?? "Sealed bounty"}</h2>
-        <Link className="eyebrow" href={"/proof/"+task.id}>Open public proof ↗</Link>
+        <Link className="eyebrow" href={proofPath+"/"+task.id}>Open public proof ↗</Link>
             <div className="facts">
               <span>
                 Poster <code>{short(task.poster)}</code>
@@ -933,7 +964,7 @@ export function Circuit() {
                   {task.status === "SETTLED" ? "Approved" : "Rejected"}
                 </h3>
                 {task.method === "panel" || task.method === "quorum"
-                  ? <Link href={`/proof/${task.id}`}>Inspect the committed votes and evidence</Link>
+                  ? <Link href={`${proofPath}/${task.id}`}>Inspect the committed votes and evidence</Link>
                   : <p>{task.verdict?.summary ?? "The public verdict text is awaiting publication."}</p>}
                 {task.verdict?.clauses && (
                   <ol>
@@ -952,13 +983,13 @@ export function Circuit() {
             {task.method === "expiry" && <p>Escrow returned to the poster after expiry.</p>}
           </section>
           <section className="panel detail proof">
-            <Link className="eyebrow" href={"/proof/"+task.id}>Open public proof ↗</Link>
+            <Link className="eyebrow" href={proofPath+"/"+task.id}>Open public proof ↗</Link>
             <h3>Proof trail</h3>
             <Digest label="Task ID" value={task.id} />
             <Digest label="Rubric hash" value={task.rubricHash} />
             <Digest label="Submission hash" value={task.submissionHash} />
             <Digest label="Hold hash" value={task.holdHash} />
-            {(task.participation || task.panelSize || task.quorumThreshold) && <Link href={`/workflows?id=${task.id}`}>Open workflow controls</Link>}
+            {!v24 && (task.participation || task.panelSize || task.quorumThreshold) && <Link href={`/workflows?id=${task.id}`}>Open workflow controls</Link>}
             <Digest label="Verdict hash" value={task.verdictHash} />
             <h3>Transaction receipts</h3>
             {receipt && (
@@ -1009,8 +1040,8 @@ export function Circuit() {
             <form className="panel form" onSubmit={submit}>
               <h2>Submit work</h2>
               {task.participation && task.participation !== "open" && <p>
-                {task.participation === "team" ? "Confirm the payout shares with your team" : "Check your assigned wallet and reservation"} in{" "}
-                <Link href={`/workflows?id=${task.id}`}>Workflow Garage</Link> before signing.
+                {task.participation === "team" ? "Confirm the payout shares with your team" : "Check your assigned wallet and reservation"}{" "}
+                {v24 ? "on the Onyx V24 realm" : <>in <Link href={`/workflows?id=${task.id}`}>Workflow Garage</Link></>} before signing.
               </p>}
               <label>
                 Deliverable and evidence
@@ -1079,6 +1110,7 @@ export function Circuit() {
                   const reason = validateReviewHoldReason(data.get("dispute"));
                   if (!reason) throw new Error("Enter a public review request.");
                   const nonce = crypto.randomUUID(), expires = Date.now()+240000;
+                  assertNetwork(net, v24);
                   const proof = await signNote(net,address,disputeText(net.realm,task,reason,nonce,expires),disputePurpose);
                   await publish({action:"dispute",id:task.id,address,value:{reason,nonce,expires,proof}});
                   setNotice("Signed review request published.");
@@ -1107,6 +1139,7 @@ export function Circuit() {
                   if (!reason) throw new Error("Provide a public reason for extending the review.");
                   const nonce = crypto.randomUUID(),
                     expires = Date.now() + 240_000;
+                  assertNetwork(net, v24);
                   const proof = await signNote(net, address, noteText(net.realm, task, reason, nonce, expires));
                   await publish({ action: "note", id: task.id, address, value: { reason, nonce, expires, proof } });
                   form.reset();

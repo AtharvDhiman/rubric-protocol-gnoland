@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
+import { onyxV24Realm } from "@/lib/onyx-v24";
 import { ArrowUpRight, Copy, Download, ExternalLink, FileCheck2, Printer, RefreshCw, ScanLine, Search } from "lucide-react";
 import { DashboardHeader } from "./DashboardHeader";
 import { RaceReplay } from "./RaceReplay";
@@ -46,7 +47,8 @@ const states = {
   REFUNDED: "Refunded",
 };
 
-export function ProofExplorer({ id }: { id?: string }) {
+export function ProofExplorer({ id, v24 = false }: { id?: string; v24?: boolean }) {
+  const prefix = v24 ? "/v24" : "";
   const [input, setInput] = useState("");
   const [query, setQuery] = useState("");
   const [cursor, setCursor] = useState("");
@@ -73,7 +75,7 @@ export function ProofExplorer({ id }: { id?: string }) {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort("timeout"), 16_000);
     const args = new URLSearchParams(id ? { id } : { q: query, cursor });
-    fetch("/api/proof?" + args, { signal: controller.signal, cache: "no-store" })
+    fetch("/api" + prefix + "/proof?" + args, { signal: controller.signal, cache: "no-store" })
       .then(async (response) => {
         const data = await response.json().catch(() => null);
         if (!response.ok || !data) throw new Error(data?.error || "Proof records are unavailable. Please try again.");
@@ -81,6 +83,8 @@ export function ProofExplorer({ id }: { id?: string }) {
         if (id) {
           const proof = parseBundle(data.proof);
           if (!proof) throw new Error("The server returned an unreadable proof.");
+          if (v24 && (proof.network.chainId !== "onyx-1" || proof.network.realm !== onyxV24Realm))
+            throw new Error("This proof does not belong to the Onyx V24 deployment.");
           setBundle(proof);
         } else {
           setTasks(data.tasks || []);
@@ -100,7 +104,7 @@ export function ProofExplorer({ id }: { id?: string }) {
       clearTimeout(timeout);
       controller.abort();
     };
-  }, [id, query, cursor, attempt]);
+  }, [id, query, cursor, attempt, prefix, v24]);
 
   function search(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -151,7 +155,10 @@ export function ProofExplorer({ id }: { id?: string }) {
     setImportError("");
     try {
       const { task, evidence } = imported.bundle;
-      const response = await fetch("/api/circuit", {
+      const source = imported.bundle.network;
+      if (v24 !== (source.chainId === "onyx-1" && source.realm === onyxV24Realm))
+        throw new Error("Open the matching version of Proof Explorer to restore this record.");
+      const response = await fetch("/api" + prefix + "/circuit", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "recover", id: task.id, value: evidence }),
@@ -170,13 +177,13 @@ export function ProofExplorer({ id }: { id?: string }) {
       <DashboardHeader
         label={
           <>
-            <FileCheck2 size={17} aria-hidden="true" /> Public record
+            <FileCheck2 size={17} aria-hidden="true" /> {v24 ? "Onyx V24 · Public record" : "Public record"}
           </>
         }
         title="PROOF EXPLORER"
         description="Inspect the evidence and transaction receipts behind a bounty."
       >
-        <Link className="button outline" href={id ? "/proof" : "/circuit"}>
+        <Link className="button outline" href={prefix + (id ? "/proof" : "/circuit")}>
           {id ? "Search proofs" : "Browse bounties"} <ArrowUpRight size={15} aria-hidden="true" />
         </Link>
       </DashboardHeader>
@@ -225,7 +232,7 @@ export function ProofExplorer({ id }: { id?: string }) {
         <div className="task-grid">
           {tasks.length ? (
             tasks.map((task) => (
-              <Link key={task.id} href={"/proof/" + task.id} className="panel task-card">
+              <Link key={task.id} href={prefix + "/proof/" + task.id} className="panel task-card">
                 <span className="status-chip" data-status={task.status}>
                   {states[task.status]}
                 </span>
@@ -309,6 +316,8 @@ function Certificate({ bundle, live }: { bundle: ProofBundle; live: boolean }) {
   const activity = verifyReviewActivity(bundle);
   const quorumValid = verifyQuorumEvidence(bundle);
   const { task, evidence, network, receipts } = bundle;
+  const v24 = network.chainId === "onyx-1" && network.realm === onyxV24Realm;
+  const prefix = v24 ? "/v24" : "";
   const rubric = parseRubric(evidence.rubric);
   const amounts = transfers(bundle);
   const [chain, setChain] = useState<ReturnType<typeof verifyChainReference>>();
@@ -321,7 +330,7 @@ function Certificate({ bundle, live }: { bundle: ProofBundle; live: boolean }) {
     setChain(undefined);
     setChainError("");
     try {
-      const response = await fetch(`/api/proof?id=${task.id}&verify=1`, { signal: AbortSignal.timeout(16_000) });
+      const response = await fetch(`/api${prefix}/proof?id=${task.id}&verify=1`, { signal: AbortSignal.timeout(16_000) });
       const json = await response.json();
       if (!response.ok) throw new Error(json.error || "Unable to read confirmed chain evidence.");
       setChain(verifyChainReference(bundle, json.reference));
@@ -360,11 +369,11 @@ function Certificate({ bundle, live }: { bundle: ProofBundle; live: boolean }) {
       </p>
       <code>{network.realm}</code>
       <p>
-        Poster {live ? <Link href={"/passport/" + task.poster}><code>{task.poster}</code></Link> : <code>{task.poster}</code>}
+        Poster {live && !v24 ? <Link href={"/passport/" + task.poster}><code>{task.poster}</code></Link> : <code>{task.poster}</code>}
         {task.worker && (
           <>
             {" "}
-            · Worker {live ? <Link href={"/passport/" + task.worker}><code>{task.worker}</code></Link> : <code>{task.worker}</code>}
+            · Worker {live && !v24 ? <Link href={"/passport/" + task.worker}><code>{task.worker}</code></Link> : <code>{task.worker}</code>}
           </>
         )}
       </p>
@@ -375,7 +384,7 @@ function Certificate({ bundle, live }: { bundle: ProofBundle; live: boolean }) {
       {!!task.teamShares?.length && <section className="proof-check">
         <strong>{task.status === "SETTLED" ? "Team payouts" : "Sealed team allocations"}</strong>
         <ul>{task.teamShares.map(share => <li key={share.wallet}>
-          <Link href={`/passport/${share.wallet}`}><code>{share.wallet}</code></Link> · {gnot(share.amount)} GNOT
+          {v24 ? <code>{share.wallet}</code> : <Link href={`/passport/${share.wallet}`}><code>{share.wallet}</code></Link>} · {gnot(share.amount)} GNOT
         </li>)}</ul>
       </section>}
       <div className="actions proof-controls">
@@ -389,15 +398,15 @@ function Certificate({ bundle, live }: { bundle: ProofBundle; live: boolean }) {
           <Printer size={16} /> Print or save PDF
         </button>
         {live && (
-          <Link href={`/circuit?id=${task.id}`} className="button outline">
+          <Link href={`${prefix}/circuit?id=${task.id}`} className="button outline">
             Open bounty <ExternalLink size={14} />
           </Link>
         )}
         {live && <button type="button" className="button outline" onClick={() => void copy(window.location.href, "Proof link copied.")}>
           <Copy size={14} /> Copy proof link
         </button>}
-        {live && <ShareQr path={"/proof/" + task.id} label="QR code for this public settlement proof" />}
-        {live && chain?.verified && task.status === "SETTLED" &&
+        {live && <ShareQr path={prefix + "/proof/" + task.id} label="QR code for this public settlement proof" />}
+        {live && !v24 && chain?.verified && task.status === "SETTLED" &&
           <a className="button outline" href={"/api/v2/proof-badge?id=" + task.id}>Open embeddable badge</a>}
       </div>
       {chainError && <p className="message fault" role="alert">{chainError}</p>}

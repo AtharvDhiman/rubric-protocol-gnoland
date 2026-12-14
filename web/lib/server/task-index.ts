@@ -11,17 +11,22 @@ export async function projectTask(task: Task, key = scope()) {
   await indexTask(key, task, matchesRubric(task, rubric) ? (rubric?.category ?? null) : null);
 }
 
-let warm: { until: number; scope: string; task: Promise<void> } | undefined;
+const warmByScope = new Map<string, { until: number; task: Promise<void> }>();
 export async function warmTaskIndex() {
   const key = scope();
-  if (!warm || warm.scope !== key || warm.until < Date.now()) {
+  const warm = warmByScope.get(key);
+  if (!warm || warm.until < Date.now()) {
     const task = getTasks(0)
       .then((tasks) => Promise.all(tasks.map((task) => projectTask(task, key))))
       .then(() => undefined);
-    warm = { until: Date.now() + 18_000, scope: key, task };
-    void task.catch(() => {
-      if (warm?.task === task) warm = undefined;
-    });
+    warmByScope.set(key, { until: Date.now() + 18_000, task });
+    try {
+      await task;
+    } catch (error) {
+      if (warmByScope.get(key)?.task === task) warmByScope.delete(key);
+      throw error;
+    }
+    return;
   }
   await warm.task;
 }

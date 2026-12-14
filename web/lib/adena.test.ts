@@ -1,6 +1,7 @@
 import { bech32 } from "@scure/base";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { callRealm, connectWallet, currentAccount, signNote, UnknownTransactionError } from "./adena";
+import { onyxV24Realm } from "./onyx-v24";
+import { checkFunds, callRealm, connectWallet, currentAccount, signNote, UnknownTransactionError } from "./adena";
 import { maxDeposit } from "./circuit";
 
 const wallet = bech32.encode("g", bech32.toWords(new Uint8Array(20).fill(2)));
@@ -33,6 +34,17 @@ afterEach(() => {
 });
 
 describe("Adena account and signatures", () => {
+  it("binds V24 funding to the exact Onyx package and rejects a legacy response", async () => {
+    const { request } = setup();
+    const v24 = { chainId: "onyx-1", rpc: "https://rpc.onyx.testnets.gno.land", realm: onyxV24Realm, explorer: "" };
+    const legacy = { ...v24, realm: v24.realm.slice(0, -4) };
+    request.mockResolvedValueOnce(Response.json({ ...funds, ...legacy }));
+    await expect(checkFunds(v24, wallet, 1)).rejects.toThrow("realm changed");
+    expect(request).toHaveBeenCalledWith("/api/v24/circuit?funds=1&viewer=" + wallet, expect.anything());
+    request.mockResolvedValueOnce(Response.json({ ...funds, ...legacy }));
+    await checkFunds(legacy, wallet, 1);
+    expect(request).toHaveBeenLastCalledWith("/api/circuit?funds=1&viewer=" + wallet, expect.anything());
+  });
   it("detects a missing wallet and handles already-connected sessions", async () => {
     vi.stubGlobal("window", {});
     await expect(connectWallet(network)).rejects.toThrow("Install the Adena");
