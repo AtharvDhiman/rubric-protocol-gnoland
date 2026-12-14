@@ -11,6 +11,7 @@ import {
   consumeDailyQuota,
   judgeAttempt,
   readEvidence,
+  otherSubmissionCount,
   saveAttempt,
   saveEvidence,
   type Settlement,
@@ -20,8 +21,9 @@ import { dailyLimit, matchesRubric, matchesSubmission } from "../circuit";
 import { hashVerdictHex } from "../hash";
 import { reviewHoldHash } from "../review";
 import { keyAddress, signingKey, verifierConfigured } from "./gnokey";
-import { githubCriteria } from "./github-evidence";
-import { judgeConfigured, judgeProvider, runVerdict } from "../verifier";
+import { judgeConfigured, judgeProvider } from "../verifier";
+import { runVerification } from "./verification-policy";
+import { criterionKind } from "../v2-evidence";
 import type { Rubric } from "../hash";
 
 export function authorized(request: Request, secret: string | undefined) {
@@ -107,25 +109,29 @@ async function evaluate(id: string, key: string, renew: () => Promise<boolean>) 
     if (attempt?.pending) {
       pending = JSON.parse(attempt.pending);
     } else {
-      if (!judgeConfigured() || !(await consumeDailyQuota(key, dailyLimit))) {
+      const needsModel = rubric.clauses.some(clause => criterionKind(clause) === "semantic");
+      if (needsModel && (!judgeConfigured() || !(await consumeDailyQuota(key, dailyLimit)))) {
         const note = "The verifier is unavailable. The submission remains in escrow.";
         await saveAttempt(key, id, note, Date.now() + 900_000);
         return note;
       }
-      const result = await runVerdict(
+      const result = await runVerification(
         rubric,
         { content: submission, workerAddress: task.worker },
-        { requireGrounding: true, secondaryModel: judgeProvider() === "gemini" ? process.env.GEMINI_REVIEW_MODEL : undefined,
-          reserveSecondary: () => consumeDailyQuota(key,dailyLimit),
-          trustedCriteria: await githubCriteria(rubric.clauses,submission) },
+        { secondaryModel: judgeProvider() === "gemini" ? process.env.GEMINI_REVIEW_MODEL : undefined,
+          reserveSecondary: () => consumeDailyQuota(key,dailyLimit) },
       );
+      if (result.published.trace) {
+        const repeated = await otherSubmissionCount(key, task.id, task.submissionHash).catch(() => 0);
+        if (repeated > 0) result.published.trace.observations.push("Matching public submission digest in " + repeated + " other indexed bounties");
+      }
       if (result.holdKind === "operational") {
         const note = result.heldReason ?? "The verifier is temporarily unavailable.";
         await saveAttempt(key, id, note, Date.now() + 900_000);
         return note;
       }
       const needsTime = task.challenge && config.challengeWindow &&
-        now + config.challengeWindow + 120 >= task.deadline + config.grace;
+        now + config.challengeWindow * (task.panelSize ? 2 : 1) + 120 >= task.deadline + config.grace;
       if (result.outcome === "needs_manual_review" || needsTime || (task.challenge && result.confidence < 65)) {
         const digest = hashVerdictHex(result.published);
         const reason = (result.heldReason ?? (needsTime ? "There is insufficient time for a full challenge window." :

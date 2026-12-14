@@ -13,6 +13,14 @@ export type Settlement = {
   hash: string;
 };
 
+export async function otherSubmissionCount(scope: string, task: string, digest: string) {
+  const row = await first<{ count: number }>(
+    "SELECT COUNT(*) AS count FROM evidence WHERE scope=? AND hash=? AND kind='submission' AND task<>?",
+    scope, digest, task,
+  );
+  return Number(row?.count ?? 0);
+}
+
 type Value = string | number | null;
 
 interface Database {

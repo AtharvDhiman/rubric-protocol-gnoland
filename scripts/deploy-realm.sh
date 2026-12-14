@@ -12,7 +12,7 @@ key=$3
 address=$4
 mode=${5:-}
 onyx_version=${RUBRIC_ONYX_VERSION:-}
-gas_wanted=40000000
+gas_wanted=60000000
 gas_fee=200000
 max_deposit=10000000
 if [[ ! $address =~ ^g1[023456789acdefghjklmnpqrstuvwxyz]{38}$ ]]; then
@@ -51,7 +51,7 @@ case "$chain" in
       --check|--simulate|--broadcast) ;;
       *) echo "Choose --check, --simulate, or --broadcast for mainnet." >&2; exit 2 ;;
     esac
-    gas_fee=${RUBRIC_MAINNET_GAS_FEE_UGNOT:-40000}
+    gas_fee=${RUBRIC_MAINNET_GAS_FEE_UGNOT:-60000}
     max_deposit=${RUBRIC_MAINNET_MAX_DEPOSIT_UGNOT:-10000000}
     if [[ ! $gas_fee =~ ^[1-9][0-9]{0,5}$ ]] || (( gas_fee > 200000 )); then
       echo "The mainnet gas fee must be between 1 and 200000 ugnot." >&2

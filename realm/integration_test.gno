@@ -90,6 +90,93 @@ func setTestActor(actor address, at int64) {
 	testing.SetOriginSend(nil)
 }
 
+func TestProjectMilestones(cur realm, t *testing.T) {
+	now := time.Now().Unix()
+	projectID := strings.Repeat("a", 32)
+	first := strings.Repeat("b", 32)
+	second := strings.Repeat("c", 32)
+	digest := strings.Repeat("a", 64)
+	plan := first + ":" + digest + ":" + number(now+60) + ":1000000," +
+		second + ":" + digest + ":" + number(now+120) + ":1000000"
+	realmAddr := chain.PackageAddress(packagePath)
+	b := banker.NewReadonlyBanker()
+	initialWorker := b.GetCoins(worker).AmountOf("ugnot")
+	testing.IssueCoins(realmAddr, chain.Coins{{Denom: "ugnot", Amount: 2000000}})
+	setTestActor(poster, now)
+	testing.SetOriginSend(chain.Coins{{Denom: "ugnot", Amount: 2000000}})
+	SealProject(cross(cur), projectID, plan, true, false)
+	if !milestoneOpen(lookup(first)) || milestoneOpen(lookup(second)) || VerifySettlement(first, digest) {
+		t.Fatal("sequential project must wait for the previous payout")
+	}
+	setTestActor(worker, now)
+	SubmitWork(cross(cur), first, digest)
+	setTestActor(verifier, now)
+	RecordVerdict(cross(cur), first, digest, digest, true, 100)
+	if !milestoneOpen(lookup(second)) || !VerifySettlement(first, digest) ||
+		ReadProofCommitment(first, "verdict") != digest || GetBountyStatus(first) != "SETTLED" ||
+		b.GetCoins(realmAddr).AmountOf("ugnot") != 1000000 || b.GetCoins(worker).AmountOf("ugnot")-initialWorker != 980000 {
+		t.Fatal("partial settlement must conserve the second milestone")
+	}
+	setTestActor(poster, now)
+	CancelBounty(cross(cur), second)
+	if b.GetCoins(realmAddr).AmountOf("ugnot") != 0 ||
+		!strings.Contains(QueryMilestones(projectID), second) ||
+		!strings.Contains(Render("project/"+projectID), "980000 paid · 20000 fees · 1000000 refunded") {
+		t.Fatal("native project report must reflect the payout, fee and refund")
+	}
+}
+
+func TestPermissionedPanelResolvesWithCommitReveal(cur realm, t *testing.T) {
+	id := strings.Repeat("7", 32)
+	digest := strings.Repeat("a", 64)
+	reason := strings.Repeat("b", 64)
+	nonce := strings.Repeat("c", 32)
+	first := address("g10aemzp43red4jr8j2074a4s2vyq06az7t9qg0j")
+	second := address("g1p2uwu52gxd58ex9xmxrhgk493vp0g7k3h9w99a")
+	third := address("g1e7y5r0f6f5xsapgd0d4wkqgzs4630t969r4jv0")
+	now := time.Now().Unix()
+	realmAddr := chain.PackageAddress(packagePath)
+	b := banker.NewReadonlyBanker()
+	testing.IssueCoins(realmAddr, chain.Coins{{Denom: "ugnot", Amount: 1000000}})
+	before := b.GetCoins(worker).AmountOf("ugnot")
+	setTestActor(testAdmin, now)
+	SetReviewer(cross(cur), first, true)
+	SetReviewer(cross(cur), second, true)
+	SetReviewer(cross(cur), third, true)
+	setTestActor(poster, now)
+	testing.SetOriginSend(chain.Coins{{Denom: "ugnot", Amount: 1000000}})
+	SealWithPanel(cross(cur), id, digest, now+600, 1000000, string(first)+","+string(second)+","+string(third), 2)
+	setTestActor(worker, now)
+	SubmitWork(cross(cur), id, digest)
+	setTestActor(verifier, now)
+	RecordVerdict(cross(cur), id, digest, digest, false, 95)
+	setTestActor(worker, now)
+	OpenDispute(cross(cur), id, digest, reason)
+	current := lookup(id)
+	if canReviewPanel(current, worker, now) || canReviewPanel(current, verifier, now) ||
+		canReviewPanel(current, first, current.deadline+grace) {
+		t.Fatal("late or interested votes cannot be admitted")
+	}
+	setTestActor(first, now)
+	CommitPanelVote(cross(cur), id, panelVoteDigest(current, first, true, digest, nonce))
+	setTestActor(second, now)
+	CommitPanelVote(cross(cur), id, panelVoteDigest(current, second, true, digest, nonce))
+	if b.GetCoins(realmAddr).AmountOf("ugnot") != 1000000 {
+		t.Fatal("commitments cannot settle escrow")
+	}
+	setTestActor(first, now+panelCommitTime)
+	RevealPanelVote(cross(cur), id, true, digest, nonce)
+	if GetBountyStatus(id) != "DISPUTED" || b.GetCoins(realmAddr).AmountOf("ugnot") != 1000000 {
+		t.Fatal("one revealed vote cannot settle a two-vote quorum")
+	}
+	setTestActor(second, now+panelCommitTime)
+	RevealPanelVote(cross(cur), id, true, digest, nonce)
+	if GetBountyStatus(id) != "SETTLED" || lookup(id).method != "panel" || b.GetCoins(realmAddr).AmountOf("ugnot") != 0 ||
+		b.GetCoins(worker).AmountOf("ugnot")-before != 980000 || !strings.Contains(Render("panelverdict/"+id), string(second)) {
+		t.Fatal("authorized majority must settle exactly once and publish its transcript")
+	}
+}
+
 func TestChallengeRetainsEscrowAndIndependentReviewerResolves(cur realm, t *testing.T) {
 	id := strings.Repeat("d", 32)
 	digest := strings.Repeat("a", 64)

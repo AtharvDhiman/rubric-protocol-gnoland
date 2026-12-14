@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Activity, ArrowRight, ArrowUpRight, Flag, LockKeyhole, Plus, Radio, RefreshCw, Wallet } from "lucide-react";
 import { templates } from "@/lib/templates";
+import { workbenchDraftKey } from "@/lib/workbench";
 import { connectWallet, currentAccount, callRealm, signNote } from "@/lib/adena";
 import { Telemetry, type Report } from "./Telemetry";
 import { DashboardHeader } from "./DashboardHeader";
@@ -592,6 +593,24 @@ export function Circuit() {
       {state?.ready && !readOnly && view === "create" && (
         <form className="panel form" onSubmit={create}>
           <h2>Fund a new task</h2>
+          <div className="actions">
+            <Link className="button outline" href="/workbench">Circuit Builder</Link>
+            <button type="button" className="button outline" onClick={event => {
+              try {
+                const saved = sessionStorage.getItem(workbenchDraftKey);
+                const rubric = saved ? parseRubric(JSON.parse(saved)) : null;
+                if (!rubric) { setNotice("No Circuit Builder draft is available in this tab."); return; }
+                const fields = event.currentTarget.form?.elements;
+                const title = fields?.namedItem("title");
+                const clauses = fields?.namedItem("clauses");
+                const category = fields?.namedItem("category");
+                if (title instanceof HTMLInputElement) title.value = rubric.title;
+                if (clauses instanceof HTMLTextAreaElement) clauses.value = rubric.clauses.join("\n");
+                if (category instanceof HTMLSelectElement && rubric.category) category.value = rubric.category;
+                setNotice("Draft loaded. Review the criteria and choose the funding details before signing.");
+              } catch { setNotice("Unable to read the draft in this tab."); }
+            }}>Load workbench draft</button>
+          </div>
           <label>Start from a template<select defaultValue="" onChange={event=>{
             if (!event.currentTarget.value) return;
             const template = templates[Number(event.currentTarget.value)];

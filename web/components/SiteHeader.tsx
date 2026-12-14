@@ -10,6 +10,7 @@ const links = [
   { href: "/#format", label: "Drive the circuit" },
   { href: "/demo", label: "Try demo" },
   { href: "/proof", label: "Proof Explorer" },
+  { href: "/workbench", label: "Workbench" },
   { href: "/circuit?view=stats", label: "Telemetry" },
 ];
 

@@ -5,6 +5,8 @@ import (
 	"chain/banker"
 	"chain/runtime"
 	"chain/runtime/unsafe"
+	"crypto/sha256"
+	"encoding/hex"
 	"strconv"
 	"strings"
 	"time"
@@ -17,6 +19,7 @@ const (
 	grace           = 7 * 24 * 60 * 60
 	pageSize        = 12
 	challengeWindow = 24 * 60 * 60
+	panelCommitTime = 12 * 60 * 60
 	maxInt64        = 9223372036854775807
 )
 
@@ -33,6 +36,7 @@ var (
 	paused       bool
 
 	tasks                                                                                           = make(map[string]*task)
+	projects                                                                                        = make(map[string]*project)
 	wallets                                                                                         = make(map[address]*walletStats)
 	order                                                                                           []string
 	openCount, submittedCount, heldCount, proposedCount, disputedCount, settledCount, refundedCount int64
@@ -49,6 +53,28 @@ type task struct {
 	proposedHash, disputeHash               string
 	proposedSigner, challenger, autoHolder  address
 	proposedApproved                        bool
+	project                                 string
+	sequence                                int
+	panel                                   *reviewPanel
+}
+
+type reviewPanel struct {
+	members     []address
+	quorum      int
+	commitUntil int64
+	votes       map[address]*reviewVote
+	decision    string
+}
+
+type reviewVote struct {
+	commit, evidence string
+	approved         bool
+}
+
+type project struct {
+	ids        []string
+	sequential bool
+	total      int64
 }
 
 type walletStats struct {
@@ -91,7 +117,49 @@ func SealWithChallenge(cur realm, id, rubric string, deadline, bounty int64) {
 	seal(cur, id, rubric, deadline, bounty, true)
 }
 
+// SealWithPanel fixes an allowlisted reviewer panel before accepting escrow.
+// The panel resolves contested automated decisions. A normal hold still uses independent review.
+func SealWithPanel(cur realm, id, rubric string, deadline, bounty int64, members string, quorum int) {
+	runtime.AssertOriginCall()
+	poster := cur.Previous().Address()
+	if len(members) > 210 {
+		panic("invalid reviewer panel")
+	}
+	parts := strings.Split(members, ",")
+	if len(parts) < 3 || len(parts) > 5 || quorum <= len(parts)/2 || quorum > len(parts) {
+		panic("panel requires a majority quorum of three to five reviewers")
+	}
+	panel := &reviewPanel{quorum: quorum, votes: make(map[address]*reviewVote)}
+	for _, member := range parts {
+		account := address(member)
+		if !account.IsValid() || !reviewers[account] || account == poster || account == verifier ||
+			account == feeRecipient || inPanel(panel, account) {
+			panic("invalid or interested reviewer")
+		}
+		panel.members = append(panel.members, account)
+	}
+	seal(cur, id, rubric, deadline, bounty, true)
+	tasks[id].panel = panel
+}
+
+func inPanel(panel *reviewPanel, account address) bool {
+	if panel != nil {
+		for _, member := range panel.members {
+			if member == account {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func seal(cur realm, id, rubric string, deadline, bounty int64, challenge bool) {
+	validateNewTask(id, rubric, deadline, bounty)
+	requireFunding(bounty)
+	openTask(cur.Previous().Address(), id, rubric, deadline, bounty, challenge)
+}
+
+func validateNewTask(id, rubric string, deadline, bounty int64) {
 	now := time.Now().Unix()
 	if paused || !validHex(id, 32) || !validHex(rubric, 64) || tasks[id] != nil {
 		panic("cannot seal task")
@@ -99,14 +167,22 @@ func seal(cur realm, id, rubric string, deadline, bounty int64, challenge bool) 
 	if deadline <= now || deadline > now+maxWindow {
 		panic("deadline must be within the next 30 days")
 	}
+	if bounty < 1 || bounty > capAmount {
+		panic("invalid bounty amount")
+	}
+}
+
+func requireFunding(bounty int64) {
 	sent := unsafe.OriginSend()
-	if bounty < 1 || bounty > capAmount || len(sent) != 1 || sent[0].Denom != "ugnot" || sent[0].Amount != bounty {
+	if len(sent) != 1 || sent[0].Denom != "ugnot" || sent[0].Amount != bounty {
 		panic("attach the exact bounty in ugnot")
 	}
 	if locked > maxInt64-bounty {
 		panic("escrow accounting limit")
 	}
-	poster := cur.Previous().Address()
+}
+
+func openTask(poster address, id, rubric string, deadline, bounty int64, challenge bool) {
 	tasks[id] = &task{id: id, rubric: rubric, poster: poster, bounty: bounty, deadline: deadline, status: "OPEN", challenge: challenge}
 	wallet(poster).posted++
 	order = append(order, id)
@@ -115,11 +191,70 @@ func seal(cur realm, id, rubric string, deadline, bounty int64, challenge bool) 
 	chain.Emit("Seal", "id", id, "rubric", rubric)
 }
 
+// SealProject accepts two to six id:rubric:deadline:ugnot rows separated by commas.
+// Every milestone has its own commitment, challenge and terminal payment.
+func SealProject(cur realm, id, plan string, sequential, challenge bool) {
+	runtime.AssertOriginCall()
+	poster := cur.Previous().Address()
+	if !validHex(id, 32) || projects[id] != nil || len(plan) > 800 {
+		panic("invalid or duplicate project")
+	}
+	rows := strings.Split(plan, ",")
+	if len(rows) < 2 || len(rows) > 6 {
+		panic("project requires two to six milestones")
+	}
+	var terms []task
+	var ids []string
+	total := int64(0)
+	var lastDeadline int64
+	for _, row := range rows {
+		fields := strings.Split(row, ":")
+		if len(fields) != 4 {
+			panic("invalid milestone row")
+		}
+		for _, prior := range ids {
+			if prior == fields[0] {
+				panic("duplicate milestone")
+			}
+		}
+		deadline, deadlineErr := strconv.ParseInt(fields[2], 10, 64)
+		reward, rewardErr := strconv.ParseInt(fields[3], 10, 64)
+		if deadlineErr != nil || rewardErr != nil || (sequential && deadline <= lastDeadline) {
+			panic("invalid milestone amount or deadline")
+		}
+		validateNewTask(fields[0], fields[1], deadline, reward)
+		total += reward
+		lastDeadline = deadline
+		ids = append(ids, fields[0])
+		terms = append(terms, task{id: fields[0], rubric: fields[1], deadline: deadline, bounty: reward})
+	}
+	if total > capAmount {
+		panic("project exceeds bounty cap")
+	}
+	requireFunding(total)
+	projects[id] = &project{ids: ids, sequential: sequential, total: total}
+	for index, term := range terms {
+		openTask(poster, term.id, term.rubric, term.deadline, term.bounty, challenge)
+		tasks[term.id].project = id
+		tasks[term.id].sequence = index
+	}
+	chain.Emit("SealProject", "id", id, "total", number(total))
+}
+
+func milestoneOpen(t *task) bool {
+	if t.project == "" || t.sequence == 0 {
+		return true
+	}
+	p := projects[t.project]
+	return !p.sequential || tasks[p.ids[t.sequence-1]].status == "SETTLED"
+}
+
 func SubmitWork(cur realm, id, submission string) {
 	runtime.AssertOriginCall()
 	caller := actor(cur)
 	t := lookup(id)
-	if t.status != "OPEN" || t.poster == caller || time.Now().Unix() >= t.deadline || !validHex(submission, 64) {
+	if t.status != "OPEN" || t.poster == caller || time.Now().Unix() >= t.deadline ||
+		!validHex(submission, 64) || !milestoneOpen(t) || inPanel(t.panel, caller) {
 		panic("cannot submit work")
 	}
 	t.worker, t.submission, t.status = caller, submission, "SUBMITTED"
@@ -152,13 +287,17 @@ func RecordVerdict(cur realm, id, submission, reasoning string, approved bool, c
 	t := lookup(id)
 	ai := t.status == "SUBMITTED" && caller == verifier && caller != t.poster && caller != t.worker
 	human := t.status == "HELD" && independentReviewer(caller, t) && confidence == 100
-	dispute := t.status == "DISPUTED" && independentReviewer(caller, t) && confidence == 100
+	dispute := t.status == "DISPUTED" && t.panel == nil && independentReviewer(caller, t) && confidence == 100
 	if (!ai && !human && !dispute) || t.submission != submission || !validHex(reasoning, 64) ||
 		confidence < 0 || confidence > 100 || time.Now().Unix() >= t.deadline+grace {
 		panic("cannot record verdict")
 	}
 	if ai && t.challenge {
-		if confidence < 65 || time.Now().Unix()+challengeWindow >= t.deadline+grace {
+		window := int64(challengeWindow)
+		if t.panel != nil {
+			window += 2 * panelCommitTime
+		}
+		if confidence < 65 || time.Now().Unix()+window >= t.deadline+grace {
 			panic("automatic verdict requires confidence and a full challenge window")
 		}
 		t.proposedHash, t.proposedSigner, t.proposedApproved = reasoning, caller, approved
@@ -171,14 +310,9 @@ func RecordVerdict(cur realm, id, submission, reasoning string, approved bool, c
 		return
 	}
 	if dispute {
-		disputedCount--
+		recordDisputeOutcome(t, approved)
 		t.method = "human"
 		wallet(caller).reviewed++
-		wallet(t.proposedSigner).evaluationsReviewed++
-		if approved != t.proposedApproved {
-			wallet(t.proposedSigner).overturned++
-			wallet(t.challenger).disputesWon++
-		}
 	} else if human {
 		heldCount--
 		t.method = "human"
@@ -191,6 +325,15 @@ func RecordVerdict(cur realm, id, submission, reasoning string, approved bool, c
 	settle(cur, t, caller, reasoning, approved, confidence)
 }
 
+func recordDisputeOutcome(t *task, approved bool) {
+	disputedCount--
+	wallet(t.proposedSigner).evaluationsReviewed++
+	if approved != t.proposedApproved {
+		wallet(t.proposedSigner).overturned++
+		wallet(t.challenger).disputesWon++
+	}
+}
+
 func OpenDispute(cur realm, id, proposal, reason string) {
 	runtime.AssertOriginCall()
 	caller := actor(cur)
@@ -199,10 +342,106 @@ func OpenDispute(cur realm, id, proposal, reason string) {
 		panic("cannot challenge verdict")
 	}
 	t.status, t.disputeHash, t.challenger = "DISPUTED", reason, caller
+	if t.panel != nil {
+		t.panel.commitUntil = time.Now().Unix() + panelCommitTime
+	}
 	proposedCount--
 	disputedCount++
 	wallet(caller).disputed++
 	chain.Emit("OpenDispute", "id", id, "reason", reason, "signer", string(caller))
+}
+
+func canReviewPanel(t *task, member address, now int64) bool {
+	return t.status == "DISPUTED" && now < t.deadline+grace &&
+		inPanel(t.panel, member) && eligiblePanelMember(t, member)
+}
+
+func eligiblePanelMember(t *task, member address) bool {
+	return member != feeRecipient && independentReviewer(member, t)
+}
+
+func panelVoteDigest(t *task, reviewer address, approved bool, evidence, nonce string) string {
+	bound := strings.Join([]string{"rubric-panel-v1", packagePath, t.id, t.proposedHash, t.disputeHash,
+		string(reviewer), strconv.FormatBool(approved), evidence, nonce}, "|")
+	digest := sha256.Sum256([]byte(bound))
+	return hex.EncodeToString(digest[:])
+}
+
+func CommitPanelVote(cur realm, id, commitment string) {
+	runtime.AssertOriginCall()
+	caller := actor(cur)
+	t := lookup(id)
+	now := time.Now().Unix()
+	if !canReviewPanel(t, caller, now) || now >= t.panel.commitUntil ||
+		t.panel.votes[caller] != nil || !validHex(commitment, 64) {
+		panic("invalid panel vote commitment")
+	}
+	t.panel.votes[caller] = &reviewVote{commit: commitment}
+	chain.Emit("CommitPanelVote", "id", id, "signer", string(caller), "commitment", commitment)
+}
+
+func RevealPanelVote(cur realm, id string, approve bool, evidence, nonce string) {
+	runtime.AssertOriginCall()
+	caller := actor(cur)
+	t := lookup(id)
+	now := time.Now().Unix()
+	if !canReviewPanel(t, caller, now) || now < t.panel.commitUntil ||
+		!validHex(evidence, 64) || !validHex(nonce, 32) {
+		panic("invalid panel reveal phase")
+	}
+	vote := t.panel.votes[caller]
+	if vote == nil || vote.evidence != "" || vote.commit != panelVoteDigest(t, caller, approve, evidence, nonce) {
+		panic("vote does not match the commitment")
+	}
+	vote.approved, vote.evidence = approve, evidence
+	wallet(caller).reviewed++
+	chain.Emit("RevealPanelVote", "id", id, "signer", string(caller), "evidence", evidence)
+	support := 0
+	for _, member := range t.panel.members {
+		other := t.panel.votes[member]
+		if other != nil && other.evidence != "" && other.approved == approve && eligiblePanelMember(t, member) {
+			support++
+		}
+	}
+	if support >= t.panel.quorum {
+		t.panel.decision = panelDecision(t, approve)
+		digest := sha256.Sum256([]byte(t.panel.decision))
+		recordDisputeOutcome(t, approve)
+		t.method = "panel"
+		settle(cur, t, caller, hex.EncodeToString(digest[:]), approve, 100)
+	}
+}
+
+func panelDecision(t *task, approved bool) string {
+	var votes []string
+	for _, member := range t.panel.members {
+		vote := t.panel.votes[member]
+		if vote != nil && vote.evidence != "" && eligiblePanelMember(t, member) {
+			votes = append(votes, "{\"approved\":"+strconv.FormatBool(vote.approved)+
+				",\"evidence\":"+quote(vote.evidence)+",\"reviewer\":"+quote(string(member))+"}")
+		}
+	}
+	// Field order matches stableStringify in the public proof verifier.
+	return "{\"approved\":" + strconv.FormatBool(approved) + ",\"dispute\":" + quote(t.disputeHash) +
+		",\"policy\":\"rubric-panel-v1\",\"proposal\":" + quote(t.proposedHash) + ",\"quorum\":" + strconv.Itoa(t.panel.quorum) +
+		",\"votes\":[" + strings.Join(votes, ",") + "]}"
+}
+
+func QueryDisputeStatus(id string) string {
+	t := tasks[id]
+	if t == nil || t.panel == nil {
+		return "null"
+	}
+	var members []string
+	for _, member := range t.panel.members {
+		vote := t.panel.votes[member]
+		members = append(members, "{\"wallet\":"+quote(string(member))+
+			",\"committed\":"+strconv.FormatBool(vote != nil)+
+			",\"revealed\":"+strconv.FormatBool(vote != nil && vote.evidence != "")+"}")
+	}
+	return "{\"status\":" + quote(t.status) + ",\"quorum\":" + strconv.Itoa(t.panel.quorum) +
+		",\"commitUntil\":" + number(t.panel.commitUntil) + ",\"revealUntil\":" + number(t.deadline+grace) +
+		",\"members\":[" + strings.Join(members, ",") + "]}"
 }
 
 func canChallenge(t *task, caller address, proposal string, now int64) bool {
@@ -390,6 +629,10 @@ func number(n int64) string {
 
 // The string fields contain only hex, bech32, or fixed enum values.
 func taskJSON(t *task) string {
+	panel := 0
+	if t.panel != nil {
+		panel = len(t.panel.members)
+	}
 	return `{"id":` + quote(t.id) + `,"poster":` + quote(string(t.poster)) +
 		`,"worker":` + quote(string(t.worker)) + `,"rubricHash":` + quote(t.rubric) +
 		`,"submissionHash":` + quote(t.submission) + `,"holdHash":` + quote(t.hold) +
@@ -400,7 +643,82 @@ func taskJSON(t *task) string {
 		`,"challenge":` + strconv.FormatBool(t.challenge) + `,"challengeUntil":` + number(t.challengeUntil) +
 		`,"proposedHash":` + quote(t.proposedHash) + `,"proposedSigner":` + quote(string(t.proposedSigner)) +
 		`,"proposedApproved":` + strconv.FormatBool(t.proposedApproved) + `,"disputeHash":` + quote(t.disputeHash) +
-		`,"challenger":` + quote(string(t.challenger)) + "}"
+		`,"challenger":` + quote(string(t.challenger)) + `,"panelSize":` + strconv.Itoa(panel) + "}"
+}
+
+// QueryBounty returns a committed, read-only record or the JSON literal null.
+func QueryBounty(id string) string {
+	t := tasks[id]
+	if t == nil {
+		return "null"
+	}
+	return taskJSON(t)
+}
+
+func GetBountyStatus(id string) string {
+	t := tasks[id]
+	if t == nil {
+		return ""
+	}
+	return t.status
+}
+
+// VerifySettlement checks a paid bounty against its exact authorized verdict.
+func VerifySettlement(id, verdict string) bool {
+	t := tasks[id]
+	return t != nil && t.status == "SETTLED" && validHex(verdict, 64) && t.reasoning == verdict
+}
+
+func ReadProofCommitment(id, field string) string {
+	t := tasks[id]
+	if t == nil {
+		return ""
+	}
+	switch field {
+	case "rubric":
+		return t.rubric
+	case "submission":
+		return t.submission
+	case "verdict":
+		return t.reasoning
+	case "proposal":
+		return t.proposedHash
+	case "dispute":
+		return t.disputeHash
+	case "hold":
+		return t.hold
+	}
+	return ""
+}
+
+func GetProtocolStats() string {
+	return Render("stats")
+}
+
+func GetWalletReputation(account address) string {
+	w := wallets[account]
+	if w == nil {
+		return "null"
+	}
+	return "{\"funded\":" + number(w.posted) +
+		",\"submitted\":" + number(w.worked) +
+		",\"approved\":" + number(w.approved) +
+		",\"rejected\":" + number(w.rejected) +
+		",\"earned\":" + number(w.earned) +
+		",\"reviewed\":" + number(w.reviewed) + "}"
+}
+
+func QueryMilestones(id string) string {
+	p := projects[id]
+	if p == nil {
+		return "null"
+	}
+	items := make([]string, 0, len(p.ids))
+	for _, milestone := range p.ids {
+		items = append(items, QueryBounty(milestone))
+	}
+	return "{\"total\":" + number(p.total) + ",\"sequential\":" +
+		strconv.FormatBool(p.sequential) + ",\"milestones\":[" + strings.Join(items, ",") + "]}"
 }
 
 func Render(path string) string {
@@ -421,11 +739,20 @@ func Render(path string) string {
 		return strconv.FormatBool(reviewers[address(strings.TrimPrefix(path, "reviewer/"))])
 	}
 	if strings.HasPrefix(path, "task/") {
-		t := tasks[strings.TrimPrefix(path, "task/")]
-		if t == nil {
+		return QueryBounty(strings.TrimPrefix(path, "task/"))
+	}
+	if strings.HasPrefix(path, "milestones/") {
+		return QueryMilestones(strings.TrimPrefix(path, "milestones/"))
+	}
+	if strings.HasPrefix(path, "panel/") {
+		return QueryDisputeStatus(strings.TrimPrefix(path, "panel/"))
+	}
+	if strings.HasPrefix(path, "panelverdict/") {
+		t := tasks[strings.TrimPrefix(path, "panelverdict/")]
+		if t == nil || t.panel == nil || t.panel.decision == "" {
 			return "null"
 		}
-		return taskJSON(t)
+		return t.panel.decision
 	}
 	if strings.HasPrefix(path, "list/") {
 		offset, err := strconv.Atoi(strings.TrimPrefix(path, "list/"))
@@ -444,6 +771,64 @@ func Render(path string) string {
 func renderPage(path string) string {
 	root := "/" + strings.TrimPrefix(packagePath, "gno.land/")
 	nav := "[Overview](" + root + ") · [Bounties](" + root + ":bounties) · [Actions](" + root + "$help)\n\n"
+	if strings.HasPrefix(path, "stewards/") {
+		id := strings.TrimPrefix(path, "stewards/")
+		t := tasks[id]
+		if t == nil || t.panel == nil {
+			return nav + "# Review panel unavailable"
+		}
+		out := nav + "# Stewards Room\n\n[Bounty " + id + "](" + root + ":bounty/" + id + ") · " + t.status +
+			"\n\nThe creator selected this permissioned panel from the realm's authorized reviewers. Required matching votes: " +
+			strconv.Itoa(t.panel.quorum) + ".\n\n"
+		if t.panel.commitUntil > 0 {
+			out += "Commit cutoff: " + time.Unix(t.panel.commitUntil, 0).UTC().Format(time.RFC3339) +
+				". Reveal cutoff: " + time.Unix(t.deadline+grace, 0).UTC().Format(time.RFC3339) + ".\n\n"
+		}
+		for _, member := range t.panel.members {
+			status := "Awaiting commitment"
+			vote := t.panel.votes[member]
+			if vote != nil {
+				status = "Committed"
+				if vote.evidence != "" {
+					status = "Revealed"
+				}
+			}
+			out += "- " + string(member) + " · " + status + "\n"
+		}
+		if t.panel.decision != "" {
+			out += "\n[Committed decision transcript](" + root + ":panelverdict/" + id + ")"
+		}
+		return out
+	}
+	if strings.HasPrefix(path, "project/") {
+		id := strings.TrimPrefix(path, "project/")
+		p := projects[id]
+		if p == nil {
+			return nav + "# Project unavailable"
+		}
+		var escrow, rewarded, returned, projectFees int64
+		var rows []string
+		for position, milestone := range p.ids {
+			t := tasks[milestone]
+			if t.status == "SETTLED" {
+				fee := protocolFee(t.bounty)
+				rewarded += t.bounty - fee
+				projectFees += fee
+			} else if t.status == "REFUNDED" {
+				returned += t.bounty
+			} else {
+				escrow += t.bounty
+			}
+			label := t.status
+			if label == "OPEN" && !milestoneOpen(t) {
+				label = "Awaiting previous payout"
+			}
+			rows = append(rows, "- "+strconv.Itoa(position+1)+". ["+milestone+"]("+root+":bounty/"+milestone+") · "+label+" · "+number(t.bounty)+" ugnot")
+		}
+		return nav + "# Project milestones\n\n" + number(p.total) + " ugnot funded · " + number(escrow) +
+			" locked · " + number(rewarded) + " paid · " + number(projectFees) + " fees · " + number(returned) +
+			" refunded\n\n" + strings.Join(rows, "\n")
+	}
 	if strings.HasPrefix(path, "bounty/") {
 		t := tasks[strings.TrimPrefix(path, "bounty/")]
 		if t == nil {
@@ -456,6 +841,12 @@ func renderPage(path string) string {
 			"| Work deadline (UTC) | " + time.Unix(t.deadline, 0).UTC().Format(time.RFC3339) + " |\n"
 		if t.worker != "" {
 			out += "| Worker | [" + string(t.worker) + "](" + root + ":wallet/" + string(t.worker) + ") |\n"
+		}
+		if t.project != "" {
+			out += "| Project | [" + t.project + "](" + root + ":project/" + t.project + ") |\n"
+		}
+		if t.panel != nil {
+			out += "| Review panel | [" + strconv.Itoa(t.panel.quorum) + " votes required](" + root + ":stewards/" + t.id + ") |\n"
 		}
 		out += "| Criteria commitment | `" + t.rubric + "` |\n"
 		if t.submission != "" {

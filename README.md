@@ -85,3 +85,9 @@ npm run build
 For provider tests, export `RUN_JUDGE_TESTS=1` and a free-tier Gemini key, then run `npm run test:live`. For escrow integration, deploy the realm to a funded local Gno validator, configure the app with the local admin fixture key, and run `npm run test:e2e` with the same key settings and operator token. The integration script refuses public networks.
 
 Proof Circuit was adapted from the supplied HTML sketch and the pacing of the Superteam winter challenge reference. Racing photography was generated for this project. Protocol source was adapted from the original Rubric repository. [Source lineage](https://github.com/AtharvDhiman/rubric-protocol-coingecko/tree/2c1116e) · [Winter Challenge](https://vn.superteam.fun/winter-challenge/)
+
+## Rubric Protocol 2.0
+
+[Circuit Workbench](https://rubric-protocol-gnoland.vercel.app/workbench) prepares editable acceptance criteria and privately audits worker drafts. [Proof Explorer](https://rubric-protocol-gnoland.vercel.app/proof) shows the receipt timeline, chain verification and public wallet profiles.
+
+[V2 architecture](docs/V2_ARCHITECTURE.md) · [Evidence adapters](docs/EVIDENCE_ENGINE.md) · [Native integration](docs/GNO_SDK.md) · [Feature matrix](docs/HACKATHON_FEATURE_MATRIX.md) · [Development report](RUBRIC_V2_FINAL_REPORT.md)

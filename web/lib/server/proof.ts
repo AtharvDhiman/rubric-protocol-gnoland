@@ -1,4 +1,4 @@
-import { network, scope, getTask, getSettings, chainHead } from "./chain";
+import { network, scope, getTask, getSettings, chainHead, getPanelVerdict } from "./chain";
 import { disputes, holdNotes, readEvidence, receipts } from "./storage";
 import { confirmReceipts, matchesEvent } from "./receipts";
 import { holdAssessmentDigest, proofNoteLimit, type ProofBundle } from "../proof";
@@ -14,7 +14,7 @@ export async function chainProof(id: string): Promise<ProofBundle | null> {
     readEvidence(key, id, "rubric", task.rubricHash),
     readEvidence(key, id, "submission", task.submissionHash),
     readEvidence(key, id, "hold", task.holdHash),
-    readEvidence(key, id, "verdict", task.verdictHash),
+    task.method === "panel" ? getPanelVerdict(id).catch(() => null) : readEvidence(key, id, "verdict", task.verdictHash),
     task.holdHash ? holdNotes(key, id, proofNoteLimit) : [],
     task.holdHash ? disputes(key, id) : [],
     task.proposedHash ? readEvidence(key, id, "verdict", task.proposedHash) : null,

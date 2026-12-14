@@ -162,6 +162,17 @@ export type VerdictOutcome = "approved" | "rejected" | "needs_manual_review";
  */
 export type HoldKind = "judgement" | "operational";
 
+export interface VerificationTrace {
+  policy: string;
+  rubricHash: string;
+  submissionHash: string;
+  durationMs: number;
+  criteria: { index: number; adapter: string; mandatory: boolean; state: "pass" | "fail" | "uncertain" | "unavailable" }[];
+  observations: string[];
+  decision: VerdictOutcome;
+  critic: "rules-only" | "corroborated" | "uncorroborated";
+}
+
 export interface VerdictResult {
   outcome: VerdictOutcome;
   /** True only when outcome === "approved". Never trust the model's field alone. */
@@ -195,6 +206,8 @@ export interface VerdictResult {
       method: "hybrid" | "deterministic" | "model";
     };
     criteria?: (ClauseRuling & { id: string; text: string; status: "pass" | "fail" | "uncertain"; confidence: number })[];
+    trace?: VerificationTrace;
+    critic?: "corroborated" | "uncorroborated";
   };
 }
 
@@ -367,6 +380,7 @@ export interface RunVerdictOptions {
   client?: Anthropic;
   requireGrounding?: boolean;
   trustedCriteria?: ReadonlyMap<number, ClauseRuling>;
+  deterministicName?: string;
   secondaryModel?: string;
   reserveSecondary?: () => Promise<boolean>;
   threshold?: number;
@@ -602,7 +616,7 @@ export async function runVerdict(
     const decision = finalize({approved,confidence:uncertain ? 0 : 100,clauses,summary:"Every criterion was evaluated with a deterministic check."},
       uncertain ? "needs_manual_review" : approved ? "approved" : "rejected",
       uncertain ? "At least one external requirement could not be verified." : undefined,
-      options.trustedCriteria?.size ? "github-rest-v1" : "exact-text-v1",rubric);
+      options.trustedCriteria?.size ? (options.deterministicName ?? "github-rest-v1") : "exact-text-v1",rubric);
     return publishMetadata(decision,rubric,submission,"deterministic","deterministic",options.now);
   }
 
@@ -736,9 +750,12 @@ export async function runVerdict(
       applyVerdictGuards(second.value,rubric.clauses.length,threshold).outcome !== decision.outcome ||
       second.value.clauses.some(clause=>payload.clauses.find(item=>item.index===clause.index)?.passed!==clause.passed ||
         (!options.trustedCriteria?.has(clause.index) && clause.evidence && !submission.content.includes(clause.evidence)))) {
-      return publishMetadata(finalize(payload,"needs_manual_review","A secondary evaluation could not corroborate the result.",
+      const held = publishMetadata(finalize(payload,"needs_manual_review","A secondary evaluation could not corroborate the result.",
         answeredBy,rubric),rubric,submission,provider,"model",options.now);
+      if (options.deterministicName) held.published.critic = "uncorroborated";
+      return held;
     }
+    if (options.deterministicName) resultWithMetadata.published.critic = "corroborated";
   }
   return publishMetadata(resultWithMetadata,rubric,submission,provider,deterministic.some(Boolean) ? "hybrid" : "model",options.now);
 

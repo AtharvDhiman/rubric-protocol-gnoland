@@ -1,6 +1,7 @@
 import { addressPattern, idPattern, parseSubmission, transactionHash, type CircuitNetwork, type Stats, type TaskView } from "./circuit";
 import { hashSubmissionHex } from "./hash";
 import { parseBundle, verifyBundle, verifyChainReference, verifyReviewActivity, type ProofBundle } from "./proof";
+import { checkJsonCriterion, criterionKind } from "./v2-evidence";
 
 export type AgentWallet = {
   submit(request: {
@@ -102,9 +103,29 @@ export class RubricClient {
     return data.activity;
   }
 
+  getRacePassport(address: string) {
+    if (!addressPattern.test(address)) throw new Error("Invalid Gno wallet address.");
+    return this.request<{ passport: {
+      version: 1; wallet: string; chainId: string; realm: string;
+      activity: { paid: number; gnot: number; counterparties: number; posted: number; expired: number; reviews: number };
+      recent: { id: string; status: TaskView["status"]; amount: number; role: string }[];
+    } }>("/api/v2/passport?wallet=" + address);
+  }
+
   async getSettlementStatus(id: string) {
     const { task } = await this.status(id);
     return task ? { status: task.status, method: task.method, verdictHash: task.verdictHash } : null;
+  }
+
+  async prepareJsonTask(id: string, input: string) {
+    const { task, ready } = await this.status(id);
+    if (!ready || task?.status !== "OPEN" || !task.rubric?.clauses.length ||
+      !task.rubric.clauses.every(clause => criterionKind(clause) === "json"))
+      throw new Error("The task does not expose an open JSON-only rubric.");
+    const prepared = prepareAgentSubmission(id, input);
+    const checks = task.rubric.clauses.map(clause => checkJsonCriterion(clause, prepared.content));
+    if (checks.some(check => check.status !== "pass")) throw new Error("The draft did not satisfy every sealed JSON condition.");
+    return { ...prepared, checks };
   }
 
   // Publishing is idempotent and can be retried after a delayed confirmation.

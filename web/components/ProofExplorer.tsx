@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { ArrowUpRight, Copy, Download, ExternalLink, FileCheck2, Printer, RefreshCw, ScanLine, Search } from "lucide-react";
 import { DashboardHeader } from "./DashboardHeader";
+import { RaceReplay } from "./RaceReplay";
 import { gnot, parseRubric, type Task } from "@/lib/circuit";
 import {
   parseBundle,
@@ -324,12 +325,12 @@ function Certificate({ bundle, live }: { bundle: ProofBundle; live: boolean }) {
     }
   }
 
-  async function copy(value: string) {
+  async function copy(value: string, success = "Hash copied.") {
     try {
       await navigator.clipboard.writeText(value);
-      setCopyNotice("Hash copied.");
+      setCopyNotice(success);
     } catch {
-      setCopyNotice("Copy unavailable. Select the hash to copy it.");
+      setCopyNotice("Copy unavailable. Copy the value manually.");
     }
   }
 
@@ -352,11 +353,11 @@ function Certificate({ bundle, live }: { bundle: ProofBundle; live: boolean }) {
       </p>
       <code>{network.realm}</code>
       <p>
-        Poster <code>{task.poster}</code>
+        Poster {live ? <Link href={"/passport/" + task.poster}><code>{task.poster}</code></Link> : <code>{task.poster}</code>}
         {task.worker && (
           <>
             {" "}
-            · Worker <code>{task.worker}</code>
+            · Worker {live ? <Link href={"/passport/" + task.worker}><code>{task.worker}</code></Link> : <code>{task.worker}</code>}
           </>
         )}
       </p>
@@ -379,6 +380,9 @@ function Certificate({ bundle, live }: { bundle: ProofBundle; live: boolean }) {
             Open bounty <ExternalLink size={14} />
           </Link>
         )}
+        {live && <button type="button" className="button outline" onClick={() => void copy(window.location.href, "Proof link copied.")}>
+          <Copy size={14} /> Copy proof link
+        </button>}
       </div>
       {chainError && <p className="message fault" role="alert">{chainError}</p>}
       {copyNotice && <p role="status">{copyNotice}</p>}
@@ -417,7 +421,7 @@ function Certificate({ bundle, live }: { bundle: ProofBundle; live: boolean }) {
           {check.status === "matching" && check.field === "verdict" && (
             <Findings
               value={evidence.verdict}
-              heading={task.method === "human" ? "Independent human review" : "AI verdict"}
+              heading={task.method === "panel" ? "Reviewer panel decision" : task.method === "human" ? "Independent human review" : "AI verdict"}
               confidence={task.confidence}
             />
           )}
@@ -428,6 +432,7 @@ function Certificate({ bundle, live }: { bundle: ProofBundle; live: boolean }) {
           {check.status === "matching" && check.field === "dispute" && typeof evidence.dispute === "string" && <p>{evidence.dispute}</p>}
         </section>
       ))}
+      <RaceReplay key={bundle.network.chainId + ":" + task.id} bundle={bundle} live={live} verified={Boolean(chain?.verified)} />
       {activity.length > 0 && (
         <section className="proof-check">
           <h3>Recent signed review activity</h3>
@@ -482,6 +487,13 @@ function Certificate({ bundle, live }: { bundle: ProofBundle; live: boolean }) {
 function Findings({ value, heading, confidence }: { value: unknown; heading: string; confidence?: number }) {
   const result = value as Partial<VerdictResult["published"]> | null;
   if (!result) return null;
+  const panel = value as { policy?: unknown; approved?: unknown; quorum?: unknown; votes?: unknown };
+  if (panel.policy === "rubric-panel-v1" && Array.isArray(panel.votes) && typeof panel.quorum === "number")
+    return <div><p>{heading} · {panel.approved === true ? "Approved" : "Rejected"} · quorum {panel.quorum}</p>
+      <ul>{panel.votes.slice(0, 5).map((vote, index) => vote && typeof vote.reviewer === "string" &&
+        typeof vote.evidence === "string" && <li key={index}>
+          <code>{vote.reviewer}</code> · {vote.approved === true ? "Approve" : "Reject"} <code>{vote.evidence}</code>
+        </li>)}</ul></div>;
   const confidenceScore = confidence ?? result.confidence;
   const rows = Array.isArray(result.criteria) ? result.criteria : result.clauses;
   return (
@@ -496,6 +508,18 @@ function Findings({ value, heading, confidence }: { value: unknown; heading: str
         <p>Evaluated {new Date(result.metadata.evaluatedAt).toLocaleString()}</p>
       )}
       {typeof result.summary === "string" && <p>{result.summary}</p>}
+      {typeof result.trace?.policy === "string" && <details>
+        <summary>Verification policy and adapter findings</summary>
+        <p>{result.trace.policy}{Number.isSafeInteger(result.trace.durationMs) && <> · {result.trace.durationMs} ms</>}</p>
+        <p>{result.trace.critic === "corroborated" ? "Secondary model corroborated the finding on the same provider."
+          : result.trace.critic === "uncorroborated" ? "Secondary model could not corroborate the finding."
+          : "Deterministic policy controls applied."}</p>
+        {Array.isArray(result.trace.criteria) && <ul>{result.trace.criteria.slice(0, 8).map((row, position) =>
+          row && typeof row.adapter === "string" && typeof row.state === "string" &&
+          <li key={position}>Criterion {position + 1} · {row.adapter} · {row.state}</li>)}</ul>}
+        {Array.isArray(result.trace.observations) && result.trace.observations.some(item => typeof item === "string") &&
+          <p>Advisory indicators · {result.trace.observations.filter(item => typeof item === "string").slice(0, 8).join(" · ")}</p>}
+      </details>}
       {Array.isArray(rows) && (
         <ol>
           {rows.slice(0, 8).map(

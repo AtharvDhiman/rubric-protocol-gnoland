@@ -12,6 +12,7 @@ const refPattern = new RegExp(
 const repositoryRule = new RegExp(`^GitHub repository (at commit|file): (${repository})(?: (.+))?$`);
 const commitReference = new RegExp(`^GitHub repository: https://github\\.com/(${repository})/tree/([a-f0-9]{40})$`, "m");
 const sha = z.string().regex(/^[a-f0-9]{40}$/);
+const issueReference = new RegExp("^https://github\\.com/(" + repository + ")/issues/([1-9][0-9]{0,8})$");
 const pullSchema = z.object({
   merged: z.boolean(),
   merge_commit_sha: sha.nullable(),
@@ -44,6 +45,21 @@ async function publicGitHub<T>(path: string, schema: z.ZodType<T>, fetcher: type
     await reader.cancel().catch(() => undefined);
     reader.releaseLock();
   }
+}
+
+export async function publicIssue(reference: string, fetcher = fetch) {
+  const matched = issueReference.exec(reference);
+  if (!matched || matched[1].split("/").some(part => part === "." || part === "..")) return null;
+  const issue = await publicGitHub("/repos/" + matched[1] + "/issues/" + matched[2], z.object({
+    title: z.string(),
+    body: z.string().nullable(),
+    state: z.enum(["open", "closed"]),
+    number: z.number().int(),
+    pull_request: z.unknown().optional(),
+  }), fetcher);
+  if (issue.pull_request || issue.number !== Number(matched[2])) return null;
+  return { title: issue.title.slice(0, 120), description: (issue.body ?? "").slice(0, 1400),
+    repository: matched[1], number: issue.number, state: issue.state };
 }
 
 export async function githubCriteria(clauses: string[], submission: string, fetcher = fetch) {

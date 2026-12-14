@@ -54,7 +54,7 @@ async function checkedRPC() {
   return { ...net, rpc: (await chainHead()).rpc };
 }
 
-async function query<T>(path: string, schema: z.ZodType<T>, input?: string): Promise<T> {
+export async function query<T>(path: string, schema: z.ZodType<T>, input?: string): Promise<T> {
   const params = new URLSearchParams({
     path: JSON.stringify(path),
     ...(input === undefined ? {} : { data: "0x" + Buffer.from(input).toString("hex") }),
@@ -118,6 +118,7 @@ export async function walletFunds(address: string) {
 }
 
 export const getTask = (id: string) => render(`task/${id}`, taskSchema.nullable());
+export const getPanelVerdict = (id: string) => render("panelverdict/" + id, z.unknown());
 export const getTasks = (offset: number) => render(`list/${offset}`, z.array(taskSchema).max(12));
 export const getSettings = () => render("config", configSchema);
 export const getStats = () => render("stats", statsSchema);

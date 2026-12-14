@@ -190,6 +190,13 @@ const checkBrowser = async (browserType, options, width) => {
     await page.getByRole("heading", { name: "Practice complete" }).waitFor();
 
     await checkAccessibility();
+    await visit("/workbench");
+    await page.getByLabel("Task title").fill("Write a build guide");
+    await page.getByLabel("Expected deliverables, one per line").fill("a reproducible build guide");
+    await page.getByRole("button", { name: "Draft from deliverables" }).click();
+    assert.match(await page.getByLabel("Editable criteria, one per line").inputValue(), /a reproducible build guide/);
+    assert.equal(await page.getByRole("button", { name: "Suggest with Gemini" }).isEnabled(), false);
+    await checkAccessibility();
     assert.deepEqual(errors, []);
     if (process.env.RUBRIC_SCREENSHOTS && width === 1440) {
       await visit("/");

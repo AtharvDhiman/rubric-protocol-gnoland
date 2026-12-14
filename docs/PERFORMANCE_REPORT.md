@@ -1,0 +1,5 @@
+# Performance and free-tier operation
+
+No new paid infrastructure or persistent service was introduced. The app uses existing Vercel Hobby and Neon infrastructure. Gemini limits depend on the account and model. The draft endpoint reserves at most two requests per configured application scope per application quota day and shares the verifier budget. Literal and fully supported deterministic verification skip Gemini. Verification checks at most three Gno clauses per run and uses timeouts on external calls. The browser activity pane refreshes at most every 45 seconds while visible. [Vercel limits](https://vercel.com/docs/limits) · [Neon plans](https://neon.com/docs/introduction/plans) · [Gemini limits](https://ai.google.dev/gemini-api/docs/rate-limits)
+
+The index benchmark used Node on the Windows workspace and generated 10,000 scoped SQLite rows, half of which passed the query. Its 75 in-process samples gave p50 **2.239 ms** and p95 **2.914 ms** for the filtered page. These timings exclude network and RPC latency. Public load capacity remains unmeasured.

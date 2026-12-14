@@ -41,7 +41,7 @@ key=circuit-deploy
 bash scripts/deploy-realm.sh gnoland-1 "$rpc" "$key" "$deployer" --check
 ```
 
-Once the grant is credited, use the local keyring that contains the deployer key. Leave `RUBRIC_DEPLOY_KEY_HOME` unset if the key is in the default gnokey keyring. Run the simulation and review any errors or estimates. The candidate requests 40 million gas units and the default budget reserves up to 10 GNOT for storage plus 0.04 GNOT for gas. For a smaller grant, set `RUBRIC_MAINNET_MAX_DEPOSIT_UGNOT` to an affordable cap and confirm it is sufficient. If the network gas floor rises, set `RUBRIC_MAINNET_GAS_FEE_UGNOT` to the reviewed fee, up to 0.2 GNOT.
+Once the grant is credited, use the local keyring that contains the deployer key. Leave `RUBRIC_DEPLOY_KEY_HOME` unset if the key is in the default gnokey keyring. Run the simulation and review the estimate. The final V2 candidate used 51,886,085 gas units on a local validator. The script requests 60 million gas units and its default budget reserves up to 10 GNOT for storage plus 0.06 GNOT for gas. For a smaller grant, set `RUBRIC_MAINNET_MAX_DEPOSIT_UGNOT` to an affordable cap and verify it by simulation. If the network gas floor rises, set `RUBRIC_MAINNET_GAS_FEE_UGNOT` to the reviewed fee, up to 0.2 GNOT.
 
 ```bash
 export RUBRIC_DEPLOY_KEY_HOME="$HOME/rubric-proof-keys"
