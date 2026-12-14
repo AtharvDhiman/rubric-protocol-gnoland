@@ -14,6 +14,18 @@ The hourly recovery can make a second index call when more than 120 blocks remai
 
 An authorized package approver enabled the Onyx realm uploaded in block 1,801,428. The current production Vercel project uses this realm with a dedicated testnet verifier. The [deployment receipt](https://gno.rpc.testnet.cumulo.me/tx?hash=0x8746ED4139B7348681F0C3D37069A46CEEE0A50168E78CFECE5A88BB2BFF41D1) and [public payout proof](https://rubric-protocol-gnoland.vercel.app/proof/c9290d29d5304349a18bd709e74a9262) identify the active package. Verify the admin, verifier and fee recipient in the realm configuration before testing a newer package.
 
+To prepare the separate v2 path, set the local keyring path if needed and run:
+
+```bash
+export RUBRIC_ONYX_VERSION=v2
+rpc=https://rpc.onyx.testnets.gno.land
+deployer=g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda
+bash scripts/deploy-realm.sh onyx-1 "$rpc" circuit-deploy "$deployer" --check
+bash scripts/deploy-realm.sh onyx-1 "$rpc" circuit-deploy "$deployer" --simulate
+```
+
+After successful simulation with the owner's Onyx key, use `--broadcast` for that exact candidate path. Check GPAS and query the new package before running separate-role testnet exercises. Use its own app configuration if a browser is needed. Production continues to serve the existing Onyx realm path.
+
 ## Mainnet deployment checklist
 
 Deploy the current checked-in realm candidate with the same wallet that uploaded Rubric on Onyx. The candidate includes escrow accounting and independent-review fixes added after the Onyx upload. Use Gno v1.8.1, Node 22.19 or newer, and the official mainnet RPC. The resulting package path is permanent on mainnet. [Official deployment guide](https://docs.gno.land/builders/getting-started/#4-deploy-your-package)

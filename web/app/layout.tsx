@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import { SiteHeader } from "@/components/SiteHeader";
+import { publicRepository } from "@/lib/public-demo";
 import "@fontsource/barlow-condensed/700.css";
 import "@fontsource/barlow-condensed/800-italic.css";
 import "@fontsource/space-grotesk/400.css";
@@ -31,7 +32,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
               <Image src="/proof-circuit-logo.png" alt="" width={30} height={30} /> RUBRIC
             </Link>
             <span>Proof Circuit · Gno.land escrow</span>
-            <a href="https://docs.gno.land/">Gno.land docs ↗</a>
+            <a href={publicRepository}>GitHub repository ↗</a>
           </div>
         </footer>
       </body>

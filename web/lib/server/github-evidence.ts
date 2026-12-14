@@ -180,7 +180,7 @@ export async function githubCriteria(clauses: string[], submission: string, fetc
           break;
         }
         case "closes issue": {
-          if (!/^[1-9][0-9]{0,8}$/.test(rule[3] ?? "") || !details.merge_commit_sha) {
+          if (!/^[1-9][0-9]{0,8}$/.test(rule[3] ?? "") || !details.merged || !details.merge_commit_sha) {
             set(index, "uncertain", "A merged pull request and exact issue number are required.");
             break;
           }

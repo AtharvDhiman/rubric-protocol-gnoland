@@ -130,6 +130,20 @@ describe("production safety contracts", () => {
     expect(foreign.get(0)?.status).toBe("uncertain");
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
+
+  it("does not use an unmerged pull request's provisional merge commit to prove an issue closed", async () => {
+    const commit = "b".repeat(40);
+    const fetcher = vi.fn<typeof fetch>(async () => Response.json({
+      merged: false,
+      merge_commit_sha: commit,
+      head: { sha: "c".repeat(40) },
+      changed_files: 1,
+    }));
+    const result = await githubCriteria(["GitHub closes issue: owner/repo#4"],
+      "GitHub pull request: https://github.com/owner/repo/pull/5", fetcher);
+    expect(result.get(0)?.status).toBe("uncertain");
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
   it("reports elapsed verdict time only for indexed submission and verdict pairs", async () => {
     const scope = "timing";
     const receipt = { task: "d".repeat(32), hash: "0".repeat(64), height: 10, signer: poster,

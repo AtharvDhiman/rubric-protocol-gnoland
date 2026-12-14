@@ -3,6 +3,7 @@ set -euo pipefail
 
 if [[ $# -lt 4 || $# -gt 5 ]]; then
   echo "Usage: $0 <dev|onyx-1|gnoland-1> <rpc-url> <gnokey-name> <g1-wallet-address> [--check|--simulate|--broadcast]" >&2
+  echo "Set RUBRIC_ONYX_VERSION=v2 or later to deploy an isolated Onyx candidate." >&2
   exit 2
 fi
 chain=$1
@@ -10,6 +11,7 @@ remote=$2
 key=$3
 address=$4
 mode=${5:-}
+onyx_version=${RUBRIC_ONYX_VERSION:-}
 gas_wanted=40000000
 gas_fee=200000
 max_deposit=10000000
@@ -23,6 +25,16 @@ case "$chain" in
     if [[ $address == g1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsqf5 ]]; then
       echo "Use a dedicated Onyx deployment key." >&2
       exit 2
+    fi
+    if [[ -n $onyx_version ]]; then
+      [[ $onyx_version =~ ^v([2-9]|[1-9][0-9]{1,3})$ ]] || { echo "Use a version from v2 to v9999." >&2; exit 2; }
+      [[ ${remote%/} == https://rpc.onyx.testnets.gno.land ]] ||
+        { echo "Use the official Onyx RPC for a versioned candidate." >&2; exit 2; }
+      mode=${mode:---check}
+      case "$mode" in
+        --check|--simulate|--broadcast) ;;
+        *) echo "Choose --check, --simulate, or --broadcast." >&2; exit 2 ;;
+      esac
     fi
     ;;
   gnoland-1)
@@ -54,7 +66,8 @@ case "$chain" in
 esac
 
 if [[ $chain != gnoland-1 ]]; then
-  [[ -z $mode ]] || { echo "The optional deployment mode is for mainnet." >&2; exit 2; }
+  [[ -z $mode || $chain == onyx-1 && -n $onyx_version ]] ||
+    { echo "Explicit deployment modes apply to mainnet and versioned Onyx packages." >&2; exit 2; }
   network=$(curl --fail --silent --show-error --max-time 12 "${remote%/}/status" |
     node -e 'const s=JSON.parse(require("node:fs").readFileSync(0)); if(s.result.sync_info.catching_up) process.exit(1); console.log(s.result.node_info.network)')
   [[ $network == "$chain" ]] || { echo "Wrong chain at RPC." >&2; exit 2; }
@@ -62,6 +75,9 @@ fi
 
 root=$(cd -- "$(dirname -- "$0")/.." && pwd)
 pkg="gno.land/r/$address/proofcircuit"
+if [[ $chain == onyx-1 && -n $onyx_version ]]; then
+  pkg="$pkg/$onyx_version"
+fi
 stage=$(mktemp -d)
 trap 'rm -f "$stage/proofcircuit.gno" "$stage/gnomod.toml"; rmdir "$stage"' EXIT
 sed "s|gno.land/r/demo/proofcircuit|$pkg|" "$root/realm/gnomod.toml" > "$stage/gnomod.toml"
@@ -79,6 +95,30 @@ if [[ $chain == gnoland-1 ]]; then
   if [[ $mode == --check ]]; then
     exit 0
   fi
+fi
+if [[ $chain == onyx-1 && -n $onyx_version ]]; then
+  node -e '
+    const pkg = process.argv[1], rpc = process.argv[2];
+    async function check() {
+      const query = new URL("/abci_query", rpc);
+      query.searchParams.set("path", JSON.stringify("vm/qpkgmeta_json"));
+      query.searchParams.set("data", "0x" + Buffer.from(pkg).toString("hex"));
+      const response = await fetch(query, { redirect: "error", signal: AbortSignal.timeout(12000) });
+      if (!response.ok) throw new Error("Unable to read Onyx package metadata.");
+      const { result } = await response.json();
+      const base = result?.response?.ResponseBase;
+      if (!base?.Data || base.Error) throw new Error("Onyx package metadata is unavailable.");
+      const meta = JSON.parse(Buffer.from(base.Data, "base64").toString());
+      if (meta.path !== pkg || meta.status !== "absent") throw new Error("Candidate path is already in use or could not be verified.");
+      console.log("Onyx candidate path available: " + pkg);
+    }
+    check().catch(error => { console.error(error.message); process.exitCode = 1; });
+  ' "$pkg" "$remote"
+  if [[ $mode == --check ]]; then
+    exit 0
+  fi
+fi
+if [[ $chain == gnoland-1 || $chain == onyx-1 && -n $onyx_version ]]; then
   key_address=$(gnokey list "${home[@]}" | awk -v name="$key" '
     $2 == name { for (i = 3; i < NF; i++) if ($i == "addr:") { print $(i + 1); exit } }
   ')

@@ -2,6 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { ArrowDown, ArrowRight, ArrowUpRight, Fingerprint, Flag, LockKeyhole, ScanLine } from "lucide-react";
 import { RaceGuide } from "@/components/RaceGuide";
+import { onyxGnoweb, onyxPayoutPath } from "@/lib/public-demo";
 
 const capabilities = [
   { icon: LockKeyhole, title: "Seal the criteria", description: "Commit to the rules and lock the bounty." },
@@ -61,12 +62,17 @@ export default function Home() {
             <em>THE RECEIPT.</em>
           </h2>
           <p>
-            Trace a decision from the original criteria to the signed verdict and settlement. Try it with a refund
-            recorded on our local validator.
+            See how two Adena wallets settled a real Onyx bounty. Follow the sealed criteria, Gemini verdict and
+            GNOT payout in the public proof.
           </p>
-          <Link className="button outline" href="/proof#verify-bundle">
-            Inspect a proof <ArrowUpRight size={17} />
-          </Link>
+          <div className="actions">
+            <Link className="button outline" href={onyxPayoutPath}>
+              Inspect the Onyx payout <ArrowUpRight size={17} />
+            </Link>
+            <a className="button outline" href={onyxGnoweb}>
+              Open Gnoweb <ArrowUpRight size={17} />
+            </a>
+          </div>
         </div>
         <div className="proof-feature-art">
           <Image src="/garage-centered.webp" alt="" fill sizes="(max-width: 850px) 100vw, 60vw" />

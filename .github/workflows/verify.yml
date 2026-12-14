@@ -20,6 +20,10 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
+      - name: Verify exported proofs offline
+        run: |
+          npm run verify:proof -- ../docs/local-proof-example.json
+          npm run verify:proof -- ../docs/local-challenge-proof.json
       - run: npm run build
       - name: Install browser test dependencies
         run: npx playwright install --with-deps chrome firefox

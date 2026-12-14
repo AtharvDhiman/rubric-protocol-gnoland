@@ -34,6 +34,8 @@ const checkBrowser = async (browserType, options, width) => {
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await visit("/");
     await page.getByText("AI-powered bounty escrow", { exact: false }).waitFor();
+    assert.match(await page.getByRole("link", { name: "Inspect the Onyx payout" }).getAttribute("href"), /\/proof\/[0-9a-f]{32}$/);
+    assert.match(await page.getByRole("link", { name: "Open Gnoweb" }).getAttribute("href"), /^https:\/\/onyx\.testnets\.gno\.land\//);
     const hero = page.locator(".hero");
     assert.match(await hero.evaluate((el) => getComputedStyle(el).backgroundImage), /proof-circuit\.webp/);
     const garage = page.locator(".proof-feature-art img");
@@ -164,6 +166,17 @@ const checkBrowser = async (browserType, options, width) => {
     await page.getByLabel("Review decision").selectOption({ label: "Approve" });
     await page.getByRole("button", { name: "Record practice decision" }).click();
     await page.getByRole("heading", { name: "Worker payout" }).waitFor();
+    await submitPractice("Disputed verdict");
+    await page.getByText("Rejection proposed. The worker may challenge.").waitFor();
+    assert.equal(await page.getByRole("button", { name: "Settle practice bounty" }).count(), 0);
+    await page.getByRole("button", { name: "Challenge practice verdict" }).click();
+    await page.getByText("Challenge filed. Escrow is locked until independent review.").waitFor();
+    await page.getByLabel("Review decision").selectOption({ label: "Approve" });
+    await page.getByRole("button", { name: "Record practice decision" }).click();
+    await page.getByRole("button", { name: "Settle practice bounty" }).click();
+    await page.getByRole("button", { name: "Verify practice receipt" }).click();
+    await page.getByText("Practice commitments match.").waitFor();
+    await checkAccessibility();
     await submitPractice("GitHub evidence walkthrough");
     await page
       .getByText(/Unverified ·/)

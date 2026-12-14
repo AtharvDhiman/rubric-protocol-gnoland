@@ -6,6 +6,7 @@ import { ArrowRight, FlaskConical, Radio, RotateCcw } from "lucide-react";
 import { DashboardHeader } from "@/components/DashboardHeader";
 import { gnot, parseSubmission, toUgnot } from "@/lib/circuit";
 import { hashRubricHex, hashSubmissionHex, hashVerdictHex, type Rubric } from "@/lib/hash";
+import { onyxGnoweb, onyxPayoutPath } from "@/lib/public-demo";
 
 const steps = ["Seal criteria", "Submit work", "Verify evidence", "Settle", "Proof receipt"];
 const pitRubric: Rubric = {
@@ -35,8 +36,11 @@ export default function Demo() {
     setStep(0);
     setManual(["review", "uncertain", "github"].includes(value));
     setReview("");
+    setReceipt(null);
+    setVerification("");
     const examples: Record<string, string> = {
       reject: failedExample,
+      dispute: failedExample,
       uncertain: uncertainExample,
       integrity: injectionExample,
       github: githubExample,
@@ -69,6 +73,8 @@ export default function Demo() {
   const [work, setWork] = useState(example);
   const [manual, setManual] = useState(false);
   const [review, setReview] = useState("");
+  const [receipt, setReceipt] = useState<ReturnType<typeof practiceCommitments> | null>(null);
+  const [verification, setVerification] = useState("");
   const rubric = scenario === "github" ? githubRubric : pitRubric;
   const bounty = toUgnot(amount);
   const body = parseSubmission(work) ?? "";
@@ -83,7 +89,12 @@ export default function Demo() {
   const passed = checks.every((check) => check === "Pass");
   const approved = scenario !== "expiry" && (manual ? review === "approve" : passed);
   const fee = approved ? Math.floor((bounty * 200) / 10000) : 0;
-  const verdict = { checks, approved, review: manual ? review : null, simulation: true };
+  const verdict = { checks, approved, review: manual ? review : null, scenario, simulation: true };
+  const practiceCommitments = () => ({
+    rubric: hashRubricHex(rubric),
+    submission: scenario === "expiry" ? null : hashSubmissionHex(body),
+    verdict: scenario === "expiry" ? null : hashVerdictHex(verdict),
+  });
   const next = () => setStep(step + 1);
   return (
     <div className="wrap dashboard demo-dashboard">
@@ -144,9 +155,10 @@ export default function Demo() {
             <Link href="/circuit?view=create" className="button primary">
               Open the live circuit
             </Link>
-            <Link href="/proof" className="button outline">
-              Explore live proofs
+            <Link href={onyxPayoutPath} className="button outline">
+              Verify the confirmed Onyx payout
             </Link>
+            <a href={onyxGnoweb} className="button outline">Open the Onyx realm</a>
           </div>
         </section>
       ) : (
@@ -158,6 +170,7 @@ export default function Demo() {
               <option value="reject">Rejected work</option>
               <option value="uncertain">Uncertain evidence</option>
               <option value="review">Independent review</option>
+              <option value="dispute">Disputed verdict</option>
               <option value="expiry">Expired bounty</option>
               <option value="integrity">Unexpected instructions in a submission</option>
               <option value="github">GitHub evidence walkthrough</option>
@@ -240,9 +253,13 @@ export default function Demo() {
               {step === 2 && (
                 <>
                   <p>{body}</p>
+                  {scenario === "uncertain" && (
+                    <p>Simulated semantic assessment found the approximate lap count too uncertain for payment.</p>
+                  )}
                   {manual ? (
                     <>
-                      <p>Payment is on hold. Act as the independent reviewer.</p>
+                      <p>{scenario === "dispute" ? "Challenge filed. Escrow is locked until independent review." :
+                        "Payment is on hold. Act as the independent reviewer."}</p>
                       <label>
                         Review decision
                         <select value={review} onChange={(e) => setReview(e.target.value)}>
@@ -253,6 +270,14 @@ export default function Demo() {
                       </label>
                       <button className="button primary" disabled={!review} onClick={next}>
                         Record practice decision
+                      </button>
+                    </>
+                  ) : scenario === "dispute" ? (
+                    <>
+                      <p>{passed ? "Approval proposed. The creator may challenge." :
+                        "Rejection proposed. The worker may challenge."}</p>
+                      <button className="button primary" onClick={() => setManual(true)}>
+                        Challenge practice verdict
                       </button>
                     </>
                   ) : (
@@ -275,7 +300,7 @@ export default function Demo() {
                     fee
                   </p>
                   {step === 3 ? (
-                    <button className="button primary" onClick={next}>
+                    <button className="button primary" onClick={() => { setReceipt(practiceCommitments()); next(); }}>
                       Settle practice bounty
                     </button>
                   ) : (
@@ -303,6 +328,18 @@ export default function Demo() {
                 <div>
                   Practice verdict hash<code>{hashVerdictHex(verdict)}</code>
                 </div>
+              )}
+              {step === 4 && receipt && (
+                <>
+                  <button className="button outline" onClick={() => {
+                    const current = practiceCommitments();
+                    const match = current.rubric === receipt.rubric && current.submission === receipt.submission &&
+                      current.verdict === receipt.verdict;
+                    setVerification(match ? "Practice commitments match." : "Practice commitments differ.");
+                  }}>Verify practice receipt</button>
+                  <p role="status">{verification}</p>
+                  <Link href={onyxPayoutPath}>Check the real Onyx receipt</Link>
+                </>
               )}
             </aside>
           </div>
