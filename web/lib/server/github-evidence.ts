@@ -100,6 +100,92 @@ export async function publicIssue(reference: string, fetcher = fetch) {
     repository: matched[1], number: issue.number, state: issue.state };
 }
 
+/** Report private repository integration readiness and security boundary status. */
+export function privateRepoIntegrationStatus() {
+  const appId = Boolean(process.env.RUBRIC_GITHUB_APP_ID?.trim());
+  const installation = Boolean(process.env.RUBRIC_GITHUB_APP_PRIVATE_KEY?.trim());
+  if (appId && installation) {
+    return {
+      supported: false,
+      status: "restricted" as const,
+      reason: "GitHub App credentials detected; private evidence access remains isolated from public proofs unless scoped private ACL policies are enabled.",
+    };
+  }
+  return {
+    supported: false,
+    status: "externally_blocked" as const,
+    reason: "Private repository support requires an owner-authorized least-privilege GitHub App installation and explicit user consent before external AI processing. Public repositories remain active.",
+  };
+}
+
+/** Fetch a bounded snapshot of recent public issues, pull requests, and workflow runs for a verified public repo. */
+export async function publicRepoSnapshot(repoInput: string, fetcher = fetch) {
+  const repo = repoInput.trim().toLowerCase();
+  if (!new RegExp(`^${repository}$`).test(repo) || repo.split("/").some((p) => p === "." || p === "..")) {
+    throw new Error("Enter a valid public owner/repository reference.");
+  }
+  const repoMeta = await readGitHub(`/repos/${repo}`, visibility, fetcher);
+  if (repoMeta.private || repoMeta.visibility !== "public" || repoMeta.full_name.toLowerCase() !== repo) {
+    throw new Error("Repository is not verified public.");
+  }
+  const [issues, pulls, runs] = await Promise.all([
+    readGitHub(
+      `/repos/${repo}/issues?state=open&per_page=8`,
+      z.array(z.object({
+        number: z.number().int(),
+        title: z.string(),
+        state: z.string(),
+        html_url: z.string(),
+        pull_request: z.unknown().optional(),
+        updated_at: z.string().optional(),
+      })).max(8),
+      fetcher,
+    ).catch(() => []),
+    readGitHub(
+      `/repos/${repo}/pulls?state=open&per_page=8`,
+      z.array(z.object({
+        number: z.number().int(),
+        title: z.string(),
+        state: z.string(),
+        html_url: z.string(),
+        head: z.object({ sha: sha.optional() }).optional(),
+        updated_at: z.string().optional(),
+      })).max(8),
+      fetcher,
+    ).catch(() => []),
+    readGitHub(
+      `/repos/${repo}/actions/runs?per_page=6`,
+      z.object({
+        workflow_runs: z.array(z.object({
+          id: z.number().int(),
+          name: z.string().nullable().optional(),
+          status: z.string().nullable().optional(),
+          conclusion: z.string().nullable().optional(),
+          html_url: z.string(),
+          head_sha: z.string().optional(),
+          updated_at: z.string().optional(),
+        })).max(6),
+      }),
+      fetcher,
+    ).catch(() => ({ workflow_runs: [] })),
+  ]);
+  return {
+    repository: repo,
+    visibility: "public" as const,
+    capturedAt: new Date().toISOString(),
+    issues: issues.filter((i) => !i.pull_request).slice(0, 6).map((i) => ({
+      number: i.number, title: i.title.slice(0, 120), state: i.state, url: i.html_url, updatedAt: i.updated_at ?? "",
+    })),
+    pulls: pulls.slice(0, 6).map((p) => ({
+      number: p.number, title: p.title.slice(0, 120), state: p.state, url: p.html_url, sha: p.head?.sha ?? "", updatedAt: p.updated_at ?? "",
+    })),
+    workflowRuns: runs.workflow_runs.slice(0, 6).map((w) => ({
+      id: w.id, name: (w.name ?? "workflow").slice(0, 80), status: w.status ?? "unknown",
+      conclusion: w.conclusion ?? null, url: w.html_url, sha: w.head_sha ?? "", updatedAt: w.updated_at ?? "",
+    })),
+  };
+}
+
 export async function githubCriteria(clauses: string[], submission: string, fetcher = fetch) {
   const sealedRepositoryRules = clauses.map((clause, index) => ({ index, rule: repositoryRule.exec(clause) }));
   const matches = clauses

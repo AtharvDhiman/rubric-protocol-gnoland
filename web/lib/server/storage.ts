@@ -30,6 +30,7 @@ interface Database {
   dialect: "postgres" | "sqlite";
   run(sql: string, ...args: Value[]): Promise<number>;
   rows<T>(sql: string, ...args: Value[]): Promise<T[]>;
+  transaction<T>(fn: (tx: Pick<Database, "run" | "rows">) => Promise<T>): Promise<T>;
 }
 
 const schema = `
@@ -145,6 +146,94 @@ const schema = `
     CREATE INDEX IF NOT EXISTS verifier_vote_time ON revision_receipts(scope,method,time);
     CREATE INDEX IF NOT EXISTS hold_signer ON notes(scope,signer,task);
 
+    CREATE TABLE IF NOT EXISTS verifier_profiles (
+      scope TEXT NOT NULL, wallet TEXT NOT NULL, name TEXT NOT NULL,
+      capabilities TEXT NOT NULL, categories TEXT NOT NULL, provider_mode TEXT NOT NULL,
+      operator_note TEXT NOT NULL DEFAULT '', available INTEGER NOT NULL DEFAULT 1,
+      last_heartbeat INTEGER, updated_at INTEGER NOT NULL,
+      PRIMARY KEY (scope, wallet)
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS verifier_profiles_available ON verifier_profiles(scope, available, updated_at DESC);
+
+    CREATE TABLE IF NOT EXISTS verifier_jobs (
+      scope TEXT NOT NULL, task TEXT NOT NULL, verifier TEXT NOT NULL,
+      status TEXT NOT NULL CHECK (status IN ('pending','claimed','submitted','completed','referred','expired')),
+      tries INTEGER NOT NULL DEFAULT 0, lease_token TEXT, lease_until INTEGER,
+      report_digest TEXT, tx_hash TEXT, error_detail TEXT NOT NULL DEFAULT '',
+      claimed_at INTEGER, completed_at INTEGER, updated_at INTEGER NOT NULL,
+      PRIMARY KEY (scope, task, verifier)
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS verifier_jobs_status ON verifier_jobs(scope, verifier, status, updated_at DESC);
+    CREATE INDEX IF NOT EXISTS verifier_jobs_lease ON verifier_jobs(scope, status, lease_until);
+
+    CREATE TABLE IF NOT EXISTS provider_telemetry (
+      scope TEXT NOT NULL, id TEXT NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL,
+      agent_role TEXT NOT NULL, status TEXT NOT NULL CHECK (status IN ('ok','cached','refused','quota','timeout','unreachable','unusable','circuit_open')),
+      latency_ms INTEGER NOT NULL, cached INTEGER NOT NULL DEFAULT 0, error_kind TEXT NOT NULL DEFAULT '',
+      detail TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL,
+      PRIMARY KEY (scope, id)
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS provider_telemetry_recent ON provider_telemetry(scope, provider, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS ai_cache (
+      scope TEXT NOT NULL, cache_key TEXT NOT NULL, policy TEXT NOT NULL,
+      provider TEXT NOT NULL, model TEXT NOT NULL, response_json TEXT NOT NULL,
+      created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL,
+      PRIMARY KEY (scope, cache_key)
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS ai_cache_expiry ON ai_cache(expires_at);
+
+    CREATE TABLE IF NOT EXISTS risk_observations (
+      scope TEXT NOT NULL, id TEXT NOT NULL, subject_type TEXT NOT NULL, subject_id TEXT NOT NULL,
+      risk_category TEXT NOT NULL, severity TEXT NOT NULL CHECK (severity IN ('info','low','medium','high')),
+      score INTEGER NOT NULL, sample_size INTEGER NOT NULL, body TEXT NOT NULL, created_at INTEGER NOT NULL,
+      PRIMARY KEY (scope, id)
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS risk_observations_subject ON risk_observations(scope, subject_id, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS evidence_manifests (
+      scope TEXT NOT NULL, task TEXT NOT NULL, evidence_id TEXT NOT NULL, kind TEXT NOT NULL,
+      sha256 TEXT NOT NULL, evidence_type TEXT NOT NULL, source TEXT NOT NULL,
+      adapter_version TEXT NOT NULL, verification_policy TEXT NOT NULL,
+      privacy TEXT NOT NULL CHECK (privacy IN ('public','private','restricted')),
+      availability TEXT NOT NULL, body TEXT NOT NULL,
+      external_ref TEXT NOT NULL DEFAULT '', last_verified_at INTEGER, created_at INTEGER NOT NULL,
+      PRIMARY KEY (scope, task, evidence_id)
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS evidence_manifests_sha ON evidence_manifests(scope, sha256);
+
+    CREATE TABLE IF NOT EXISTS github_subscriptions (
+      scope TEXT NOT NULL, repository TEXT NOT NULL, owner_wallet TEXT NOT NULL,
+      track_issues INTEGER NOT NULL DEFAULT 1, track_prs INTEGER NOT NULL DEFAULT 1,
+      track_workflows INTEGER NOT NULL DEFAULT 1, active INTEGER NOT NULL DEFAULT 1,
+      last_delivery_at INTEGER, last_error TEXT NOT NULL DEFAULT '', updated_at INTEGER NOT NULL,
+      PRIMARY KEY (scope, repository)
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS github_subscriptions_active ON github_subscriptions(scope, active, updated_at DESC);
+
+    CREATE TABLE IF NOT EXISTS agent_jobs (
+      scope TEXT NOT NULL, id TEXT NOT NULL, task TEXT NOT NULL, agent_wallet TEXT NOT NULL,
+      capability TEXT NOT NULL, status TEXT NOT NULL CHECK (status IN ('queued','running','retry','completed','dead','cancelled')),
+      tries INTEGER NOT NULL DEFAULT 0, priority INTEGER NOT NULL DEFAULT 0,
+      lease_token TEXT, lease_until INTEGER, due_at INTEGER NOT NULL, deadline_at INTEGER NOT NULL,
+      idempotency_key TEXT, result_json TEXT, error_detail TEXT NOT NULL DEFAULT '',
+      created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+      PRIMARY KEY (scope, id), UNIQUE (scope, idempotency_key)
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS agent_jobs_due ON agent_jobs(scope, status, due_at);
+    CREATE INDEX IF NOT EXISTS agent_jobs_wallet ON agent_jobs(scope, agent_wallet, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS agent_executions (
+      scope TEXT NOT NULL, id TEXT NOT NULL, job_id TEXT, task TEXT NOT NULL,
+      agent_wallet TEXT NOT NULL, pipeline_id TEXT NOT NULL DEFAULT '', step_name TEXT NOT NULL,
+      status TEXT NOT NULL CHECK (status IN ('success','failed','skipped')),
+      duration_ms INTEGER NOT NULL, submission_hash TEXT NOT NULL DEFAULT '',
+      tx_hash TEXT NOT NULL DEFAULT '', detail TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL,
+      PRIMARY KEY (scope, id), FOREIGN KEY (scope, job_id) REFERENCES agent_jobs(scope, id)
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS agent_executions_wallet ON agent_executions(scope, agent_wallet, created_at DESC);
+    CREATE INDEX IF NOT EXISTS agent_executions_task ON agent_executions(scope, task, created_at DESC);
+
 `;
 
 let connection: Promise<Database> | undefined;
@@ -176,11 +265,28 @@ async function connect(): Promise<Database> {
     }
     return {
       dialect: "postgres",
-      async run(sql, ...args) {
+      async run(sql: string, ...args: Value[]) {
         return (await pool.query(prepare(sql), args)).rowCount ?? 0;
       },
       async rows<T>(sql: string, ...args: Value[]) {
         return (await pool.query(prepare(sql), args)).rows as T[];
+      },
+      async transaction<T>(fn: (tx: Pick<Database, "run" | "rows">) => Promise<T>) {
+        const client = await pool.connect();
+        try {
+          await client.query("BEGIN");
+          const result = await fn({
+            run: async (sql: string, ...args: Value[]) => (await client.query(prepare(sql), args)).rowCount ?? 0,
+            rows: async <R>(sql: string, ...args: Value[]) => (await client.query(prepare(sql), args)).rows as R[],
+          });
+          await client.query("COMMIT");
+          return result;
+        } catch (error) {
+          await client.query("ROLLBACK").catch(() => undefined);
+          throw error;
+        } finally {
+          client.release();
+        }
       },
     };
   }
@@ -191,13 +297,32 @@ async function connect(): Promise<Database> {
   if (file !== ":memory:") mkdirSync(dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
   db.exec(`PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; ${schema}`);
+  let sqliteTxQueue: Promise<unknown> = Promise.resolve();
   return {
     dialect: "sqlite",
-    async run(sql, ...args) {
+    async run(sql: string, ...args: Value[]) {
       return Number(db.prepare(sql).run(...args).changes);
     },
     async rows<T>(sql: string, ...args: Value[]) {
       return db.prepare(sql).all(...args) as T[];
+    },
+    transaction<T>(fn: (tx: Pick<Database, "run" | "rows">) => Promise<T>) {
+      const next = sqliteTxQueue.then(async () => {
+        db.exec("BEGIN IMMEDIATE");
+        try {
+          const result = await fn({
+            run: async (sql: string, ...args: Value[]) => Number(db.prepare(sql).run(...args).changes),
+            rows: async <R>(sql: string, ...args: Value[]) => db.prepare(sql).all(...args) as R[],
+          });
+          db.exec("COMMIT");
+          return result;
+        } catch (error) {
+          db.exec("ROLLBACK");
+          throw error;
+        }
+      });
+      sqliteTxQueue = next.catch(() => undefined);
+      return next;
     },
   };
 }
@@ -220,6 +345,19 @@ async function rows<T>(sql: string, ...args: Value[]) {
 
 async function first<T>(sql: string, ...args: Value[]) {
   return (await rows<T>(sql, ...args))[0];
+}
+
+export const dbRun = run;
+export const dbRows = rows;
+export const dbFirst = first;
+export async function dbDialect() {
+  return (await database()).dialect;
+}
+export async function withDbTransaction<T>(fn: (tx: {
+  run(sql: string, ...args: Value[]): Promise<number>;
+  rows<R>(sql: string, ...args: Value[]): Promise<R[]>;
+}) => Promise<T>) {
+  return (await database()).transaction(fn);
 }
 
 export async function checkDatabase() {

@@ -19,6 +19,7 @@ import {
   pairSettlementCount,
   type Settlement,
 } from "./storage";
+import { recordProviderTelemetry } from "./storage-ops";
 import { capture } from "./receipts";
 import { dailyLimit, matchesRubric, matchesSubmission } from "../circuit";
 import { hashVerdictHex } from "../hash";
@@ -155,6 +156,15 @@ async function evaluate(id: string, key: string, renew: () => Promise<boolean>, 
         outcome: result.outcome, model: result.model, holdKind: result.holdKind, heldReason: result.heldReason,
         trace: result.published.trace,
       });
+      await recordProviderTelemetry(key, {
+        provider: result.published.metadata?.provider ?? judgeProvider(),
+        model: result.model || "unknown",
+        agentRole: "verifier",
+        status: result.holdKind === "operational" ? "unreachable" : "ok",
+        latencyMs: result.published.trace?.durationMs ?? 0,
+        errorKind: result.holdKind === "operational" ? "operational" : "",
+        detail: result.heldReason ?? "",
+      }).catch(() => undefined);
       if (result.holdKind === "operational") {
         const note = result.heldReason ?? "The verifier is temporarily unavailable.";
         await saveAttempt(key, id, note, Date.now() + 900_000);

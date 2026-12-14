@@ -7,8 +7,8 @@ export function criterionKind(clause: string) {
   if (clause.startsWith("Contains exact text: ")) return "literal";
   if (clause.startsWith("GitHub ")) return "github";
   if (clause.startsWith("Gno ")) return "gno";
-  if (/^JSON (field|value|property|array): /.test(clause)) return "json";
-  if (/^CSV (rows|columns|unique|range): /.test(clause)) return "csv";
+  if (/^JSON (field|value|property|array|type|schema): /.test(clause)) return "json";
+  if (/^CSV (rows|columns|unique|range|aggregate|missing): /.test(clause)) return "csv";
   return "semantic";
 }
 
@@ -56,13 +56,16 @@ function checkNestedJson(clause: string, content: string) {
   const comparison = /^JSON value: (\/\S+) (<=|>=|=|<|>) (.{1,120})$/u.exec(clause);
   const property = /^JSON property: (\/\S+) required$/u.exec(clause);
   const array = /^JSON array: (\/\S+) at least ([0-9]{1,4}) elements$/u.exec(clause);
-  const selected = comparison ?? property ?? array;
+  const typeRule = /^JSON type: (\/\S+|\/?) (string|number|boolean|array|object|null)$/u.exec(clause);
+  const schemaRule = /^JSON schema: (\/\S+|\/?) keys ([a-zA-Z0-9_,-]{1,200})$/u.exec(clause);
+  const selected = comparison ?? property ?? array ?? typeRule ?? schemaRule;
   if (!selected || selected[1].length > 240 || /~(?![01])/.test(selected[1]))
     return verdict("uncertain", "Use a supported JSON Pointer rule.");
   try {
     const json: unknown = JSON.parse(content);
     if (hasDuplicateKeys(content)) return verdict("uncertain", "Resolve duplicate JSON object keys before verification.");
-    const value = readJsonPointer(json, selected[1]);
+    const pointer = selected[1] === "/" ? "" : selected[1];
+    const value = readJsonPointer(json, pointer);
     let matches: boolean;
     if (comparison) {
       const expected: unknown = JSON.parse(comparison[3]);
@@ -77,7 +80,19 @@ function checkNestedJson(clause: string, content: string) {
       else matches = comparison[2] === ">=" ? value >= expected : comparison[2] === "<=" ? value <= expected
         : comparison[2] === ">" ? value > expected : value < expected;
     } else if (array) matches = Array.isArray(value) && value.length >= Number(array[2]);
-    else matches = value !== undefined;
+    else if (typeRule) {
+      const actualType = value === null ? "null" : Array.isArray(value) ? "array" : typeof value;
+      matches = value !== undefined && actualType === typeRule[2];
+    } else if (schemaRule) {
+      const requiredKeys = schemaRule[2].split(",").map((k) => k.trim()).filter(Boolean);
+      matches = Boolean(
+        value &&
+        typeof value === "object" &&
+        !Array.isArray(value) &&
+        requiredKeys.length > 0 &&
+        requiredKeys.every((k) => Object.hasOwn(value, k)),
+      );
+    } else matches = value !== undefined;
     return verdict(matches ? "pass" : "fail", matches ? "The sealed JSON Pointer condition matched." : "The selected value does not meet the sealed requirement.");
   } catch {
     return verdict("uncertain", "Supply valid JSON and an exact scalar rule.");

@@ -2,7 +2,8 @@ import { readBoundedBytes } from "@/lib/server/bounded-json";
 import { scope } from "@/lib/server/chain";
 import { configuredRepos, repositoryName, verifyGitHubDelivery } from "@/lib/server/github-webhook";
 import { throttle } from "@/lib/server/request-policy";
-import { listGitHubEvents, storeGitHubEvent } from "@/lib/server/storage";
+import { dbRows, listGitHubEvents, storeGitHubEvent, storeNotifications } from "@/lib/server/storage";
+import { listGitHubSubscriptions, touchGitHubSubscription } from "@/lib/server/storage-ops";
 
 export const runtime = "nodejs";
 const reply = (value: unknown, status = 200) => Response.json(value, { status, headers: { "Cache-Control": "no-store" } });
@@ -17,7 +18,31 @@ export async function POST(request: Request) {
   if (!event || !configuredRepos().includes(event.repository)) return reply({ error: "Unverified or unsupported delivery." }, 403);
   if (event.type === "ping") return reply({ acknowledged: true }, 202);
   try {
-    return reply({ stored: Boolean(await storeGitHubEvent(scope(), event)) }, 202);
+    const key = scope();
+    const stored = Boolean(await storeGitHubEvent(key, event));
+    await touchGitHubSubscription(key, event.repository).catch(() => undefined);
+    if (stored) {
+      // Best-effort notification for subscribed repo owners who have active bounties referencing this repo
+      const subs = await listGitHubSubscriptions(key).catch(() => []);
+      const sub = subs.find((s) => s.repository === event.repository && s.active);
+      if (sub) {
+        const matchedTasks = await dbRows<{ id: string }>(
+          `SELECT DISTINCT e.task AS id FROM evidence e
+           WHERE e.scope=? AND e.body LIKE ? LIMIT 5`,
+          key,
+          `%${event.repository}%`,
+        ).catch(() => []);
+        if (matchedTasks.length) {
+          const instance = "gh" + event.digest.slice(0, 12);
+          await storeNotifications(
+            key,
+            sub.ownerWallet,
+            matchedTasks.map((t) => ({ task: t.id, kind: "submission" as const, instance })),
+          ).catch(() => undefined);
+        }
+      }
+    }
+    return reply({ stored }, 202);
   } catch { return reply({ error: "Event storage is unavailable." }, 503); }
 }
 

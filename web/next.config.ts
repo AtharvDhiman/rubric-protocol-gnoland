@@ -2,11 +2,12 @@ import path from "node:path";
 import type { NextConfig } from "next";
 const browserPolicy = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' chrome-extension: moz-extension:",
+  "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' chrome-extension: moz-extension: https://cdn.jsdelivr.net",
+  "worker-src 'self' blob:",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "font-src 'self'",
-  "connect-src 'self' https://rpc.onyx.testnets.gno.land https://gno.rpc.testnet.cumulo.me http://127.0.0.1:26657",
+  "connect-src 'self' https://rpc.onyx.testnets.gno.land https://gno.rpc.testnet.cumulo.me http://127.0.0.1:26657 https://cdn.jsdelivr.net https://tessdata.projectnaptha.com",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",

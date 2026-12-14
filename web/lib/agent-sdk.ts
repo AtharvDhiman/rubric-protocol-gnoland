@@ -22,29 +22,66 @@ export function prepareAgentSubmission(id: string, input: string) {
   return { content, args: [id, hashSubmissionHex(content)] as [string, string] };
 }
 
+export class RubricSdkError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly code: string = "RUBRIC_REQUEST_ERROR",
+  ) {
+    super(message);
+    this.name = "RubricSdkError";
+  }
+}
+
 export class RubricClient {
   readonly origin: string;
+  private readonly timeoutMs: number;
+  private readonly maxRetries: number;
 
   constructor(
     origin: string,
     private readonly fetcher: typeof fetch = fetch,
+    options: { timeoutMs?: number; maxRetries?: number } = {},
   ) {
     const url = new URL(origin);
     const loopback = ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname);
     if (url.protocol !== "https:" && !(url.protocol === "http:" && loopback))
       throw new Error("Use HTTPS or the local validator application.");
     this.origin = url.origin;
+    this.timeoutMs = options.timeoutMs ?? 20_000;
+    this.maxRetries = Math.min(3, Math.max(0, options.maxRetries ?? 2));
   }
 
   private async request<T>(path: string, init?: RequestInit) {
-    const response = await this.fetcher(this.origin + path, {
-      redirect: "error",
-      signal: AbortSignal.timeout(20_000),
-      ...init,
-    });
-    const body = await response.json();
-    if (!response.ok) throw new Error(body.error || "Rubric request failed.");
-    return body as T;
+    const method = (init?.method ?? "GET").toUpperCase();
+    const canRetry = method === "GET";
+    let lastError: unknown;
+    for (let attempt = 0; attempt <= (canRetry ? this.maxRetries : 0); attempt++) {
+      try {
+        const response = await this.fetcher(this.origin + path, {
+          redirect: "error",
+          signal: AbortSignal.timeout(this.timeoutMs),
+          ...init,
+        });
+        const body = await response.json();
+        if (!response.ok) {
+          const err = new RubricSdkError(body.error || "Rubric request failed.", response.status);
+          if (canRetry && [429, 502, 503, 504].includes(response.status) && attempt < this.maxRetries) {
+            lastError = err;
+            await new Promise((r) => setTimeout(r, 150 * 2 ** attempt));
+            continue;
+          }
+          throw err;
+        }
+        return body as T;
+      } catch (err) {
+        lastError = err;
+        if (err instanceof RubricSdkError) throw err;
+        if (!canRetry || attempt >= this.maxRetries) throw err;
+        await new Promise((r) => setTimeout(r, 150 * 2 ** attempt));
+      }
+    }
+    throw lastError instanceof Error ? lastError : new Error("Rubric request failed.");
   }
 
   discover(cursor?: string) {
@@ -198,5 +235,60 @@ export class RubricClient {
     // The wallet adapter must obtain approval or enforce the caller's bounded policy.
     const receipt = await wallet.submit({ network, method: "SubmitWork", args, amount: 0 });
     return { id, content, hash: args[1], transactionHash: transactionHash(receipt) };
+  }
+
+  getVerifierOverview(wallet?: string) {
+    if (wallet && !addressPattern.test(wallet)) throw new Error("Invalid verifier wallet.");
+    const qs = wallet ? "?wallet=" + wallet : "";
+    return this.request<{ version: string | null; network: CircuitNetwork; verifiers: unknown[]; pendingAssignments: unknown[] }>(
+      "/api/v2/verifiers" + qs,
+    );
+  }
+
+  getAgentScheduler(wallet?: string) {
+    if (wallet && !addressPattern.test(wallet)) throw new Error("Invalid agent wallet.");
+    const qs = wallet ? "?wallet=" + wallet : "";
+    return this.request<{ capabilities: string[]; matchedBounties: unknown[]; jobs: unknown[]; executions: unknown[]; performance: unknown[] }>(
+      "/api/v2/agents/jobs" + qs,
+    );
+  }
+
+  getProviderHealth() {
+    return this.request<{ providers: unknown[]; circuitBreakers: unknown[]; telemetry: unknown[] }>("/api/v2/ai/providers");
+  }
+
+  getRiskAnalysis(options: { wallet?: string; types?: string[]; from?: string; to?: string } = {}) {
+    if (options.wallet && !addressPattern.test(options.wallet)) throw new Error("Invalid wallet address.");
+    const params = new URLSearchParams();
+    if (options.wallet) params.set("wallet", options.wallet);
+    if (options.types?.length) params.set("types", options.types.join(","));
+    if (options.from) params.set("from", options.from);
+    if (options.to) params.set("to", options.to);
+    return this.request<{ coverage: unknown; graph: unknown; observations: unknown[]; policy: unknown }>(
+      "/api/v2/risk?" + params.toString(),
+    );
+  }
+
+  inspectManifestAvailability(taskId: string) {
+    if (!taskId || taskId.length > 64) throw new Error("Invalid task identifier.");
+    return this.request<unknown>("/api/v2/evidence/manifests?task=" + encodeURIComponent(taskId));
+  }
+
+  exportPortableArchive(taskId: string, publicOnly = false) {
+    if (!taskId || taskId.length > 64) throw new Error("Invalid task identifier.");
+    return this.request<unknown>(
+      `/api/v2/evidence/manifests?task=${encodeURIComponent(taskId)}&export=1${publicOnly ? "&public=1" : ""}`,
+    );
+  }
+
+  getPodiumRankings(category?: string) {
+    const qs = category ? "?category=" + encodeURIComponent(category) : "";
+    return this.request<{ formulaVersion: string; entries: unknown[]; coverage: unknown }>("/api/v2/podium" + qs);
+  }
+
+  getTelemetryMetrics(days = 7, category?: string) {
+    const params = new URLSearchParams({ days: String(days) });
+    if (category) params.set("category", category);
+    return this.request<unknown>("/api/v2/metrics?" + params.toString());
   }
 }

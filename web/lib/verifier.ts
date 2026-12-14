@@ -104,7 +104,7 @@ export interface SubmissionInput {
   workerAddress: string;
 }
 
-const ClauseRulingSchema = z.strictObject({
+export const ClauseRulingSchema = z.strictObject({
   index: z
     .number()
     .int()
@@ -123,7 +123,7 @@ const ClauseRulingSchema = z.strictObject({
     ),
 });
 
-const JudgePayloadSchema = z.strictObject({
+export const JudgePayloadSchema = z.strictObject({
   clauses: z
     .array(ClauseRulingSchema).max(8)
     .describe("Exactly one ruling per clause, in clause order."),
@@ -224,7 +224,7 @@ export interface VerdictResult {
 // Prompt
 // ---------------------------------------------------------------------------
 
-const SYSTEM_PROMPT = `You are the adjudicator for Rubric, an escrow protocol. Your ruling directly releases or refunds real money, so it must be defensible.
+export const SYSTEM_PROMPT = `You are the adjudicator for Rubric, an escrow protocol. Your ruling directly releases or refunds real money, so it must be defensible.
 
 THE CLAUSES ARE THE ONLY AUTHORITY.
 The poster and the worker both agreed to a numbered list of clauses before any work began. The clauses were cryptographically sealed on a blockchain at that moment and cannot have changed since. You rule on the submission against those clauses and against nothing else.
@@ -279,7 +279,7 @@ Report honest confidence, 0-100. Use a low number when the submission is ambiguo
 
 An empty or content-free submission fails every clause it was supposed to satisfy.`;
 
-function buildUserMessage(
+export function buildUserMessage(
   rubric: RubricInput,
   submission: SubmissionInput,
   nonce: string
@@ -309,7 +309,7 @@ Rule on each of the ${rubric.clauses.length} clauses by index, then give your ov
  * they cannot write a line that closes the untrusted block early and smuggles
  * text into the instruction region.
  */
-function makeNonce(): string {
+export function makeNonce(): string {
   const bytes = new Uint8Array(9);
   globalThis.crypto.getRandomValues(bytes);
   return Array.from(bytes)
@@ -547,7 +547,7 @@ async function askGemini(
  * how the previous endpoint failed, and a judge that holds every task because of
  * three backticks is a bad way to find that out again.
  */
-function stripCodeFence(text: string): string {
+export function stripCodeFence(text: string): string {
   const trimmed = text.trim();
   if (!trimmed.startsWith("```")) return trimmed;
   return trimmed
@@ -770,7 +770,7 @@ export async function runVerdict(
 
 }
 
-function exactCheck(clause: string, index: number, content: string): ClauseRuling | null {
+export function exactCheck(clause: string, index: number, content: string): ClauseRuling | null {
   const prefix = "Contains exact text: ";
   if (!clause.startsWith(prefix)) return null;
   const value = clause.slice(prefix.length).trim();
