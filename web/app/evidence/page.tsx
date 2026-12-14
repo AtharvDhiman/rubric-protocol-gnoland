@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { DashboardHeader } from "@/components/DashboardHeader";
 import { artifactLimit, artifactManifest, buildArtifactManifest, type Manifest } from "@/lib/artifact-data";
+import { publicRepository } from "@/lib/public-demo";
 
 export default function EvidenceLab() {
   const [report, setReport] = useState<Manifest | null>(null);
@@ -69,6 +70,7 @@ export default function EvidenceLab() {
           <button className="button primary" type="submit" disabled={busy}>{busy ? "Inspecting…" : "Inspect locally"}</button>
         </form>
         {error && <p role="alert">{error}</p>}
+        <a href={publicRepository + "/blob/main/docs/EVIDENCE_ENGINE.md"}>Read the local OCR and isolated website instructions</a>
         <h3>Use CSV in sealed criteria</h3>
         <p>Enter the original CSV text as the submission. The rubric may use exact column names, uniqueness, a minimum row count or an inclusive numeric range.</p>
         <ul>

@@ -8,5 +8,22 @@ The approved Onyx realm remains `gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj
 - Deployment transaction `bcc74adcdfaec908a0019457c56f67a69edd40678fa0ed065f62bd19feb11177`, with **69,275,038 gas**, **86,267 bytes** of state deposit and **8,826,700 test micro-GNOT** total charged.
 - Native evidence checks independently matched the typed deployment transaction to the active package, read the sealed 200 basis point fee, and hashed the deployed source file as `5ac75f55a3794435db558ac5fabcfd6e044f0a2c3e6d55657c5b08c2d90f7230`.
 - A separate native consumer uploaded at block **1112** and directly read statistics from the local v22 package via a Gno import. The package uses the same native query interface as v23.
+- The majority-governed native consumer deployed against v23 at block **1330**. Two independent committee signatures approved a real local payout. One vote preserved the pending state, and the realm rejected an outsider, an incorrect verdict commitment and a repeat vote.
 
 The candidate version marker is exposed through the workflow API. Frontend writes remain gated to a compatible configured realm. Release validation never requires modifying the approved original package.
+
+## Hosted release
+
+Git revision `f916219` received a successful [Vercel production deployment](https://vercel.com/ayushdhiman9997-8957s-projects/rubric-protocol-gnoland/2ockytDPyACNaYSY6N5wzJAjkD5X). Its [Verify workflow](https://github.com/AtharvDhiman/rubric-protocol-gnoland/actions/runs/49263821535) passed both jobs. Hosted smoke tests confirmed new pages on Chrome desktop and Firefox mobile, Neon connectivity, isolated wallet sessions, the original Onyx realm and a fresh reference for the earlier payout.
+
+The live public GitHub webhook acknowledged a signed ping and a real completed CI workflow, both with HTTP 202. Its public feed returned the recorded workflow link from Neon. [GitHub feed](https://rubric-protocol-gnoland.vercel.app/api/v2/github/events?repo=AtharvDhiman/rubric-protocol-gnoland)
+
+## Reproduce a local deployment
+
+Use a running local Gno node and a funded development key. Set `GNOROOT` to the matching Gno source directory and put `gno`, `gnokey`, `curl` and `node` on PATH.
+
+```bash
+RUBRIC_DEV_VERSION=v23 bash scripts/deploy-realm.sh dev http://127.0.0.1:26657 key-name g1YOURLOCALADDRESS
+```
+
+Configure the app's `RUBRIC_REALM` to the resulting path and run the test scripts in `web/scripts`. The observed gas and deposit above apply to the measured local validator.

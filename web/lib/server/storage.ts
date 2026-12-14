@@ -5,7 +5,7 @@ import { dirname, resolve } from "node:path";
 import { Pool, types } from "pg";
 import { randomUUID } from "node:crypto";
 import type { AgentListing, AgentProfile } from "../agent-profile";
-import { activityRetention, defaultActivityPreferences, type ActivityKind, type ActivityPreferences, type Notice } from "../activity";
+import { activityRetention, defaultActivityPreferences, type ActivityPreferences, type Notice, type NoticeInput } from "../activity";
 import type { VerificationTrace, VerdictResult } from "../verifier";
 
 type RecordKind = "rubric" | "submission" | "verdict" | "hold" | "workflow";
@@ -307,14 +307,14 @@ export function saveNotificationPreferences(scope: string, wallet: string, prefe
   );
 }
 
-export async function storeNotifications(scope: string, wallet: string, notices: { task: string; kind: ActivityKind }[]) {
+export async function storeNotifications(scope: string, wallet: string, notices: NoticeInput[]) {
   const now = Date.now();
   await run("DELETE FROM wallet_notifications WHERE scope=? AND wallet=? AND delivered_at<?", scope, wallet, now - activityRetention);
   if (!notices.length) return 0;
   return run(
     "INSERT INTO wallet_notifications (scope,wallet,id,task,kind,delivered_at) VALUES " +
     notices.map(() => "(?,?,?,?,?,?)").join(",") + " ON CONFLICT DO NOTHING",
-    ...notices.flatMap(({ task, kind }) => [scope, wallet, task + ":" + kind, task, kind, now]),
+    ...notices.flatMap(({ task, kind, instance }) => [scope, wallet, [task, kind, instance].filter(Boolean).join(":"), task, kind, now]),
   );
 }
 

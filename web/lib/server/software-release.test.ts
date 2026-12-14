@@ -14,6 +14,8 @@ import { runVerification } from "./verification-policy";
 import type { Task } from "../circuit";
 import { checkJsonCriterion } from "../v2-evidence";
 import { addPackageCreator } from "./gno-evidence";
+import { candidateNotices, defaultActivityPreferences } from "../activity";
+import type { Workflow } from "../workflow";
 
 const a = "g1r95r4puygzu4ktlxml797y85mmf367ysflkwxm";
 const b = "g1dpw937a3552us73u9e4mw6ltuw87ejat8hzmx0";
@@ -149,5 +151,17 @@ describe("software release boundaries", () => {
     expect(addPackageCreator(tx, name)).toBe(a);
     expect(addPackageCreator(tx, "gno.land/r/demo/other")).toBeNull();
     expect(() => addPackageCreator(tx.subarray(0, 5), name)).toThrow();
+  });
+
+  it("delivers reservation notices only to the selected wallet and expiration to its parties", () => {
+    const task: Task = {
+      id, poster: a, worker: "", signer: "", rubricHash: "b".repeat(64), submissionHash: "", holdHash: "", verdictHash: "",
+      amount: 100000, deadline: 4000, decidedAt: 0, confidence: 0, status: "OPEN", method: "",
+    };
+    const workflow: Workflow = { mode: "invitation", selected: b, reservedUntil: 3000, accepted: true, revisionUntil: 0,
+      reviewUntil: 4500, revisionReasons: "", maxRevisions: 0, applications: [], revisions: [], shares: [], teamAccepted: [] };
+    expect(candidateNotices(task, workflow, null, c, defaultActivityPreferences, 2000)).toEqual([]);
+    expect(candidateNotices(task, workflow, null, b, defaultActivityPreferences, 2000)).toEqual([{ task: id, kind: "assigned", instance: "3000" }]);
+    expect(candidateNotices(task, workflow, null, a, defaultActivityPreferences, 3000)[0].kind).toBe("reservation_expired");
   });
 });

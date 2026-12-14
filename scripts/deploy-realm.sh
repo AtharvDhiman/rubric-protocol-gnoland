@@ -12,6 +12,7 @@ key=$3
 address=$4
 mode=${5:-}
 onyx_version=${RUBRIC_ONYX_VERSION:-}
+dev_version=${RUBRIC_DEV_VERSION:-}
 gas_wanted=60000000
 gas_fee=200000
 max_deposit=10000000
@@ -20,7 +21,14 @@ if [[ ! $address =~ ^g1[023456789acdefghjklmnpqrstuvwxyz]{38}$ ]]; then
   exit 2
 fi
 case "$chain" in
-  dev) ;;
+  dev)
+    if [[ -n $dev_version ]]; then
+      [[ $dev_version =~ ^v([2-9]|[1-9][0-9]{1,3})$ ]] || { echo "Use a version from v2 to v9999." >&2; exit 2; }
+      [[ ${remote%/} =~ ^http://(127\.0\.0\.1|localhost):[1-9][0-9]{0,4}$ ]] ||
+        { echo "Use a loopback RPC for a local versioned package." >&2; exit 2; }
+      gas_wanted=85000000
+    fi
+    ;;
   onyx-1)
     if [[ $address == g1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsqf5 ]]; then
       echo "Use a dedicated Onyx deployment key." >&2
@@ -31,6 +39,7 @@ case "$chain" in
       [[ ${remote%/} == https://rpc.onyx.testnets.gno.land ]] ||
         { echo "Use the official Onyx RPC for a versioned candidate." >&2; exit 2; }
       mode=${mode:---check}
+      gas_wanted=85000000
       case "$mode" in
         --check|--simulate|--broadcast) ;;
         *) echo "Choose --check, --simulate, or --broadcast." >&2; exit 2 ;;
@@ -77,6 +86,9 @@ root=$(cd -- "$(dirname -- "$0")/.." && pwd)
 pkg="gno.land/r/$address/proofcircuit"
 if [[ $chain == onyx-1 && -n $onyx_version ]]; then
   pkg="$pkg/$onyx_version"
+fi
+if [[ $chain == dev && -n $dev_version ]]; then
+  pkg="$pkg/$dev_version"
 fi
 stage=$(mktemp -d)
 trap 'rm -f "$stage/proofcircuit.gno" "$stage/gnomod.toml"; rmdir "$stage"' EXIT

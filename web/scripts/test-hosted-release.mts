@@ -1,0 +1,87 @@
+import assert from "node:assert/strict";
+import { chromium, firefox } from "playwright";
+import { secp256k1 } from "@noble/curves/secp256k1.js";
+import { ripemd160 } from "@noble/hashes/legacy.js";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { base64, bech32 } from "@scure/base";
+import { parseBundle, verifyChainReference, transfers } from "../lib/proof";
+import { canonicalBytes, signDoc } from "../lib/signed-review";
+
+const origin = "https://rubric-protocol-gnoland.vercel.app";
+const proofId = "c9290d29d5304349a18bd709e74a9262";
+const publicReads = [
+  "/api/v2/agents", "/api/v2/metrics?days=7", "/api/v2/podium", "/api/v2/recommendations",
+  "/api/v2/github/events?repo=AtharvDhiman/rubric-protocol-gnoland",
+];
+const privateReads = ["/api/v2/activity", "/api/v2/teams", "/api/v2/runs?id=" + proofId];
+const pages = ["/", "/workbench", "/garage", "/evidence", "/workflows", "/activity", "/teams", "/telemetry",
+  "/podium", "/developers", "/pit-wall", "/proof", "/proof/" + proofId];
+
+const headers = { Origin: origin, "Content-Type": "application/json" };
+const response = await fetch(origin + "/api/circuit/health", { signal: AbortSignal.timeout(20000) });
+const health = await response.json();
+assert.equal(response.status, 200);
+assert.equal(health.database, "connected");
+assert.equal(health.network, "onyx-1");
+assert.equal(health.callable, true);
+assert.equal(health.realmStatus, "active");
+
+for (const pathname of publicReads) {
+  const result = await fetch(origin + pathname, { signal: AbortSignal.timeout(20000) });
+  assert.equal(result.status, 200, pathname);
+  assert.match(result.headers.get("content-type") ?? "", /application\/json/);
+}
+
+const bundle = parseBundle((await fetch(origin + "/api/proof?id=" + proofId).then(r => r.json())).proof);
+assert.ok(bundle);
+const confirmed = await fetch(origin + "/api/proof?id=" + proofId + "&verify=1").then(r => r.json());
+assert.ok(verifyChainReference(bundle, confirmed.reference).verified);
+assert.deepEqual(transfers(bundle), { fee: 2000, payout: 98000, refund: 0 });
+
+for (const [engine, width] of [[chromium, 1440], [firefox, 390]] as const) {
+  const browser = await engine.launch(engine === chromium ? { channel: "chrome" } : {});
+  try {
+    const context = await browser.newContext({ viewport: { width, height: 850 }, reducedMotion: "reduce" });
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on("pageerror", issue => errors.push(issue.message));
+    for (const path of pages) {
+      const result = await page.goto(origin + path, { waitUntil: "domcontentloaded" });
+      assert.equal(result?.status(), 200, path);
+      await page.locator("h1").first().waitFor();
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), path + " horizontal overflow");
+    }
+    assert.deepEqual(errors, []);
+    for (const pathname of privateReads) assert.equal((await context.request.get(origin + pathname)).status(), 401, pathname);
+    if (engine === chromium) {
+      const key = secp256k1.utils.randomSecretKey();
+      const pub = secp256k1.getPublicKey(key);
+      const wallet = bech32.encode("g", bech32.toWords(ripemd160(sha256(pub))));
+      const api = origin + "/api/v2/session";
+      const challenge = await (await context.request.post(api, { headers, data: { action: "challenge", wallet } })).json();
+      const signed = signDoc(health.network, origin, wallet, challenge.data, challenge.purpose);
+      const proof = {
+        signed, signature: {
+          pubKey: { typeUrl: "/tm.PubKeySecp256k1", value: base64.encode(pub) },
+          signature: base64.encode(secp256k1.sign(canonicalBytes(signed), key)),
+        },
+      };
+      const data = { action: "sign-in", wallet, nonce: challenge.nonce, expires: challenge.expires, proof };
+      assert.equal((await context.request.post(api, { headers, data })).status(), 200);
+      try {
+        assert.equal((await context.request.post(api, { headers, data })).status(), 403);
+        const cookie = (await context.cookies()).find(entry => entry.name === "__Host-rubric_session");
+        assert.ok(cookie?.secure && cookie.httpOnly && cookie.sameSite === "Strict");
+        assert.equal((await context.request.get(origin + "/api/v2/activity")).status(), 200);
+        assert.equal((await context.request.get(origin + "/api/v2/runs?id=" + proofId)).status(), 404);
+      } finally {
+        assert.equal((await context.request.post(api, { headers, data: { action: "sign-out" } })).status(), 200);
+      }
+      assert.equal((await context.request.get(origin + "/api/v2/activity")).status(), 401);
+    }
+    console.log(`PASS live ${engine.name()} at ${width}px, public API, hosted routes and private access checks`);
+  } finally {
+    await browser.close();
+  }
+}
+console.log("PASS confirmed existing Onyx proof and connected Neon production backend");

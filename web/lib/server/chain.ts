@@ -122,7 +122,15 @@ export const getTask = (id: string) => render(`task/${id}`, taskSchema.nullable(
 export const getWorkflow = (id: string) => render(`workflow/${id}`, workflowSchema.nullable());
 export const getMilestones = (id: string) => render(`milestones/${id}`, projectSchema.nullable());
 export const getPanel = (id: string) => render(`panel/${id}`, panelSchema.nullable());
-export const workflowVersion = () => render("workflow-version", z.literal("rubric-workflow-v1")).catch(() => null);
+let capabilityCache: { key: string; until: number; result: Promise<"rubric-workflow-v1" | null> } | undefined;
+export function workflowVersion() {
+  const key = scope();
+  if (capabilityCache?.key !== key || capabilityCache.until < Date.now()) {
+    capabilityCache = { key, until: Date.now() + 15000,
+      result: render("workflow-version", z.literal("rubric-workflow-v1")).catch(() => null) };
+  }
+  return capabilityCache.result;
+}
 export const getPanelVerdict = (id: string) => render("panelverdict/" + id, z.unknown());
 export const getTasks = (offset: number) => render(`list/${offset}`, z.array(taskSchema).max(12));
 export const getSettings = () => render("config", configSchema);

@@ -1,7 +1,7 @@
 import * as z from "zod";
-import { activityPreferences, noticeId, taskNotices } from "@/lib/activity";
+import { activityPreferences, candidateNotices, noticeId, taskNotices } from "@/lib/activity";
 import { readBoundedJson } from "@/lib/server/bounded-json";
-import { scope } from "@/lib/server/chain";
+import { chainTime, getPanel, getWorkflow, scope, workflowVersion } from "@/lib/server/chain";
 import { throttle } from "@/lib/server/request-policy";
 import { currentWalletSession, sessionMutationError } from "@/lib/server/session";
 import {
@@ -69,6 +69,20 @@ export async function POST(request: Request) {
     const notices = taskNotices(mine.tasks, receipts, wallet, preferences, now);
     for (const page of matches) for (const task of page.tasks) {
       if (task.poster !== wallet && task.deadline * 1000 > now) notices.push({ task: task.id, kind: "match" });
+    }
+    if (await workflowVersion()) {
+      const nowChain = await chainTime();
+      const [open, disputes] = await Promise.all([
+        taskPage(key, { status: "OPEN", limit: 12 }), taskPage(key, { status: "DISPUTED", limit: 6 }),
+      ]);
+      const candidates = [...new Map([...mine.tasks, ...open.tasks, ...disputes.tasks]
+        .filter(task => task.participation || task.panelSize).map(task => [task.id, task])).values()].slice(0, 16);
+      for (let offset = 0; offset < candidates.length; offset += 4) {
+        const noticesForTasks = await Promise.all(candidates.slice(offset, offset + 4).map(async task =>
+          candidateNotices(task, task.participation ? await getWorkflow(task.id) : null,
+            task.panelSize ? await getPanel(task.id) : null, wallet, preferences, nowChain)));
+        notices.push(...noticesForTasks.flat());
+      }
     }
     const added = await storeNotifications(key, wallet, notices);
     return reply({ added });

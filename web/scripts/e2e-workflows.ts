@@ -6,6 +6,7 @@ import { keyAddress, runKey, verifierKey, type KeyNames } from "../lib/server/gn
 import { transactionHash, type CircuitNetwork, type RealmConfig } from "../lib/circuit";
 import { parseBundle, verifyChainReference } from "../lib/proof";
 import type { Workflow } from "../lib/workflow";
+import { RubricClient } from "../lib/agent-sdk";
 
 const base = process.env.WORKFLOW_E2E_ORIGIN || "http://127.0.0.1:3124";
 const id = () => randomBytes(16).toString("hex");
@@ -130,6 +131,10 @@ async function main() {
   assert.equal((await workflow(team)).teamAccepted.length, 2);
   await assert.rejects(call(poster, "CancelBounty", [team]));
   await assert.rejects(call(partner, "SubmitWork", [team, original]));
+  const client = new RubricClient(base);
+  const prepared = await client.prepareCsvTask(team, first);
+  assert.deepEqual(prepared.args, [team, original]);
+  assert.ok(prepared.checks.every(row => row.status === "pass"));
   await publish("submission", team, first, await call(worker, "SubmitWork", [team, original]));
   await assert.rejects(call(partner, "RecordHold", [team, original, hash]));
   const initial = await Promise.all([funds(worker.address), funds(partner.address)]);
