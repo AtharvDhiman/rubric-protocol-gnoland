@@ -12,7 +12,7 @@ const links = [
   { href: "/proof", label: "Proof Explorer" },
   { href: "/workbench", label: "Workbench" },
   { href: "/activity", label: "Activity" },
-  { href: "/circuit?view=stats", label: "Telemetry" },
+  { href: "/telemetry", label: "Telemetry" },
 ];
 
 export function SiteHeader() {

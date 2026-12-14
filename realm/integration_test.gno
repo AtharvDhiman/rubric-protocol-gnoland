@@ -160,7 +160,13 @@ func TestExactTeamSplitAndIndependentReview(cur realm, t *testing.T) {
 	if canSubmitForWorkflow(lookup(id).workflow, partner, now) || independentHolder(partner, lookup(id)) {
 		t.Fatal("the non-lead beneficiary cannot submit or review the team’s work")
 	}
+	setTestActor(partner, now)
+	SetTeamAcceptance(cross(cur), id, true)
 	setTestActor(worker, now)
+	SetTeamAcceptance(cross(cur), id, true)
+	if canCancel(lookup(id), poster, now) {
+		t.Fatal("the poster cannot cancel a fully accepted team’s escrow")
+	}
 	SubmitWork(cross(cur), id, digest)
 	setTestActor(testAdmin, now)
 	RecordVerdict(cross(cur), id, digest, digest, true, 100)

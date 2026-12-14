@@ -11,6 +11,9 @@ const refPattern = new RegExp(
 );
 const repositoryRule = new RegExp(`^GitHub repository (at commit|file): (${repository})(?: (.+))?$`);
 const commitReference = new RegExp(`^GitHub repository: https://github\\.com/(${repository})/tree/([a-f0-9]{40})$`, "m");
+const releaseRule = new RegExp(`^GitHub release: (${repository}) ([A-Za-z0-9_.-]{1,64})$`);
+const artifactRule = new RegExp(`^GitHub workflow artifact: (${repository}) ([A-Za-z0-9_.-]{1,90})$`);
+const workflowReference = new RegExp(`^GitHub workflow: https://github\\.com/(${repository})/actions/runs/([1-9][0-9]{0,15})$`, "m");
 const sha = z.string().regex(/^[a-f0-9]{40}$/);
 const issueReference = new RegExp("^https://github\\.com/(" + repository + ")/issues/([1-9][0-9]{0,8})$");
 const pullSchema = z.object({
@@ -83,6 +86,31 @@ export async function githubCriteria(clauses: string[], submission: string, fetc
     });
   };
   const pinned = commitReference.exec(submission);
+  const run = workflowReference.exec(submission);
+  for (const [index, clause] of clauses.entries()) {
+    const release = releaseRule.exec(clause);
+    const artifact = artifactRule.exec(clause);
+    if (index > 7 || !release && !artifact) continue;
+    const rule = (release ?? artifact)!;
+    if (rule[1].split("/").some(part => part === "." || part === "..") || [".", ".."].includes(rule[2])) continue;
+    const base = "/repos/" + rule[1];
+    try {
+      if (release) {
+        const url = `https://github.com/${rule[1]}/releases/tag/${rule[2]}`;
+        if (!submission.split(/\r?\n/).includes("GitHub release: " + url)) throw new Error();
+        const item = await publicGitHub(base + "/releases/tags/" + encodeURIComponent(rule[2]),
+          z.object({ draft: z.boolean(), tag_name: z.string() }), fetcher);
+        if (item.draft || item.tag_name !== rule[2]) throw new Error();
+        set(index, "pass", "GitHub confirms the exact published release tag.", url);
+      } else {
+        if (!run || run[1].toLowerCase() !== rule[1].toLowerCase()) throw new Error();
+        const item = await publicGitHub(base + "/actions/runs/" + run[2] + "/artifacts?per_page=30",
+          z.object({ artifacts: z.array(z.object({ expired: z.boolean(), name: z.string() })).max(30) }), fetcher);
+        if (!item.artifacts.some(entry => entry.name === rule[2] && !entry.expired)) throw new Error();
+        set(index, "pass", "GitHub confirms the named nonexpired artifact metadata.", `https://github.com/${rule[1]}/actions/runs/${run[2]}`);
+      }
+    } catch { set(index, "uncertain", "The public release or workflow artifact metadata could not be confirmed."); }
+  }
   let verifiedCommit: Promise<{ sha: string }> | undefined;
   for (const { index, rule } of sealedRepositoryRules) {
     if (!rule) continue;

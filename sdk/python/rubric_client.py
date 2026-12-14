@@ -46,6 +46,17 @@ class RubricClient:
             raise ValueError("Invalid Gno wallet address.")
         return self._read("/api/v2/passport", {"wallet": wallet})["passport"]
 
+    def workflow(self, bounty_id):
+        return self._read("/api/v2/workflows", {"id": _bounty_id(bounty_id)}).get("workflow")
+
+    def milestones(self, project_id):
+        return self._read("/api/v2/workflows", {"project": _bounty_id(project_id)}).get("project")
+
+    def podium(self, category=None):
+        if category is not None and category not in ("Labeling", "Code", "Content", "Verification"):
+            raise ValueError("Invalid category.")
+        return self._read("/api/v2/podium", {"category": category} if category else {})
+
 
 def _bounty_id(value):
     if not re.fullmatch(r"[a-f0-9]{32}", value):

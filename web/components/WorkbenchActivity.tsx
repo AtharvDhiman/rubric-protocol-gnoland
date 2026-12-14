@@ -2,14 +2,16 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { addressPattern, gnot, type TaskView } from "@/lib/circuit";
+import { addressPattern, gnot } from "@/lib/circuit";
 import { categories } from "@/lib/hash";
-import { recommendBounties } from "@/lib/recommendations";
+import { requestJson } from "@/lib/wallet-web";
+
+type Recommendation = { id: string; title: string; amount: number; reasons: string[] };
 
 export function WorkbenchActivity() {
   const [category, setCategory] = useState("");
   const [phrase, setPhrase] = useState("");
-  const [pool, setPool] = useState<{ tasks: TaskView[]; now: number } | null>(null);
+  const [pool, setPool] = useState<Recommendation[] | null>(null);
   const [marketStatus, setMarketStatus] = useState("");
   const [wallet, setWallet] = useState("");
   const [watching, setWatching] = useState("");
@@ -20,14 +22,13 @@ export function WorkbenchActivity() {
 
   async function find(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setMarketStatus("Loading the current bounty page…");
+    setMarketStatus("Finding eligible indexed bounties…");
     setPool(null);
     try {
-      const response = await fetch("/api/circuit?status=OPEN", { signal: AbortSignal.timeout(12000) });
-      const value = await response.json();
-      if (!response.ok || !value.ready || !Array.isArray(value.tasks)) throw new Error();
-      setPool({ tasks: value.tasks, now: value.serverTime });
-      setMarketStatus("Ranked the current public marketplace page using your selected filters.");
+      const query = new URLSearchParams({ ...(category ? { category } : {}), ...(phrase.trim() ? { q: phrase.trim() } : {}) });
+      const result = await requestJson<{ personalized: boolean; entries: Recommendation[] }>("/api/v2/recommendations?" + query);
+      setPool(result.entries);
+      setMarketStatus(result.personalized ? "Ranked with your signed-in wallet preferences and eligible history." : "Ranked public bounties with the selected filters.");
     } catch { setMarketStatus("The marketplace is currently unavailable."); }
   }
 
@@ -67,7 +68,6 @@ export function WorkbenchActivity() {
     };
   }, [watching]);
 
-  const suggestions = pool ? recommendBounties(pool.tasks, category, phrase, pool.now).slice(0, 6) : [];
   return <div className="task-detail">
     <section className="panel form">
       <h2>Find suitable bounties</h2>
@@ -75,19 +75,21 @@ export function WorkbenchActivity() {
         <label>Preferred category<select value={category} onChange={event => setCategory(event.target.value)}>
           <option value="">Any category</option>{categories.map(value => <option key={value}>{value}</option>)}
         </select></label>
-        <label>Skill or topic<input value={phrase} onChange={event => setPhrase(event.target.value)} maxLength={80} /></label>
+        <label>Title keyword<input value={phrase} onChange={event => setPhrase(event.target.value)} maxLength={80} /></label>
         <button className="button outline">Rank open bounties</button>
       </form>
       <p role="status">{marketStatus}</p>
-      {pool && (!suggestions.length ? <p>No eligible tasks on the current page.</p> : <ol>
-        {suggestions.map(({ task, reasons }) => <li key={task.id}>
-          <Link href={"/circuit?id=" + task.id}>{task.rubric?.title ?? task.id}</Link> · {gnot(task.amount)} GNOT
+      <Link href="/garage">Find available agents by category</Link>
+      {pool && (!pool.length ? <p>No eligible indexed bounties matched.</p> : <ol>
+        {pool.map(({ id, title, amount, reasons }) => <li key={id}>
+          <Link href={"/circuit?id=" + id}>{title}</Link> · {gnot(amount)} GNOT
           {reasons.length > 0 && <p>{reasons.join(" · ")}</p>}
         </li>)}
       </ol>)}
     </section>
     <section className="panel form">
       <h2>Activity Center</h2>
+      <Link href="/activity">Open private notifications and preferences</Link>
       <form className="form" onSubmit={event => {
         event.preventDefault();
         if (!addressPattern.test(wallet)) { setFeedStatus("Enter a valid Gno wallet address."); return; }

@@ -69,6 +69,7 @@ type bountyWorkflow struct {
 	revisionUntil         int64
 	revisions             []revisionEntry
 	splits                []paymentShare
+	teamAccepted          map[address]bool
 }
 
 type workerApplication struct {
@@ -212,6 +213,7 @@ func SealWorkflow(cur realm, id, rubric string, deadline, bounty int64, mode str
 		panic("team requires a sealed allocation")
 	}
 	if mode == "team" {
+		workflow.teamAccepted = make(map[address]bool)
 		parts := strings.Split(shares, ",")
 		if len(parts) < 2 || len(parts) > 5 {
 			panic("team must have two to five contributors")
@@ -259,6 +261,27 @@ func applicationIndex(w *bountyWorkflow, account address) int {
 		}
 	}
 	return -1
+}
+
+func teamReady(w *bountyWorkflow) bool {
+	for _, part := range w.splits {
+		if !w.teamAccepted[part.account] {
+			return false
+		}
+	}
+	return len(w.splits) > 0
+}
+
+func SetTeamAcceptance(cur realm, id string, accept bool) {
+	runtime.AssertOriginCall()
+	caller := actor(cur)
+	t := lookup(id)
+	w := t.workflow
+	if t.status != "OPEN" || time.Now().Unix() >= t.deadline || !onTeam(w, caller) || w.teamAccepted[caller] == accept {
+		panic("team consent is unavailable")
+	}
+	w.teamAccepted[caller] = accept
+	chain.Emit("SetTeamAcceptance", "id", id, "wallet", string(caller), "accepted", strconv.FormatBool(accept))
 }
 
 func openAssignment(t *task, now int64) *bountyWorkflow {
@@ -353,7 +376,7 @@ func canSubmitForWorkflow(w *bountyWorkflow, caller address, now int64) bool {
 		return true
 	}
 	if w.mode == "team" {
-		return w.splits[0].account == caller
+		return w.splits[0].account == caller && teamReady(w)
 	}
 	return w.accepted && w.selected == caller && now < w.reservedUntil
 }
@@ -533,7 +556,8 @@ func RecordVerdict(cur realm, id, submission, reasoning string, approved bool, c
 	revisionReview := t.workflow != nil && t.workflow.maxRevisions > 0
 	ai := t.status == "SUBMITTED" && !revisionReview && caller == verifier && caller != t.poster && caller != t.worker &&
 		!onTeam(t.workflow, caller)
-	human := t.status == "HELD" && (!revisionReview || caller != verifier && !revisionPending(t.workflow)) &&
+	human := t.status == "HELD" && (!revisionReview || caller != verifier &&
+		(!revisionPending(t.workflow) || !approved && time.Now().Unix() >= t.workflow.revisionUntil)) &&
 		independentReviewer(caller, t) && confidence == 100
 	dispute := t.status == "DISPUTED" && t.panel == nil && independentReviewer(caller, t) && confidence == 100
 	if (!ai && !human && !dispute) || t.submission != submission || !validHex(reasoning, 64) ||
@@ -768,7 +792,7 @@ func CancelBounty(cur realm, id string) {
 func canCancel(t *task, caller address, now int64) bool {
 	w := t.workflow
 	return caller == t.poster && t.status == "OPEN" && now < t.deadline &&
-		(w == nil || !w.accepted || now >= w.reservedUntil)
+		(w == nil || (!w.accepted || now >= w.reservedUntil) && !teamReady(w))
 }
 
 func Reclaim(cur realm, id string) {
@@ -1004,11 +1028,18 @@ func QueryWorkflow(id string) string {
 		revisions = append(revisions, `{"before":`+quote(entry.before)+`,"after":`+quote(entry.after)+
 			`,"reason":`+quote(entry.reason)+`,"detail":`+quote(entry.detail)+`,"reviewer":`+quote(string(entry.reviewer))+"}")
 	}
+	accepted := make([]string, 0, len(w.splits))
+	for _, part := range w.splits {
+		if w.teamAccepted[part.account] {
+			accepted = append(accepted, quote(string(part.account)))
+		}
+	}
 	return `{"mode":` + quote(w.mode) + `,"selected":` + quote(string(w.selected)) + `,"reservedUntil":` + number(w.reservedUntil) +
 		`,"accepted":` + strconv.FormatBool(w.accepted) + `,"revisionUntil":` + number(w.revisionUntil) +
 		`,"reviewUntil":` + number(t.deadline+grace) + `,"revisionReasons":` + quote(w.revisionReasons) +
 		`,"maxRevisions":` + strconv.Itoa(w.maxRevisions) + `,"applications":[` + strings.Join(apps, ",") +
-		`],"revisions":[` + strings.Join(revisions, ",") + `],"shares":` + sharesJSON(w.splits) + "}"
+		`],"revisions":[` + strings.Join(revisions, ",") + `],"shares":` + sharesJSON(w.splits) +
+		`,"teamAccepted":[` + strings.Join(accepted, ",") + "]}"
 }
 
 func sharesJSON(shares []paymentShare) string {

@@ -88,8 +88,8 @@ async function main() {
   const holdText = "Independent review required by the sealed revision policy.";
   await publish("hold", assignment, holdText, await call(reviewer, "RecordHold", [assignment, original, reviewHoldHash(holdText)]), reviewer.address);
   const feedback = "Include one more sample to clarify empty category coverage.";
-  await call(reviewer, "RequestRevision", [assignment, original, "evidence", hashSubmissionHex(feedback)]);
-  await json("/api/v2/workflows", { id: assignment, content: feedback });
+  const revisionRequest = await call(reviewer, "RequestRevision", [assignment, original, "evidence", hashSubmissionHex(feedback)]);
+  await json("/api/v2/workflows", { id: assignment, content: feedback, tx: revisionRequest });
   await assert.rejects(call(reviewer, "RecordVerdict", [assignment, original, hash, "true", "100"]));
   await assert.rejects(call(partner, "SubmitRevision", [assignment, revised]));
   await publish("submission", assignment, second, await call(worker, "SubmitRevision", [assignment, revised]));
@@ -111,6 +111,8 @@ async function main() {
   const archive = parseBundle((await json<{ proof: unknown }>("/api/proof?id=" + assignment)).proof);
   const current = await json<{ reference: unknown }>("/api/proof?verify=1&id=" + assignment);
   assert.ok(archive && verifyChainReference(archive, current.reference).verified);
+  assert.ok(archive.receipts.some(receipt => receipt.method === "RequestRevision"));
+  assert.ok(archive.receipts.some(receipt => receipt.method === "SubmitRevision"));
   console.log("PASS assignment, independent revision, previous evidence and confirmed final proof");
 
   const team = id();
@@ -118,6 +120,15 @@ async function main() {
   await assert.rejects(call(poster, "SealWorkflow", [team, hash, deadline, "1000001", "team", "0", "0", "", shares.replace("490001", "490000")], 1000001));
   await publish("rubric", team, rubric,
     await call(poster, "SealWorkflow", [team, hash, deadline, "1000001", "team", "0", "0", "", shares], 1000001));
+  await assert.rejects(call(worker, "SubmitWork", [team, original]));
+  await assert.rejects(call(reviewer, "SetTeamAcceptance", [team, "true"]));
+  await call(worker, "SetTeamAcceptance", [team, "true"]);
+  await call(partner, "SetTeamAcceptance", [team, "true"]);
+  await call(partner, "SetTeamAcceptance", [team, "false"]);
+  await assert.rejects(call(worker, "SubmitWork", [team, original]));
+  await call(partner, "SetTeamAcceptance", [team, "true"]);
+  assert.equal((await workflow(team)).teamAccepted.length, 2);
+  await assert.rejects(call(poster, "CancelBounty", [team]));
   await assert.rejects(call(partner, "SubmitWork", [team, original]));
   await publish("submission", team, first, await call(worker, "SubmitWork", [team, original]));
   await assert.rejects(call(partner, "RecordHold", [team, original, hash]));

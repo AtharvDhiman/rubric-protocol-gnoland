@@ -20,6 +20,7 @@ export const workflowSchema = z.strictObject({
     detail: hash, reviewer: address,
   })).max(3),
   shares: z.array(teamShare).max(5),
+  teamAccepted: z.array(address).max(5).default([]),
 });
 export type Workflow = z.infer<typeof workflowSchema>;
 

@@ -3,7 +3,7 @@ import { hashRubricHex, hashSubmissionHex, type Rubric } from "../hash";
 import { checkJsonCriterion, evidenceIdentifier, gnoPackagePath } from "../v2-evidence";
 import { runVerdict, type ClauseRuling, type VerificationFinding, type VerificationTrace } from "../verifier";
 import { network } from "./chain";
-import { confirmGnoEvent, livePackage, publicSourceDigest, publicStateValue } from "./gno-evidence";
+import { confirmGnoDeployment, confirmGnoEvent, livePackage, publicSourceDigest, publicStateValue } from "./gno-evidence";
 import { githubCriteria } from "./github-evidence";
 import { adapterVersion, checkCsvCriterion } from "../artifact-data";
 import { analyzeRequirements } from "../requirement-analysis";
@@ -20,7 +20,8 @@ async function gnoRuling(index: number, clause: string, submission: string) {
     const eventRule = /^Gno event: (\S+) (\S+)(?: ([A-Za-z_][A-Za-z0-9_]{0,63})=(.{1,140}))?$/.exec(clause);
     const sourceRule = /^Gno source SHA-256: (\S+) (\S+) ([a-f0-9]{64})$/.exec(clause);
     const stateRule = /^Gno state: (\S+) (\S+) (\S+) = (.{1,120})$/.exec(clause);
-    const [rule, path] = packageRule ?? eventRule ?? sourceRule ?? stateRule ?? [];
+    const deployRule = /^Gno deployment: (\S+)$/.exec(clause);
+    const [rule, path] = packageRule ?? eventRule ?? sourceRule ?? stateRule ?? deployRule ?? [];
     if (!rule || !path || !gnoPackagePath.test(path) || path.length > 220)
       return ruling(index, "uncertain", "The sealed Gno evidence rule has an unsupported format.");
     const lines = submission.split("\n").map(line => line.trim());
@@ -47,8 +48,13 @@ async function gnoRuling(index: number, clause: string, submission: string) {
         ? ruling(index, "pass", "The configured chain reports the sealed package as live.", JSON.stringify(result))
         : ruling(index, "uncertain", "The package is not callable on the configured chain.", JSON.stringify(result));
     }
-    const event = eventRule![2];
     const reference = lines.find(line => line.startsWith("Gno transaction: "))?.slice(17) ?? "";
+    if (deployRule && hashPattern.test(reference)) {
+      const receipt = await confirmGnoDeployment(path, reference);
+      return receipt ? ruling(index, "pass", "The transaction uploaded the exact currently live Gno package.", JSON.stringify(receipt))
+        : ruling(index, "uncertain", "The upload transaction and active package metadata did not match.");
+    }
+    const event = eventRule?.[2] ?? "";
     if (!evidenceIdentifier.test(event) || !hashPattern.test(reference))
       return ruling(index, "uncertain", "Provide a valid event name and a canonical Gno transaction hash.");
     const attribute = eventRule![3] ? { key: eventRule![3], value: eventRule![4] } : undefined;

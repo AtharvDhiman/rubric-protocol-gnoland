@@ -78,7 +78,7 @@ export function BountyWorkflows({ initialId }: { initialId: string }) {
       }
     } else if (evidence) {
       try {
-        await requestJson(endpoint, { payload: { id: task.id, content: evidence } });
+        await requestJson(endpoint, { payload: { id: task.id, content: evidence, ...(method === "RequestRevision" ? { tx } : {}) } });
       } catch {
         setNotice(`Transaction ${tx} sent. Republish its evidence text once the commitment is visible.`);
       }
@@ -252,9 +252,18 @@ export function BountyWorkflows({ initialId }: { initialId: string }) {
               <button type="button" className="button primary" disabled={busy} onClick={() => void run(() => execute("AcceptAssignment", []))}>Accept assignment</button>}
             {open && address && workflow.selected && (selected || poster && (!reserved || !workflow.accepted)) &&
               <button type="button" className="button outline" disabled={busy} onClick={() => void run(() => execute("ReleaseAssignment", []))}>Release reservation</button>}
-            {workflow.shares.length > 0 && <ul>{workflow.shares.map(share => <li key={share.wallet}>
-              <Link href={`/passport/${share.wallet}`}>{share.wallet}</Link> · {gnot(share.amount)} GNOT
-            </li>)}</ul>}
+            {workflow.shares.length > 0 && <>
+              <p>All invited contributors must accept their sealed shares before the lead can submit.</p>
+              <ul>{workflow.shares.map(share => <li key={share.wallet}>
+                <Link href={`/passport/${share.wallet}`}>{share.wallet}</Link> · {gnot(share.amount)} GNOT ·
+                {workflow.teamAccepted.includes(share.wallet) ? " accepted" : " awaiting consent"}
+              </li>)}</ul>
+              {open && workflow.shares.some(share => share.wallet === address) &&
+                <button className="button outline" type="button" disabled={busy} onClick={() => void run(() =>
+                  execute("SetTeamAcceptance", [String(!workflow.teamAccepted.includes(address))]))}>
+                  {workflow.teamAccepted.includes(address) ? "Withdraw team consent" : "Accept my team share"}
+                </button>}
+            </>}
             {workflow.maxRevisions > 0 && <>
               <h3>Revision history</h3>
               <p>{workflow.revisions.length} of {workflow.maxRevisions} requested · Revision by {timestamp(workflow.revisionUntil)} · Review by {timestamp(workflow.reviewUntil)}</p>

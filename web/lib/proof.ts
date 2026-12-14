@@ -10,8 +10,10 @@ import {
 import { hashRubricHex, hashSubmissionHex, hashVerdictHex, stableStringify } from "./hash";
 import { challengeHash, reviewHoldHash } from "./review";
 import { archivedReviewSchema, verifyArchivedReview } from "./signed-review";
+import { workflowSchema } from "./workflow";
 
 export const proofNoteLimit = 20;
+export const proofReceiptLimit = 16;
 
 const receiptSchema = z.object({
   task: z.string().max(32),
@@ -42,7 +44,8 @@ const bundleSchema = z.object({
     proposal: z.unknown().optional(),
     dispute: z.unknown().optional(),
   }),
-  receipts: z.array(receiptSchema).max(10),
+  receipts: z.array(receiptSchema).max(proofReceiptLimit),
+  workflow: workflowSchema.optional(),
   reviewActivity: z
     .array(archivedReviewSchema)
     .max(proofNoteLimit + 2)
@@ -121,7 +124,8 @@ const chainReferenceSchema = z.object({
   block: z.number().int().positive(),
   feeBps: z.number().int().min(0).max(10000),
   task: taskSchema,
-  receipts: z.array(receiptSchema).max(10),
+  receipts: z.array(receiptSchema).max(proofReceiptLimit),
+  workflow: workflowSchema.optional(),
 });
 
 export function verifyChainReference(bundle: ProofBundle, reference: unknown) {
@@ -132,7 +136,8 @@ export function verifyChainReference(bundle: ProofBundle, reference: unknown) {
     throw new Error("The configured chain or realm differs from this proof.");
   }
   const evidence = verifyBundle({ ...bundle, task: chain.task });
-  const stateMatches = chain.feeBps === bundle.feeBps && stableStringify(chain.task) === stableStringify(bundle.task);
+  const stateMatches = chain.feeBps === bundle.feeBps && stableStringify(chain.task) === stableStringify(bundle.task) &&
+    stableStringify(chain.workflow) === stableStringify(bundle.workflow);
   const receiptsMatch = bundle.receipts.every(saved => chain.receipts.some(current =>
     current.hash === saved.hash && current.method === saved.method && current.height === saved.height &&
     current.task === saved.task && current.time === saved.time && current.commitment === saved.commitment &&
@@ -140,7 +145,7 @@ export function verifyChainReference(bundle: ProofBundle, reference: unknown) {
   const task = chain.task;
   const required = [
     "Seal",
-    ...(task.submissionHash ? [chain.receipts.some(receipt => receipt.method === "SubmitRevision") ? "SubmitRevision" : "SubmitWork"] : []),
+    ...(task.submissionHash ? ["SubmitWork"] : []),
     ...(task.holdHash ? ["RecordHold"] : []),
     ...(task.proposedHash ? ["ProposeVerdict"] : []),
     ...(task.disputeHash ? ["OpenDispute"] : []),
@@ -149,6 +154,12 @@ export function verifyChainReference(bundle: ProofBundle, reference: unknown) {
     ...(task.method === "cancel" ? ["CancelBounty"] : []),
   ];
   const missingReceipts = required.filter(method => !chain.receipts.some(receipt => receipt.method === method));
+  for (const entry of chain.workflow?.revisions ?? []) {
+    if (!chain.receipts.some(receipt => receipt.method === "RequestRevision" && receipt.commitment === entry.detail && receipt.signer === entry.reviewer))
+      missingReceipts.push("RequestRevision");
+    if (entry.after && !chain.receipts.some(receipt => receipt.method === "SubmitRevision" && receipt.commitment === entry.after))
+      missingReceipts.push("SubmitRevision");
+  }
   const invalidReview = verifyReviewActivity(bundle).some(review => !review.signature);
   return {
     block: chain.block,

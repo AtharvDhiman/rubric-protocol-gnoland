@@ -3,6 +3,7 @@ import { verifyReviewActivity, type ProofBundle } from "./proof";
 const stageNames: Record<string, string> = {
   Seal: "Criteria sealed and escrow funded",
   SubmitWork: "Work committed",
+  RequestRevision: "Independent reviewer requested a revision",
   SubmitRevision: "Revised work committed",
   RecordHold: "Independent review requested",
   ProposeVerdict: "Verdict proposed",

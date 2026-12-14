@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
 import { addressPattern, hashPattern, idPattern, type Receipt, type Task } from "../circuit";
-import { blockHeight, getTask, network, rpcRead, scope } from "./chain";
+import { blockHeight, getTask, getWorkflow, network, rpcRead, scope } from "./chain";
 import { projectTask } from "./task-index";
 import { checkpoint, monitorState, putReceipt } from "./storage";
+import type { Workflow } from "../workflow";
 
 type ChainEvent = { "@type": string; type: string; pkg_path: string; attrs: { key: string; value: string }[] };
 type Result = { ResponseBase?: { Error: unknown; Events?: ChainEvent[] | null } };
@@ -15,15 +16,15 @@ export function eventRecords(result: Result, realm: string) {
     if (
       e["@type"] !== "/tm.Event" ||
       e.pkg_path !== realm ||
-      !["Seal", "SubmitWork", "SubmitRevision", "RecordHold", "ProposeVerdict", "OpenDispute", "RecordVerdict", "Reclaim", "CancelBounty"].includes(e.type)
+      !["Seal", "SubmitWork", "RequestRevision", "SubmitRevision", "RecordHold", "ProposeVerdict", "OpenDispute", "RecordVerdict", "Reclaim", "CancelBounty"].includes(e.type)
     )
       return [];
     const attrs = Object.fromEntries(e.attrs.map(({ key, value }) => [key, value]));
-    const commitment = attrs.rubric ?? attrs.submission ?? attrs.reason ?? attrs.reasoning ?? "";
+    const commitment = e.type === "RequestRevision" ? attrs.reason : attrs.rubric ?? attrs.submission ?? attrs.reason ?? attrs.reasoning ?? "";
     if (
       !idPattern.test(attrs.id) ||
       (!["Reclaim", "CancelBounty"].includes(e.type) && !hashPattern.test(commitment)) ||
-      (["RecordHold", "ProposeVerdict", "OpenDispute", "SubmitRevision"].includes(e.type) && !addressPattern.test(attrs.signer))
+      (["RecordHold", "ProposeVerdict", "OpenDispute", "RequestRevision", "SubmitRevision"].includes(e.type) && !addressPattern.test(attrs.signer))
     )
       return [];
     return [{ task: attrs.id, method: e.type, signer: attrs.signer ?? "", commitment }];
@@ -56,6 +57,16 @@ export function matchesEvent(t: Task, r: Receipt) {
   }
 }
 
+export function matchesProofEvent(t: Task, r: Receipt, workflow?: Workflow | null) {
+  if (r.task !== t.id || !workflow?.revisions.length) return matchesEvent(t, r);
+  if (r.method === "RequestRevision")
+    return workflow.revisions.some(entry => entry.detail === r.commitment && entry.reviewer === r.signer);
+  if (r.method === "SubmitRevision")
+    return r.signer === t.worker && workflow.revisions.some(entry => entry.after === r.commitment);
+  if (r.method === "SubmitWork") return r.commitment === workflow.revisions[0].before;
+  return matchesEvent(t, r);
+}
+
 async function blockRecords(height: number, results: Result[]) {
   const net = network();
   const found = results.flatMap((result, index) =>
@@ -81,17 +92,18 @@ async function atHeight(height: number) {
 }
 
 // Wallet hashes serve only as lookup hints. Trust successful events from the configured realm.
-export async function confirmReceipts(task: Task, hash: string) {
+export async function confirmReceipts(task: Task, hash: string, workflow?: Workflow | null) {
   if (!hashPattern.test(hash)) return [];
   const tx = await rpcRead<{ height: string }>("tx?hash=0x" + hash);
   const height = Number(tx.height);
   if (!Number.isSafeInteger(height) || height < 1) return [];
   const records = await atHeight(height);
-  return records.filter((r) => r.hash === hash && matchesEvent(task, r));
+  return records.filter((r) => r.hash === hash && matchesProofEvent(task, r, workflow));
 }
 
-export async function capture(task: Task, hash: string) {
-  const matching = await confirmReceipts(task, hash);
+export async function capture(task: Task, hash: string, workflow?: Workflow | null) {
+  const plan = workflow === undefined && (task.revisionLimit ?? 0) > 0 ? await getWorkflow(task.id) : workflow;
+  const matching = await confirmReceipts(task, hash, plan);
   const key = scope();
   await Promise.all(matching.map((r) => putReceipt(key, r)));
   if (matching.length) await projectTask(task, key);

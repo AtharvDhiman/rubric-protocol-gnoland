@@ -7,6 +7,7 @@ import {
 } from "@/lib/server/chain";
 import { mutationError, throttle } from "@/lib/server/request-policy";
 import { readEvidence, saveEvidence } from "@/lib/server/storage";
+import { capture } from "@/lib/server/receipts";
 import type { Workflow } from "@/lib/workflow";
 
 export const runtime = "nodejs";
@@ -66,7 +67,8 @@ export async function POST(request: Request) {
   if (throttle(request, "workflow-evidence", 12)) return reply({ error: "Evidence publishing is rate limited." }, 429);
   const body = await readBoundedJson(request, 60_000);
   if (!body.ok) return reply({ error: "Invalid evidence request." }, body.status);
-  const input = z.strictObject({ id: z.string().regex(idPattern), content: z.string().max(16000) }).safeParse(body.value);
+  const input = z.strictObject({ id: z.string().regex(idPattern), content: z.string().max(16000),
+    tx: z.string().regex(hashPattern).optional() }).safeParse(body.value);
   if (!input.success) return reply({ error: "Invalid evidence request." }, 400);
   if (network().chainId === "gnoland-1") return reply({ error: "This network is read-only." }, 403);
   const { id } = input.data;
@@ -79,6 +81,10 @@ export async function POST(request: Request) {
     const ref = workflow && evidenceReferences(workflow).find(item => item.hash === digest);
     if (!ref) return reply({ error: "Text does not match a committed workflow reference." }, 409);
     await saveEvidence(scope(), id, ref.kind, digest, content);
+    if (workflow && input.data.tx) {
+      const task = await getTask(id);
+      if (task) await capture(task, input.data.tx, workflow);
+    }
     return reply({ digest });
   } catch {
     return reply({ error: "Workflow evidence could not be saved." }, 503);

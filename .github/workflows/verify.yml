@@ -40,6 +40,7 @@ jobs:
             exit 1
           fi
           npm run test:browser
+          ARTIFACT_BROWSER_URL=http://127.0.0.1:3100 npx tsx scripts/test-artifact-browser.mts
   realm:
     runs-on: ubuntu-latest
     timeout-minutes: 8

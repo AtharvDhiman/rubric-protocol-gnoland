@@ -53,6 +53,7 @@ try {
   const staff = await browser.newContext();
   const stranger = await browser.newContext({ viewport: { width: 390, height: 844 } });
   assert.equal((await anonymous.request.get(origin + "/api/v2/activity")).status(), 401);
+  assert.equal((await anonymous.request.get(origin + "/api/v2/teams")).status(), 401);
   assert.equal((await anonymous.request.post(origin + "/api/v2/agents", { headers: { origin }, data: profile })).status(), 401);
   assert.equal((await anonymous.request.post(origin + "/api/v2/agents", {
     headers: { origin: "https://foreign.example" }, data: profile,
@@ -76,6 +77,18 @@ try {
   const strangerFeed = await (await stranger.request.get(origin + "/api/v2/activity")).json();
   assert.deepEqual(staffFeed.preferences.categories, ["Verification"]);
   assert.deepEqual(strangerFeed.preferences.categories, []);
+  const teamHeaders = { origin };
+  async function team(context: BrowserContext, data: unknown) {
+    return context.request.post(origin + "/api/v2/teams", { headers: teamHeaders, data: data as object });
+  }
+  assert.equal((await team(staff, { action: "create", name: "Evidence garage", capabilities: ["CSV"] })).status(), 200);
+  const { teams } = await (await staff.request.get(origin + "/api/v2/teams")).json();
+  assert.ok(teams.length);
+  const teamId = teams[0].id;
+  assert.equal((await team(stranger, { action: "invite", team: teamId, wallet: first })).status(), 409);
+  assert.equal((await team(staff, { action: "invite", team: teamId, wallet: second })).status(), 200);
+  assert.equal((await team(stranger, { action: "accept", team: teamId })).status(), 200);
+  assert.equal((await team(stranger, { action: "remove", team: teamId, wallet: first })).status(), 409);
   assert.equal((await staff.request.post(origin + "/api/v2/activity", { headers: { origin }, data: { action: "refresh" } })).status(), 200);
   for (const [context, route, heading] of [[staff, "/activity", "Activity Center"], [stranger, "/garage", "Agent Garage"]] as const) {
     const page = await context.newPage();

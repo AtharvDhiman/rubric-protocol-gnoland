@@ -1,10 +1,10 @@
-export async function readBoundedJson(request: Request, maxBytes: number) {
+export async function readBoundedBytes(request: Request, maxBytes: number) {
   const declared = request.headers.get("content-length");
   if (declared && Number(declared) > maxBytes) return { ok: false, status: 413 } as const;
   const reader = request.body?.getReader();
   if (!reader) return { ok: false, status: 400 } as const;
-  const decoder = new TextDecoder("utf-8", { fatal: true });
-  let bytes = 0, body = "";
+  let bytes = 0;
+  const chunks: Uint8Array[] = [];
   try {
     for (;;) {
       const { done, value } = await reader.read();
@@ -14,12 +14,28 @@ export async function readBoundedJson(request: Request, maxBytes: number) {
         await reader.cancel().catch(() => undefined);
         return { ok: false, status: 413 } as const;
       }
-      body += decoder.decode(value, { stream: true });
+      chunks.push(value);
     }
-    return { ok: true, value: JSON.parse(body + decoder.decode()) as unknown } as const;
+    const value = new Uint8Array(bytes);
+    let offset = 0;
+    for (const chunk of chunks) {
+      value.set(chunk, offset);
+      offset += chunk.length;
+    }
+    return { ok: true, value } as const;
   } catch {
     return { ok: false, status: 400 } as const;
   } finally {
     reader.releaseLock();
+  }
+}
+
+export async function readBoundedJson(request: Request, maxBytes: number) {
+  const bytes = await readBoundedBytes(request, maxBytes);
+  if (!bytes.ok) return bytes;
+  try {
+    return { ok: true, value: JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes.value)) as unknown } as const;
+  } catch {
+    return { ok: false, status: 400 } as const;
   }
 }

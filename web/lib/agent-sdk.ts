@@ -2,6 +2,8 @@ import { addressPattern, idPattern, parseSubmission, transactionHash, type Circu
 import { hashSubmissionHex } from "./hash";
 import { parseBundle, verifyBundle, verifyChainReference, verifyReviewActivity, type ProofBundle } from "./proof";
 import { checkJsonCriterion, criterionKind } from "./v2-evidence";
+import { checkCsvCriterion } from "./artifact-data";
+import { workflowSchema, projectSchema } from "./workflow";
 
 export type AgentWallet = {
   submit(request: {
@@ -118,14 +120,44 @@ export class RubricClient {
   }
 
   async prepareJsonTask(id: string, input: string) {
+    return this.prepareBoundedTask("json", id, input);
+  }
+
+  async prepareCsvTask(id: string, input: string) {
+    return this.prepareBoundedTask("csv", id, input);
+  }
+
+  async prepareDocumentationTask(id: string, input: string) {
+    return this.prepareBoundedTask("literal", id, input);
+  }
+
+  private async prepareBoundedTask(adapter: "json" | "csv" | "literal", id: string, input: string) {
     const { task, ready } = await this.status(id);
     if (!ready || task?.status !== "OPEN" || !task.rubric?.clauses.length ||
-      !task.rubric.clauses.every(clause => criterionKind(clause) === "json"))
-      throw new Error("The task does not expose an open JSON-only rubric.");
+      !task.rubric.clauses.every(clause => criterionKind(clause) === adapter))
+      throw new Error(`The bounty does not expose an open ${adapter}-only rubric.`);
     const prepared = prepareAgentSubmission(id, input);
-    const checks = task.rubric.clauses.map(clause => checkJsonCriterion(clause, prepared.content));
-    if (checks.some(check => check.status !== "pass")) throw new Error("The draft did not satisfy every sealed JSON condition.");
+    const checks = task.rubric.clauses.map(clause => {
+      if (adapter === "json") return checkJsonCriterion(clause, prepared.content);
+      if (adapter === "csv") return checkCsvCriterion(clause, prepared.content);
+      const text = clause.slice("Contains exact text: ".length).trim();
+      const matched = Boolean(text) && prepared.content.includes(text.normalize("NFC"));
+      return { status: matched ? "pass" : "fail", reason: matched ? "Sealed text found." : "Sealed text missing." };
+    });
+    if (checks.some(check => check.status !== "pass")) throw new Error("The draft did not satisfy every sealed condition.");
     return { ...prepared, checks };
+  }
+
+  async getWorkflow(id: string) {
+    if (!idPattern.test(id)) throw new Error("Invalid bounty ID.");
+    const data = await this.request<{ workflow?: unknown }>("/api/v2/workflows?id=" + id);
+    return workflowSchema.nullable().parse(data.workflow ?? null);
+  }
+
+  async getMilestones(id: string) {
+    if (!idPattern.test(id)) throw new Error("Invalid project ID.");
+    const data = await this.request<{ project?: unknown }>("/api/v2/workflows?project=" + id);
+    return projectSchema.nullable().parse(data.project ?? null);
   }
 
   // Publishing is idempotent and can be retried after a delayed confirmation.

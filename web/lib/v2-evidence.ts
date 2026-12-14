@@ -1,3 +1,5 @@
+import { readJsonPointer } from "./artifact-data";
+
 export const gnoPackagePath = /^gno\.land\/[rp]\/[a-z0-9][a-z0-9_]*(?:\/[a-z][a-z0-9_]*)+$/;
 export const evidenceIdentifier = /^[a-zA-Z_][a-zA-Z_0-9]{0,63}$/;
 
@@ -5,14 +7,14 @@ export function criterionKind(clause: string) {
   if (clause.startsWith("Contains exact text: ")) return "literal";
   if (clause.startsWith("GitHub ")) return "github";
   if (clause.startsWith("Gno ")) return "gno";
-  if (clause.startsWith("JSON field: ")) return "json";
+  if (/^JSON (field|value|property|array): /.test(clause)) return "json";
   if (/^CSV (rows|columns|unique|range): /.test(clause)) return "csv";
   return "semantic";
 }
 
 export function checkJsonCriterion(clause: string, content: string) {
   const rule = /^JSON field: ([a-zA-Z_][a-zA-Z_0-9]{0,63}) = (.{1,120})$/u.exec(clause);
-  if (!rule) return { status: "uncertain" as const, reason: "Use a top-level field name and a JSON scalar." };
+  if (!rule) return checkNestedJson(clause, content);
   try {
     const expected: unknown = JSON.parse(rule[2]);
     const parsed: unknown = JSON.parse(content);
@@ -29,5 +31,55 @@ export function checkJsonCriterion(clause: string, content: string) {
     return { status: "fail" as const, reason: "The submitted JSON does not contain the sealed value." };
   } catch {
     return { status: "uncertain" as const, reason: "The sealed value or submitted evidence is not valid JSON." };
+  }
+}
+
+function hasDuplicateKeys(text: string) {
+  const frames: (Set<string> | null)[] = [];
+  for (const token of text.matchAll(/"(?:[^"\\]|\\.)*"|[{}\[\]]/gu)) {
+    const value = token[0];
+    if (value === "{") frames.push(new Set());
+    else if (value === "[") frames.push(null);
+    else if (value === "}" || value === "]") frames.pop();
+    else if (/^\s*:/.test(text.slice(token.index + value.length))) {
+      const frame = frames.at(-1);
+      const key: string = JSON.parse(value);
+      if (frame?.has(key)) return true;
+      frame?.add(key);
+    }
+  }
+  return false;
+}
+
+function checkNestedJson(clause: string, content: string) {
+  const verdict = (status: "pass" | "fail" | "uncertain", reason: string) => ({ status, reason });
+  const comparison = /^JSON value: (\/\S+) (<=|>=|=|<|>) (.{1,120})$/u.exec(clause);
+  const property = /^JSON property: (\/\S+) required$/u.exec(clause);
+  const array = /^JSON array: (\/\S+) at least ([0-9]{1,4}) elements$/u.exec(clause);
+  const selected = comparison ?? property ?? array;
+  if (!selected || selected[1].length > 240 || /~(?![01])/.test(selected[1]))
+    return verdict("uncertain", "Use a supported JSON Pointer rule.");
+  try {
+    const json: unknown = JSON.parse(content);
+    if (hasDuplicateKeys(content)) return verdict("uncertain", "Resolve duplicate JSON object keys before verification.");
+    const value = readJsonPointer(json, selected[1]);
+    let matches: boolean;
+    if (comparison) {
+      const expected: unknown = JSON.parse(comparison[3]);
+      const number = (entry: unknown): entry is number => typeof entry === "number" &&
+        Number.isFinite(entry) && (!Number.isInteger(entry) || Number.isSafeInteger(entry));
+      if (typeof expected === "number" && !number(expected) || expected !== null && !["number", "boolean", "string"].includes(typeof expected))
+        return verdict("uncertain", "Use a supported scalar with exact integers.");
+      if (typeof value === "number" && !number(value)) return verdict("uncertain", "The supplied scalar exceeds numeric precision.");
+      if (comparison[2] === "=") matches = value === expected;
+      else if (!number(expected)) return verdict("uncertain", "Numeric comparisons require a finite numeric threshold.");
+      else if (!number(value)) matches = false;
+      else matches = comparison[2] === ">=" ? value >= expected : comparison[2] === "<=" ? value <= expected
+        : comparison[2] === ">" ? value > expected : value < expected;
+    } else if (array) matches = Array.isArray(value) && value.length >= Number(array[2]);
+    else matches = value !== undefined;
+    return verdict(matches ? "pass" : "fail", matches ? "The sealed JSON Pointer condition matched." : "The selected value does not meet the sealed requirement.");
+  } catch {
+    return verdict("uncertain", "Supply valid JSON and an exact scalar rule.");
   }
 }

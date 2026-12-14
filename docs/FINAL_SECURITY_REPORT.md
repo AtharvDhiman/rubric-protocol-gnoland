@@ -1,0 +1,10 @@
+# Software security and limits
+
+- Wallet web login requires a verified secp256k1 signature over the site origin, chain and exact realm. The nonce has a two-minute lifetime and can be consumed once. Session tokens are opaque, stored as hashes, and use an HttpOnly, same-site cookie. The wallet session cannot sign Gno transactions.
+- Escrow authorization and final payouts are contract rules. Applications and acceptance cannot bypass the chain deadline. Revision-enabled bounties require an eligible independent reviewer, bind the current submission hash and retain prior commitments. Team distributions use exact integer micro-GNOT amounts and require consent from each committed contributor.
+- File parsing runs in the browser for PDF, workbooks, CSV, JSON, images and notebooks. The file and expansion budgets are fixed. Code cells, macros and external workbook links are never executed. PDF scripts and active media remain unrendered. Image checks are limited to structure and dimensions.
+- Remote HTML and JSON inspection is an explicit local tool. It pins a validated public IPv4 address for a TLS-verified, credential-free request and rejects redirects, oversized data, private networks and unsupported MIME or encodings. Hosted verification uses fixed GitHub and Gno sources.
+- Provider input is bounded and treated as untrusted. Draft semantic review requires explicit consent and shares the existing provider quota. Risk observations about unusual text, repeated evidence and repeat wallet collaboration are advisory.
+- No policy assumes that one model or repeated calls to the same provider are independent. Uncertain or ungrounded decisions go to review. A configured verifier can act only within realm authorization.
+- GitHub webhooks are inactive until a supported public repository registers a matching webhook secret. Pull requests and CI events are informational and cannot move escrow.
+- The approved public Onyx package retains its existing settlement policy. New candidate-only operations require a compatible realm. Hosted browser/API tests cannot substitute for a new real Adena signature or a candidate public transaction.

@@ -58,7 +58,7 @@ const schema = `
     CREATE TABLE IF NOT EXISTS revision_receipts (
       scope TEXT NOT NULL, task TEXT NOT NULL, method TEXT NOT NULL, hash TEXT NOT NULL, height INTEGER NOT NULL,
       time INTEGER NOT NULL, signer TEXT NOT NULL, commitment TEXT NOT NULL,
-      PRIMARY KEY (scope,task,commitment)
+      PRIMARY KEY (scope,task,method,hash)
     ) STRICT;
     CREATE TABLE IF NOT EXISTS wallet_sessions (
       scope TEXT NOT NULL, nonce TEXT NOT NULL, origin TEXT NOT NULL, wallet TEXT NOT NULL,
@@ -77,6 +77,24 @@ const schema = `
       delivered_at INTEGER NOT NULL, read_at INTEGER, PRIMARY KEY (scope,wallet,id)
     ) STRICT;
     CREATE INDEX IF NOT EXISTS wallet_notifications_delivery ON wallet_notifications(scope,wallet,delivered_at DESC,id DESC);
+    CREATE TABLE IF NOT EXISTS github_events (
+      scope TEXT NOT NULL, digest TEXT NOT NULL, delivery TEXT NOT NULL, repository TEXT NOT NULL,
+      event TEXT NOT NULL, action TEXT NOT NULL, resource TEXT NOT NULL, time INTEGER NOT NULL,
+      PRIMARY KEY (scope,digest), UNIQUE(scope,delivery)
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS github_events_repository ON github_events(scope,repository,time DESC);
+    CREATE TABLE IF NOT EXISTS teams (
+      scope TEXT NOT NULL, id TEXT NOT NULL, owner TEXT NOT NULL, name TEXT NOT NULL,
+      capabilities TEXT NOT NULL, created_at INTEGER NOT NULL, slot INTEGER NOT NULL CHECK(slot BETWEEN 1 AND 12),
+      PRIMARY KEY(scope,id), UNIQUE(scope,owner,slot)
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS teams_owner ON teams(scope,owner,created_at DESC);
+    CREATE TABLE IF NOT EXISTS team_members (
+      scope TEXT NOT NULL, team TEXT NOT NULL, wallet TEXT NOT NULL,
+      slot INTEGER NOT NULL CHECK (slot BETWEEN 1 AND 8), status TEXT NOT NULL CHECK (status IN ('invited','active')),
+      PRIMARY KEY(scope,team,wallet), UNIQUE(scope,team,slot), FOREIGN KEY(scope,team) REFERENCES teams(scope,id)
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS team_members_wallet ON team_members(scope,wallet,team);
     CREATE TABLE IF NOT EXISTS monitor (
       scope TEXT PRIMARY KEY, height INTEGER NOT NULL DEFAULT 0,
       lastRun INTEGER, lastWork INTEGER, result TEXT, healthy INTEGER
@@ -508,7 +526,7 @@ export function clearAttempt(scope: string, task: string) {
 }
 
 export function putReceipt(scope: string, r: Receipt) {
-  if (r.method === "SubmitRevision")
+  if (r.method === "SubmitRevision" || r.method === "RequestRevision")
     return run("INSERT INTO revision_receipts VALUES (?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING",
       scope, r.task, r.method, r.hash, r.height, r.time, r.signer, r.commitment);
   return run(
@@ -629,7 +647,7 @@ export function indexTask(scope: string, task: Task, category: string | null) {
 type TaskFilter = {
   status?: string; reviewQueue?: boolean; category?: string; viewer?: string; role?: string;
   cursor?: string; page?: number; search?: string; limit?: number;
-  title?: string; minimum?: number; dueBefore?: number; sort?: "reward" | "deadline";
+  title?: string; minimum?: number; dueBefore?: number; dueAfter?: number; sort?: "reward" | "deadline";
 };
 
 export async function taskPage(scope: string, options: TaskFilter = {}) {
@@ -647,6 +665,7 @@ export async function taskPage(scope: string, options: TaskFilter = {}) {
   const deadline = dialect === "postgres" ? "CAST(t.body::jsonb->>'deadline' AS BIGINT)" : "json_extract(t.body,'$.deadline')";
   if (options.minimum !== undefined) filter("t.amount>=?", options.minimum);
   if (options.dueBefore !== undefined) filter(deadline + "<=?", options.dueBefore);
+  if (options.dueAfter !== undefined) filter(deadline + ">?", options.dueAfter);
   if (options.title) {
     const title = dialect === "postgres" ? "e.body::jsonb->>'title'" : "json_extract(e.body,'$.title')";
     filter(`(t.id=? OR EXISTS(SELECT 1 FROM evidence e WHERE e.scope=t.scope AND e.task=t.id
@@ -745,15 +764,134 @@ export function resetRetry(scope: string, task: string) {
 }
 
 export async function reputation(scope: string, address: string) {
-  const counts = await first<{paid:number; gnot:number; counterparties:number; posted:number; expired:number}>
-    (`SELECT COUNT(CASE WHEN t.worker=? AND t.state='SETTLED' THEN 1 END) AS paid,
-    COALESCE(SUM(CASE WHEN t.worker=? AND t.state='SETTLED' THEN t.amount-(t.amount*200)/10000 ELSE 0 END),0) AS gnot,
-    COUNT(DISTINCT CASE WHEN t.worker=? AND t.state='SETTLED' THEN t.poster END) AS counterparties,
-    COUNT(CASE WHEN t.poster=? THEN 1 END) AS posted, COUNT(CASE WHEN (t.poster=? OR t.worker=?) AND t.method='expiry' THEN 1 END) AS expired
-    FROM task_index t WHERE t.scope=? AND t.amount>=100000 AND t.poster<>t.worker AND (t.poster=? OR t.worker=?)`,
-    address,address,address,address,address,address,scope,address,address);
-  const reviews = await first<{count:number}>
-    ("SELECT COUNT(*) AS count FROM task_index WHERE scope=? AND signer=? AND method='human'",scope,address);
-  return {paid:Number(counts?.paid ?? 0),gnot:Number(counts?.gnot ?? 0),counterparties:Number(counts?.counterparties ?? 0),
-    posted:Number(counts?.posted ?? 0),expired:Number(counts?.expired ?? 0),reviews:Number(reviews?.count ?? 0)};
+  const projection = await contributorProjection();
+  const [earnings, counts, reviews, skills] = await Promise.all([
+    first<{ paid: number; gnot: number; counterparties: number }>(projection +
+      " SELECT COUNT(*) AS paid, COALESCE(SUM(reward),0) AS gnot, COUNT(DISTINCT poster) AS counterparties FROM contributors WHERE wallet=?",
+      scope, scope, address),
+    first<{ posted: number; expired: number }>(`SELECT COUNT(CASE WHEN t.poster=? THEN 1 END) AS posted,
+      COUNT(CASE WHEN t.method='expiry' THEN 1 END) AS expired FROM task_index t
+      WHERE t.scope=? AND t.amount>=100000 AND t.poster<>t.worker AND (t.poster=? OR t.worker=?)`,
+      address, scope, address, address),
+    first<{count:number}>("SELECT COUNT(*) AS count FROM task_index WHERE scope=? AND signer=? AND method='human'", scope, address),
+    rows<{ category: string; paid: number }>(projection +
+      " SELECT category, COUNT(*) AS paid FROM contributors WHERE wallet=? AND category IS NOT NULL GROUP BY category ORDER BY paid DESC,category",
+      scope, scope, address),
+  ]);
+  return { paid: Number(earnings?.paid ?? 0), gnot: Number(earnings?.gnot ?? 0), counterparties: Number(earnings?.counterparties ?? 0),
+    posted: Number(counts?.posted ?? 0), expired: Number(counts?.expired ?? 0), reviews: Number(reviews?.count ?? 0), skills };
 }
+
+async function contributorProjection() {
+  const { dialect } = await database();
+  const postgres = dialect === "postgres";
+  const team = postgres ? "jsonb_array_elements(COALESCE(t.body::jsonb->'teamShares','[]'::jsonb))" : "json_each(t.body,'$.teamShares')";
+  const wallet = postgres ? "share.value->>'wallet'" : "json_extract(share.value,'$.wallet')";
+  const amount = postgres ? "CAST(share.value->>'amount' AS BIGINT)" : "json_extract(share.value,'$.amount')";
+  const split = postgres ? "t.body::jsonb->>'participation'" : "json_extract(t.body,'$.participation')";
+  const test = "t.scope=? AND t.state='SETTLED' AND t.amount>=100000 AND t.poster<>t.worker AND t.worker<>''";
+  return `WITH contributors AS (
+    SELECT t.id,t.poster,t.category,t.worker AS wallet,t.amount-(t.amount*200)/10000 AS reward
+    FROM task_index t WHERE ${test} AND COALESCE(${split},'open')<>'team'
+    UNION ALL SELECT t.id,t.poster,t.category,${wallet} AS wallet,${amount} AS reward
+    FROM task_index t JOIN ${team} share ON TRUE WHERE ${test}
+  )`;
+}
+
+export async function contributorLeaderboard(scope: string, category?: string) {
+  const projection = await contributorProjection();
+  const result = await rows<{ wallet: string; paid: number; counterparties: number; gnot: string | number }>(projection +
+    ` SELECT wallet,COUNT(*) AS paid,COUNT(DISTINCT poster) AS counterparties,SUM(reward) AS gnot
+    FROM contributors ${category ? "WHERE category=?" : ""} GROUP BY wallet
+    ORDER BY counterparties DESC,paid DESC,wallet LIMIT 20`,
+    scope, scope, ...(category ? [category] : []));
+  return result.map(item => ({ ...item, gnot: Number(item.gnot) }));
+}
+
+export async function teamContributions(scope: string, wallet: string) {
+  const projection = await contributorProjection();
+  return rows<{ id: string; reward: number }>(projection +
+    " SELECT c.id,c.reward FROM contributors c JOIN task_index t ON t.scope=? AND t.id=c.id WHERE c.wallet=? AND t.worker<>? ORDER BY t.id DESC LIMIT 12",
+    scope, scope, scope, wallet, wallet);
+}
+
+export async function verificationMetrics(scope: string, since: number) {
+  return rows<{ outcome: string; model: string; count: number; average_ms: number | null }>(
+    `SELECT outcome,COALESCE(model,'') AS model,COUNT(*) AS count,AVG(finished_at-started_at) AS average_ms
+    FROM verification_runs WHERE scope=? AND started_at>=? AND outcome IS NOT NULL GROUP BY outcome,model ORDER BY count DESC LIMIT 20`, scope, since,
+  );
+}
+
+export async function storeGitHubEvent(scope: string, event: {
+  digest: string; delivery: string; repository: string; type: string; action: string; resource: string;
+}) {
+  await run("DELETE FROM github_events WHERE scope=? AND repository=? AND time<?", scope, event.repository, Date.now() - activityRetention);
+  return run("INSERT INTO github_events VALUES (?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING",
+    scope, event.digest, event.delivery, event.repository, event.type, event.action, event.resource, Date.now());
+}
+
+export function listGitHubEvents(scope: string, repository: string) {
+  return rows<{ event: string; action: string; resource: string; time: number }>(
+    "SELECT event,action,resource,time FROM github_events WHERE scope=? AND repository=? AND time>=? ORDER BY time DESC LIMIT 20",
+    scope, repository, Date.now() - activityRetention,
+  );
+}
+
+export async function createTeam(scope: string, owner: string, name: string, capabilities: string[]) {
+  const id = randomUUID().replaceAll("-", "");
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const changed = await run(`WITH RECURSIVE slots(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM slots WHERE n<12)
+      INSERT INTO teams (scope,id,owner,name,capabilities,created_at,slot)
+      SELECT ?,?,?,?,?,?,slots.n FROM slots WHERE NOT EXISTS
+      (SELECT 1 FROM teams t WHERE t.scope=? AND t.owner=? AND t.slot=slots.n)
+      ORDER BY slots.n LIMIT 1 ON CONFLICT DO NOTHING`, scope, id, owner, name, JSON.stringify(capabilities), Date.now(), scope, owner);
+    if (changed) return id;
+  }
+  return null;
+}
+
+export async function listTeams(scope: string, wallet: string) {
+  const teams = await rows<{ id: string; owner: string; name: string; capabilities: string; created_at: number }>(
+    `SELECT id,owner,name,capabilities,created_at FROM teams t WHERE scope=? AND
+    (owner=? OR EXISTS(SELECT 1 FROM team_members m WHERE m.scope=t.scope AND m.team=t.id AND m.wallet=?))
+    ORDER BY created_at DESC,id LIMIT 30`, scope, wallet, wallet,
+  );
+  if (!teams.length) return [];
+  const members = await rows<{ team: string; wallet: string; status: "invited" | "active" }>(
+    `SELECT team,wallet,status FROM team_members WHERE scope=? AND team IN (${teams.map(() => "?").join(",")}) ORDER BY slot`,
+    scope, ...teams.map(team => team.id),
+  );
+  return teams.map(team => {
+    const own = members.find(member => member.team === team.id && member.wallet === wallet);
+    return { ...team, capabilities: JSON.parse(team.capabilities) as string[],
+      role: team.owner === wallet ? "owner" : own?.status ?? null,
+      members: members.filter(member => member.team === team.id && (team.owner === wallet || member.wallet === wallet ||
+        (own?.status === "active" && member.status === "active"))).map(({ wallet, status }) => ({ wallet, status })),
+    };
+  });
+}
+
+export async function inviteTeamMember(scope: string, team: string, owner: string, wallet: string) {
+  if (owner === wallet) return 0;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const result = await run(`WITH slots AS (SELECT 1 AS n UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4
+      UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8)
+      INSERT INTO team_members (scope,team,wallet,slot,status)
+      SELECT t.scope,t.id,?,slots.n,'invited' FROM teams t CROSS JOIN slots
+      WHERE t.scope=? AND t.id=? AND t.owner=? AND NOT EXISTS
+      (SELECT 1 FROM team_members m WHERE m.scope=t.scope AND m.team=t.id AND (m.slot=slots.n OR m.wallet=?))
+      ORDER BY slots.n LIMIT 1 ON CONFLICT DO NOTHING`, wallet, scope, team, owner, wallet);
+    if (result) return result;
+  }
+  return 0;
+}
+
+export const acceptTeamMembership = (scope: string, team: string, wallet: string) =>
+  run("UPDATE team_members SET status='active' WHERE scope=? AND team=? AND wallet=? AND status='invited'", scope, team, wallet);
+
+export const leaveTeam = (scope: string, team: string, wallet: string) =>
+  run("DELETE FROM team_members WHERE scope=? AND team=? AND wallet=?", scope, team, wallet);
+
+export const removeTeamMember = (scope: string, team: string, owner: string, wallet: string) =>
+  run(`DELETE FROM team_members WHERE scope=? AND team=? AND wallet=?
+   AND EXISTS(SELECT 1 FROM teams WHERE scope=? AND id=? AND owner=?)`, scope, team, wallet, scope, team, owner);
