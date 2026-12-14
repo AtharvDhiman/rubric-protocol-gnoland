@@ -19,8 +19,8 @@ import {
   resetRetry,
 } from "./storage";
 import { hashRubricHex, hashSubmissionHex, hashVerdictHex } from "../hash";
-import { verifyBundle, parseBundle, transfers, type ProofBundle } from "../proof";
-import { reviewHoldHash } from "../review";
+import { verifyBundle, parseBundle, transfers, verifyChainReference, type ProofBundle } from "../proof";
+import { challengeHash, reviewHoldHash } from "../review";
 import { githubCriteria } from "./github-evidence";
 import { runVerdict } from "../verifier";
 import { mutationError } from "./request-policy";
@@ -74,6 +74,62 @@ beforeAll(() => {
 });
 
 describe("production safety contracts", () => {
+  it("checks fresh chain state, each required receipt and tampered proof evidence", () => {
+    const bundle = fixture();
+    bundle.receipts = [
+      ["Seal", bundle.task.rubricHash],
+      ["SubmitWork", bundle.task.submissionHash],
+      ["RecordVerdict", bundle.task.verdictHash],
+    ].map(([method, commitment], index) => ({
+      task: bundle.task.id, hash: String(index + 1).repeat(64), height: index + 2, time: 1000, signer: "", method, commitment,
+    }));
+    const reference = { ...bundle.network, block: 6, feeBps: bundle.feeBps, task: bundle.task, receipts: bundle.receipts };
+    expect(verifyChainReference(bundle, reference).verified).toBe(true);
+    expect(verifyChainReference({ ...bundle, evidence: { ...bundle.evidence, submission: "changed" } }, reference).verified).toBe(false);
+    expect(verifyChainReference(bundle, { ...reference, receipts: reference.receipts.slice(1) }).missingReceipts).toEqual(["Seal"]);
+    expect(verifyChainReference(bundle, { ...reference, task: { ...reference.task, amount: 310000 } }).stateMatches).toBe(false);
+    expect(() => verifyChainReference(bundle, { ...reference, chainId: "gnoland-1" })).toThrow("differs");
+  });
+
+  it("binds published challenge evidence to the chain, realm, bounty and proposal", () => {
+    const bundle = fixture();
+    const proposedHash = bundle.task.verdictHash;
+    const reason = "The report satisfies the sealed rubric.";
+    bundle.task = { ...bundle.task, proposedHash, disputeHash: challengeHash("dev", realm, bundle.task.id, proposedHash, reason) };
+    bundle.evidence = { ...bundle.evidence, proposal: verdict, dispute: reason };
+    expect(verifyBundle(bundle).find(check => check.field === "dispute")?.status).toBe("matching");
+    expect(verifyBundle({ ...bundle, network: { ...bundle.network, chainId: "onyx-1" } })
+      .find(check => check.field === "dispute")?.status).toBe("mismatch");
+  });
+
+  it("filters indexed bounties by matching rubric title, reward and UTC deadline", async () => {
+    const first = { ...fixture().task, id: "1".repeat(32), amount: 250000, deadline: 1800000000 };
+    const second = { ...first, id: "2".repeat(32), amount: 350000, deadline: 1800010000 };
+    for (const task of [first, second]) {
+      await indexTask("market-filters", task, null);
+      await saveEvidence("market-filters", task.id, "rubric", task.rubricHash, rubric);
+    }
+    const records = await taskPage("market-filters", { title: "finish", minimum: 200000, sort: "reward" });
+    expect(records.tasks.map(task => task.id)).toEqual([second.id, first.id]);
+    expect((await taskPage("market-filters", { dueBefore: first.deadline })).tasks.map(task => task.id)).toEqual([first.id]);
+    expect((await taskPage("market-filters", { title: "%" })).tasks).toEqual([]);
+  });
+
+  it("checks repository files only on the sealed GitHub repository at a full commit SHA", async () => {
+    const commit = "a".repeat(40);
+    const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      expect(url.origin).toBe("https://api.github.com");
+      return Response.json(url.pathname.includes("/commits/") ? { sha: commit } : { type: "file", path: "README.md" });
+    });
+    const checks = await githubCriteria(["GitHub repository file: owner/repo README.md"],
+      `GitHub repository: https://github.com/owner/repo/tree/${commit}`, fetcher as typeof fetch);
+    expect(checks.get(0)).toMatchObject({ passed: true, evidence: `https://github.com/owner/repo/blob/${commit}/README.md` });
+    const foreign = await githubCriteria(["GitHub repository file: other/repo README.md"],
+      `GitHub repository: https://github.com/owner/repo/tree/${commit}`, fetcher as typeof fetch);
+    expect(foreign.get(0)?.status).toBe("uncertain");
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
   it("reports elapsed verdict time only for indexed submission and verdict pairs", async () => {
     const scope = "timing";
     const receipt = { task: "d".repeat(32), hash: "0".repeat(64), height: 10, signer: poster,
@@ -155,7 +211,8 @@ describe("production safety contracts", () => {
     });
     expect(await rpc.read("block?height=50")).toEqual({ valid: true });
     expect(calls.some((call) => call.includes("cumulo") && call.endsWith("block"))).toBe(false);
-    expect(() => rpcOrigins("gnoland-1", "https://rpc.gno.land")).toThrow();
+    expect(rpcOrigins("gnoland-1", "https://rpc.gno.land")).toEqual(["https://rpc.gno.land"]);
+    expect(() => rpcOrigins("gnoland-1", "https://rpc.onyx.testnets.gno.land")).toThrow();
   });
 
   it("preserves immutable evidence and serializes worker claims", async () => {

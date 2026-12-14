@@ -1,6 +1,6 @@
 import { idPattern, addressPattern, hashPattern, transactionHash } from "@/lib/circuit";
 import { getTask, realmStatus, scope } from "@/lib/server/chain";
-import { chainProof } from "@/lib/server/proof";
+import { chainProof, proofReference } from "@/lib/server/proof";
 import { throttle } from "@/lib/server/request-policy";
 import { reputation, taskPage } from "@/lib/server/storage";
 
@@ -23,12 +23,17 @@ export async function GET(request: Request) {
     return reply(
       {
         state,
-        error: state === "pending" ? "Onyx package approval is pending." : "Blockchain data is unavailable.",
+        error: state === "pending" ? "Package approval is pending." : "Blockchain data is unavailable.",
       },
       503,
     );
   try {
     if (id) {
+      if (params.get("verify") === "1") {
+        if (throttle(request, "proof-chain-check", 12)) return reply({ error: "Too many chain verification requests." }, 429);
+        const reference = await proofReference(id);
+        return reference ? reply({ reference }) : reply({ error: "No confirmed bounty was found for this ID." }, 404);
+      }
       const proof = await chainProof(id);
       return proof
         ? reply({ proof })

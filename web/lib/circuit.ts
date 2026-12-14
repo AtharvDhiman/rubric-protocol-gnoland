@@ -22,8 +22,15 @@ export const taskSchema = z.object({
   deadline: z.number().int(),
   decidedAt: z.number().int(),
   confidence: z.number().int().min(0).max(100),
-  status: z.enum(["OPEN", "SUBMITTED", "HELD", "SETTLED", "REFUNDED"]),
-  method: z.enum(["", "human", "ai", "expiry"]),
+  status: z.enum(["OPEN", "SUBMITTED", "HELD", "PROPOSED", "DISPUTED", "SETTLED", "REFUNDED"]),
+  method: z.enum(["", "human", "ai", "expiry", "cancel"]),
+  challenge: z.boolean().optional(),
+  challengeUntil: z.number().int().optional(),
+  proposedHash: z.string().regex(hashPattern).or(z.literal("")).optional(),
+  proposedSigner: z.string().regex(addressPattern).or(z.literal("")).optional(),
+  proposedApproved: z.boolean().optional(),
+  disputeHash: z.string().regex(hashPattern).or(z.literal("")).optional(),
+  challenger: z.string().regex(addressPattern).or(z.literal("")).optional(),
 });
 
 export const configSchema = z.object({
@@ -34,6 +41,7 @@ export const configSchema = z.object({
   paused: z.boolean(),
   feeBps: z.number().int(),
   grace: z.number().int(),
+  challengeWindow: z.number().int().positive().optional(),
 });
 
 export const statsSchema = z.object({
@@ -44,6 +52,10 @@ export const statsSchema = z.object({
   refunded: z.number(),
   locked: z.number(),
   paid: z.number(),
+  proposed: z.number().optional(),
+  disputed: z.number().optional(),
+  returned: z.number().optional(),
+  fees: z.number().optional(),
 });
 
 export type Task = z.infer<typeof taskSchema>;
@@ -53,6 +65,8 @@ export type TaskView = Task & {
   rubric: Rubric | null;
   submission: string | null;
   verdict: VerdictResult["published"] | null;
+  proposal?: VerdictResult["published"] | null;
+  disputeReason?: string | null;
   hold: string | null;
   judgeNote: string | null;
 };

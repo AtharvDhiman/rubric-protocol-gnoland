@@ -1,4 +1,4 @@
-import { makeRpc, onyxRPC, rpcOrigins } from "./rpc";
+import { mainnetRPC, makeRpc, onyxRPC, rpcOrigins } from "./rpc";
 import * as z from "zod";
 import {
   transactionHash,
@@ -14,11 +14,12 @@ import type { Settlement } from "./storage";
 import { keyAddress, runKey, signingKey } from "./gnokey";
 
 export function network(): CircuitNetwork {
+  const chainId = process.env.RUBRIC_CHAIN_ID ?? "onyx-1";
   return {
-    chainId: process.env.RUBRIC_CHAIN_ID ?? "onyx-1",
-    rpc: process.env.RUBRIC_RPC ?? onyxRPC,
+    chainId,
+    rpc: process.env.RUBRIC_RPC ?? (chainId === "gnoland-1" ? mainnetRPC : onyxRPC),
     realm: process.env.RUBRIC_REALM ?? "",
-    explorer: process.env.RUBRIC_EXPLORER ?? "https://onyx.testnets.gno.land",
+    explorer: process.env.RUBRIC_EXPLORER ?? (chainId === "gnoland-1" ? "https://gno.land" : "https://onyx.testnets.gno.land"),
   };
 }
 
@@ -75,7 +76,7 @@ export async function realmStatus(): Promise<RealmState> {
   const { realm, chainId } = network();
   if (!realmPath.test(realm)) return "misconfigured";
   if (chainId === "dev") return await getSettings().then(() => "active", () => "unavailable");
-  if (chainId !== "onyx-1") return "misconfigured";
+  if (chainId !== "onyx-1" && chainId !== "gnoland-1") return "misconfigured";
   try {
     const metadata = await query(
       "vm/qpkgmeta_json",
@@ -124,6 +125,7 @@ export const isReviewer = (address: string) =>
   addressPattern.test(address) ? render(`reviewer/${address}`, z.boolean()) : Promise.resolve(false);
 
 export async function signSettlement(verifier: string, settlement: Settlement) {
+  if (network().chainId === "gnoland-1") throw new Error("Mainnet signer is disabled in this deployment.");
   const key = await signingKey();
   if (!key || (await keyAddress(key)) !== verifier) throw new Error("Verifier key differs from realm authority.");
   const net = await checkedRPC();

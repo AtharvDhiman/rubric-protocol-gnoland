@@ -1,12 +1,11 @@
 package proofcircuit
 
 import (
-    "chain"
-    "chain/banker"
-    "strings"
-    "testing"
-    "time"
-
+	"chain"
+	"chain/banker"
+	"strings"
+	"testing"
+	"time"
 )
 
 const poster = address("g1r95r4puygzu4ktlxml797y85mmf367ysflkwxm")
@@ -14,51 +13,167 @@ const worker = address("g1dpw937a3552us73u9e4mw6ltuw87ejat8hzmx0")
 const testAdmin = address("g1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsqf5")
 
 func TestEscrowTransitions(cur realm, t *testing.T) {
-    // Fund the realm as the real transaction handler does before calling Seal.
-    realmAddr := chain.PackageAddress("gno.land/r/demo/proofcircuit")
-    coins := chain.Coins{{Denom:"ugnot", Amount:3000000}}
-    testing.IssueCoins(realmAddr, coins)
-    testing.SetOriginCaller(poster)
-    testing.SetOriginSend(chain.Coins{{Denom:"ugnot", Amount:1000000}})
-    now := time.Now().Unix()
-    hash := strings.Repeat("a",64)
-    one := strings.Repeat("1",32)
-    two := strings.Repeat("2",32)
-    three := strings.Repeat("3",32)
-    Seal(cross(cur),one,hash,now+60,1000000)
-    Seal(cross(cur),two,hash,now+60,1000000)
-    Seal(cross(cur),three,hash,now+60,1000000)
-    if !strings.Contains(Render("stats"),`"locked":3000000`) { t.Fatal("initial escrow invariant") }
+	// Fund the realm as the real transaction handler does before calling Seal.
+	realmAddr := chain.PackageAddress("gno.land/r/demo/proofcircuit")
+	coins := chain.Coins{{Denom: "ugnot", Amount: 3000000}}
+	testing.IssueCoins(realmAddr, coins)
+	testing.SetOriginCaller(poster)
+	testing.SetOriginSend(chain.Coins{{Denom: "ugnot", Amount: 1000000}})
+	now := time.Now().Unix()
+	hash := strings.Repeat("a", 64)
+	one := strings.Repeat("1", 32)
+	two := strings.Repeat("2", 32)
+	three := strings.Repeat("3", 32)
+	Seal(cross(cur), one, hash, now+60, 1000000)
+	Seal(cross(cur), two, hash, now+60, 1000000)
+	Seal(cross(cur), three, hash, now+60, 1000000)
+	if !strings.Contains(Render("stats"), `"locked":3000000`) {
+		t.Fatal("initial escrow invariant")
+	}
 
-    testing.SetOriginSend(nil)
-    testing.SetOriginCaller(worker)
-    SubmitWork(cross(cur),one,hash)
-    SubmitWork(cross(cur),two,hash)
-    if !strings.Contains(Render("stats"),`"submitted":2`) { t.Fatal("two submitted tasks required") }
+	testing.SetOriginSend(nil)
+	testing.SetOriginCaller(worker)
+	SubmitWork(cross(cur), one, hash)
+	SubmitWork(cross(cur), two, hash)
+	if !strings.Contains(Render("stats"), `"submitted":2`) {
+		t.Fatal("two submitted tasks required")
+	}
 
-    testing.SetOriginCaller(testAdmin)
-    RecordVerdict(cross(cur),one,hash,hash,true,90)
-    if !strings.Contains(Render("task/"+one),`"status":"SETTLED"`) { t.Fatal("approval did not settle") }
-    b := banker.NewReadonlyBanker()
-    if b.GetCoins(worker).AmountOf("ugnot") != 980000 { t.Fatal("incorrect worker payout") }
-    if b.GetCoins(testAdmin).AmountOf("ugnot") != 20000 { t.Fatal("incorrect fee") }
-    if b.GetCoins(realmAddr).AmountOf("ugnot") != 2000000 { t.Fatal("escrow balance after approval") }
+	testing.SetOriginCaller(testAdmin)
+	RecordVerdict(cross(cur), one, hash, hash, true, 90)
+	if !strings.Contains(Render("task/"+one), `"status":"SETTLED"`) {
+		t.Fatal("approval did not settle")
+	}
+	b := banker.NewReadonlyBanker()
+	if b.GetCoins(worker).AmountOf("ugnot") != 980000 {
+		t.Fatal("incorrect worker payout")
+	}
+	if b.GetCoins(testAdmin).AmountOf("ugnot") != 20000 {
+		t.Fatal("incorrect fee")
+	}
+	if b.GetCoins(realmAddr).AmountOf("ugnot") != 2000000 {
+		t.Fatal("escrow balance after approval")
+	}
 
-    SetReviewer(cross(cur),testAdmin,true)
-    RecordHold(cross(cur),two,hash,hash)
-    if !strings.Contains(Render("task/"+two),`"status":"HELD"`) { t.Fatal("referral did not hold") }
-    RecordVerdict(cross(cur),two,hash,hash,false,100)
-    if b.GetCoins(poster).AmountOf("ugnot") != 1000000 { t.Fatal("incorrect refund") }
+	SetReviewer(cross(cur), testAdmin, true)
+	RecordHold(cross(cur), two, hash, hash)
+	if !strings.Contains(Render("task/"+two), `"status":"HELD"`) {
+		t.Fatal("referral did not hold")
+	}
+	RecordVerdict(cross(cur), two, hash, hash, false, 100)
+	if b.GetCoins(poster).AmountOf("ugnot") != 1000000 {
+		t.Fatal("incorrect refund")
+	}
 
-    context := testing.GetContext()
-    context.Time = time.Unix(now+61,0)
-    context.CurrentRealm = testing.NewUserRealm(poster)
-    context.OriginCaller = poster
-    testing.SetContext(context)
-    testing.SetRealm(testing.NewUserRealm(poster))
-    Reclaim(cross(cur),three)
-    if b.GetCoins(poster).AmountOf("ugnot") != 2000000 || b.GetCoins(realmAddr).AmountOf("ugnot") != 0 {
-        t.Fatal("expiry refund must return the remaining escrow")
-    }
-    if !strings.Contains(Render("stats"),`"locked":0`) { t.Fatal("no locked balance after settlement and refunds") }
+	context := testing.GetContext()
+	context.Time = time.Unix(now+61, 0)
+	context.CurrentRealm = testing.NewUserRealm(poster)
+	context.OriginCaller = poster
+	testing.SetContext(context)
+	testing.SetRealm(testing.NewUserRealm(poster))
+	Reclaim(cross(cur), three)
+	if b.GetCoins(poster).AmountOf("ugnot") != 2000000 || b.GetCoins(realmAddr).AmountOf("ugnot") != 0 {
+		t.Fatal("expiry refund must return the remaining escrow")
+	}
+	if !strings.Contains(Render("stats"), `"locked":0`) {
+		t.Fatal("no locked balance after settlement and refunds")
+	}
+}
+
+func setTestActor(actor address, at int64) {
+	context := testing.GetContext()
+	context.Time = time.Unix(at, 0)
+	context.CurrentRealm = testing.NewUserRealm(actor)
+	context.OriginCaller = actor
+	testing.SetContext(context)
+	testing.SetRealm(testing.NewUserRealm(actor))
+	testing.SetOriginSend(nil)
+}
+
+func TestChallengeRetainsEscrowAndIndependentReviewerResolves(cur realm, t *testing.T) {
+	id := strings.Repeat("d", 32)
+	digest := strings.Repeat("a", 64)
+	decision := strings.Repeat("b", 64)
+	challenge := strings.Repeat("c", 64)
+	review := strings.Repeat("d", 64)
+	outsider := address("g10aemzp43red4jr8j2074a4s2vyq06az7t9qg0j")
+	now := time.Now().Unix()
+	realmAddr := chain.PackageAddress(packagePath)
+	testing.IssueCoins(realmAddr, chain.Coins{{Denom: "ugnot", Amount: 1000000}})
+	b := banker.NewReadonlyBanker()
+	initialWorker := b.GetCoins(worker).AmountOf("ugnot")
+	initialEarned := wallet(worker).earned
+	initialWins := wallet(worker).disputesWon
+	setTestActor(poster, now)
+	testing.SetOriginSend(chain.Coins{{Denom: "ugnot", Amount: 1000000}})
+	SealWithChallenge(cross(cur), id, digest, now+600, 1000000)
+	setTestActor(worker, now)
+	SubmitWork(cross(cur), id, digest)
+	setTestActor(testAdmin, now)
+	SetReviewer(cross(cur), testAdmin, true)
+	SetReviewer(cross(cur), outsider, true)
+	RecordVerdict(cross(cur), id, digest, decision, false, 98)
+	if lookup(id).status != "PROPOSED" || b.GetCoins(realmAddr).AmountOf("ugnot") != 1000000 {
+		t.Fatal("proposal must preserve escrow")
+	}
+	if canFinalize(lookup(id), decision, now) || canChallenge(lookup(id), poster, decision, now) {
+		t.Fatal("premature settlement or a challenge by the winning party")
+	}
+	setTestActor(worker, now)
+	OpenDispute(cross(cur), id, decision, challenge)
+	if canChallenge(lookup(id), worker, decision, now) || canFinalize(lookup(id), decision, now+challengeWindow) ||
+		independentReviewer(testAdmin, lookup(id)) {
+		t.Fatal("duplicate challenge, bypassed review or original verifier conflict")
+	}
+	setTestActor(outsider, now+challengeWindow)
+	RecordVerdict(cross(cur), id, digest, review, true, 100)
+	if lookup(id).status != "SETTLED" || b.GetCoins(worker).AmountOf("ugnot")-initialWorker != 980000 ||
+		b.GetCoins(realmAddr).AmountOf("ugnot") != 0 {
+		t.Fatal("independent payout must conserve escrow")
+	}
+	if !strings.Contains(Render("bounty/"+id), challenge) ||
+		!strings.Contains(Render("wallet/"+string(worker)), number(initialEarned+980000)+" ugnot earned") ||
+		wallet(worker).disputesWon != initialWins+1 {
+		t.Fatal("native pages must report genuine challenge and payout data")
+	}
+}
+
+func TestCancellationAndUnchallengedFinalization(cur realm, t *testing.T) {
+	first := strings.Repeat("e", 32)
+	second := strings.Repeat("f", 32)
+	digest := strings.Repeat("a", 64)
+	now := time.Now().Unix()
+	realmAddr := chain.PackageAddress(packagePath)
+	testing.IssueCoins(realmAddr, chain.Coins{{Denom: "ugnot", Amount: 2000000}})
+	setTestActor(poster, now)
+	testing.SetOriginSend(chain.Coins{{Denom: "ugnot", Amount: 1000000}})
+	SealWithChallenge(cross(cur), first, digest, now+600, 1000000)
+	SealWithChallenge(cross(cur), second, digest, now+600, 1000000)
+	setTestActor(worker, now)
+	if canCancel(lookup(first), worker, now) {
+		t.Fatal("non-poster cancellation")
+	}
+	SubmitWork(cross(cur), second, digest)
+	setTestActor(poster, now)
+	if canCancel(lookup(second), poster, now) {
+		t.Fatal("submitted bounty cancellation")
+	}
+	CancelBounty(cross(cur), first)
+	if canCancel(lookup(first), poster, now) {
+		t.Fatal("duplicate cancellation")
+	}
+	setTestActor(testAdmin, now)
+	RecordVerdict(cross(cur), second, digest, digest, false, 98)
+	setTestActor(worker, now+challengeWindow)
+	if canChallenge(lookup(second), worker, digest, now+challengeWindow) {
+		t.Fatal("late challenge")
+	}
+	FinalizeVerdict(cross(cur), second, digest)
+	if canFinalize(lookup(second), digest, now+challengeWindow) {
+		t.Fatal("duplicate finalization")
+	}
+	if lookup(first).method != "cancel" || lookup(second).status != "REFUNDED" ||
+		banker.NewReadonlyBanker().GetCoins(realmAddr).AmountOf("ugnot") != 0 {
+		t.Fatal("cancellation and final rejection must each return exact escrow once")
+	}
 }

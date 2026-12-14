@@ -8,12 +8,13 @@ import {
   matchesSubmission,
   parseRubric,
   parseSubmission,
+  toUgnot,
   type Task,
   type TaskView,
 } from "@/lib/circuit";
 import { verifyBundle, type ProofBundle } from "@/lib/proof";
 import { hashVerdictHex } from "@/lib/hash";
-import { buildReviewedVerdict, decisionApproves, reviewHoldHash, validateDecision } from "@/lib/review";
+import { buildReviewedVerdict, challengeHash, decisionApproves, reviewHoldHash, validateDecision, validateReviewHoldReason } from "@/lib/review";
 import {
   chainHead,
   realmStatus,
@@ -54,6 +55,7 @@ import { runMonitor } from "@/lib/server/monitor";
 import { verifierConfigured } from "@/lib/server/gnokey";
 import { mutationError, throttle } from "@/lib/server/request-policy";
 import { readBoundedJson } from "@/lib/server/bounded-json";
+import { judgeConfigured } from "@/lib/verifier";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
@@ -74,12 +76,15 @@ async function evidenceStorageAvailable() {
 
 async function expand(task: Task): Promise<TaskView> {
   const key = scope();
-  const [rubric, submission, verdict, hold, attempt] = await Promise.all([
+  const net = network();
+  const [rubric, submission, verdict, hold, attempt, proposal, disputeReason] = await Promise.all([
     readEvidence<TaskView["rubric"]>(key, task.id, "rubric", task.rubricHash),
     readEvidence<string>(key, task.id, "submission", task.submissionHash),
     readEvidence<NonNullable<TaskView["verdict"]>>(key, task.id, "verdict", task.verdictHash),
     readEvidence<string>(key, task.id, "hold", task.holdHash),
     task.status === "SUBMITTED" ? judgeAttempt(key, task.id) : undefined,
+    task.proposedHash ? readEvidence<NonNullable<TaskView["verdict"]>>(key, task.id, "verdict", task.proposedHash) : null,
+    task.disputeHash ? readEvidence<string>(key, task.id, "hold", task.disputeHash) : null,
   ]);
   return {
     ...task,
@@ -88,6 +93,9 @@ async function expand(task: Task): Promise<TaskView> {
     verdict: verdict && hashVerdictHex(verdict) === task.verdictHash ? verdict : null,
     hold: hold && reviewHoldHash(hold) === task.holdHash ? hold : null,
     judgeNote: attempt?.note ?? null,
+    proposal: proposal && hashVerdictHex(proposal) === task.proposedHash ? proposal : null,
+    disputeReason: disputeReason && task.proposedHash &&
+      challengeHash(net.chainId, net.realm, task.id, task.proposedHash, disputeReason) === task.disputeHash ? disputeReason : null,
   };
 }
 
@@ -97,8 +105,19 @@ export async function GET(request: Request) {
   const id = params.get("id");
   const viewer = params.get("viewer");
   const page = Number(params.get("page") ?? 0);
+  const title = params.get("q")?.trim() ?? "";
+  const min = params.get("minimum");
+  const minimum = min ? toUgnot(min) : undefined;
+  const due = params.get("due");
+  const dueDate = due && /^\d{4}-\d{2}-\d{2}$/.test(due) ? new Date(due + "T23:59:59Z") : undefined;
+  const dueBefore = dueDate && Number.isFinite(dueDate.getTime()) && dueDate.toISOString().startsWith(due + "T")
+    ? dueDate.getTime() / 1000 : undefined;
+  const sort = params.get("sort");
   if ((id !== null && !idPattern.test(id)) || !Number.isSafeInteger(page) || page < 0 || page > 100_000)
     return error("Invalid query.", 400);
+  if (title.length > 120 || (min && !/^\d{1,7}(\.\d{1,6})?$/.test(min)) ||
+      (due && !Number.isFinite(dueBefore)) || (sort && sort !== "reward" && sort !== "deadline") ||
+      (sort && params.has("cursor"))) return error("Invalid marketplace filters.", 400);
   const net = network();
   const offline = (status: RealmState) =>
     reply({
@@ -122,6 +141,7 @@ export async function GET(request: Request) {
       return offline(status);
     }
     if (params.has("funds") && viewer) {
+      if (net.chainId === "gnoland-1") return error("Mainnet is in read-only mode.", 403);
       if (!(await evidenceStorageAvailable()))
         return error("Bounty signing requires a writable evidence database.", 503);
       return reply(await walletFunds(viewer));
@@ -146,7 +166,12 @@ export async function GET(request: Request) {
     if (cursor && !idPattern.test(cursor)) return error("Invalid cursor.",400);
     const hide = id || view === "create" || (isMine && !viewer) || (isReview && !reviewer);
     const indexed = hide ? {tasks:[],total:0,more:false,nextCursor:null} : await taskPage(scope(), {
-      status: isReview ? "HELD" : params.get("status") || undefined,
+      status: params.get("status") || undefined,
+      reviewQueue: isReview,
+      title: title || undefined,
+      minimum,
+      dueBefore,
+      sort: sort === "reward" || sort === "deadline" ? sort : undefined,
       category: params.get("category") || undefined,
       viewer: isMine ? viewer ?? undefined : undefined,
       role: params.get("role") || undefined,
@@ -189,7 +214,7 @@ export async function GET(request: Request) {
 }
 
 const command = z.object({
-  action: z.enum(["rubric", "submission", "review", "hold", "verify", "monitor", "note", "receipt", "recover", "dispute", "retry"]),
+  action: z.enum(["rubric", "submission", "review", "hold", "verify", "monitor", "note", "receipt", "recover", "dispute", "challenge", "retry"]),
   tx: z
     .string()
     .regex(/^[a-f0-9]{64}$/)
@@ -200,6 +225,7 @@ const command = z.object({
 });
 
 export async function POST(request: Request) {
+  if (network().chainId === "gnoland-1") return error("Mainnet is in read-only mode.", 403);
   const policy = mutationError(request);
   if (policy) return error("Use an authorized JSON request.",policy);
   if (!operator(request) && throttle(request,"circuit-write",55)) return error("Too many evidence requests.",429);
@@ -243,14 +269,16 @@ export async function POST(request: Request) {
     if (action === "receipt" && !parsed.data.tx) return error("Missing transaction hash.", 400);
     if (action === "recover") {
       const evidence = z.object({rubric:z.unknown(),submission:z.unknown(),hold:z.unknown(),verdict:z.unknown(),
-        assessment:z.unknown().optional()}).safeParse(value);
+        assessment:z.unknown().optional(),proposal:z.unknown().optional(),dispute:z.unknown().optional()}).safeParse(value);
       if (!evidence.success) return error("Invalid evidence bundle.",400);
       const bundle: ProofBundle = {version:1,generatedAt:new Date().toISOString(),network:network(),task,
         feeBps:0,evidence:evidence.data,receipts:[]};
       const checks = verifyBundle(bundle);
       if (checks.some(check=>check.status==="mismatch")) return error("Evidence does not match the live commitments.",409);
       for (const check of checks.filter(item=>item.status==="matching")) {
-        await saveEvidence(key,task.id,check.field==="assessment" ? "verdict" : check.field,check.digest,evidence.data[check.field]);
+        const kind = check.field === "assessment" || check.field === "proposal" ? "verdict" :
+          check.field === "dispute" ? "hold" : check.field;
+        await saveEvidence(key,task.id,kind,check.digest,evidence.data[check.field]);
         if (check.field==="submission" && task.status==="SUBMITTED") await enqueue(key,task.id);
       }
     }
@@ -259,12 +287,20 @@ export async function POST(request: Request) {
       if (!matchesRubric(task, rubric)) return error("Criteria do not match the sealed hash.", 409);
       await saveEvidence(key, task.id, "rubric", task.rubricHash, rubric);
     }
+    if (action === "challenge") {
+      const reason = validateReviewHoldReason(value);
+      const net = network();
+      if (!reason || !task.disputeHash || !task.proposedHash ||
+          challengeHash(net.chainId, net.realm, task.id, task.proposedHash, reason) !== task.disputeHash)
+        return error("The reason does not match the on-chain dispute.", 409);
+      await saveEvidence(key, task.id, "hold", task.disputeHash, reason);
+    }
     if (action === "submission") {
       const submission = parseSubmission(value);
       if (!matchesSubmission(task, submission)) return error("Work does not match the committed hash.", 409);
       const saved = await saveEvidence(key, task.id, "submission", task.submissionHash, submission);
       await enqueue(key, task.id);
-      if (saved && process.env.VERCEL === "1" && process.env.GEMINI_API_KEY && verifierConfigured()) {
+      if (saved && process.env.VERCEL === "1" && judgeConfigured() && verifierConfigured()) {
         after(async () => {
           try {
             const result = await verify(task.id);

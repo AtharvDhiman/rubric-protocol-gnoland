@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { ArrowUpRight, Download, ExternalLink, FileCheck2, Printer, RefreshCw, ScanLine, Search } from "lucide-react";
+import { ArrowUpRight, Copy, Download, ExternalLink, FileCheck2, Printer, RefreshCw, ScanLine, Search } from "lucide-react";
 import { DashboardHeader } from "./DashboardHeader";
 import { gnot, parseRubric, type Task } from "@/lib/circuit";
 import {
@@ -10,6 +10,7 @@ import {
   receiptURL,
   transfers,
   verifyBundle,
+  verifyChainReference,
   verifyReviewActivity,
   type ProofBundle,
 } from "@/lib/proof";
@@ -27,11 +28,15 @@ const titles = {
   hold: "Review hold",
   verdict: "Authorized verdict",
   assessment: "Hold assessment",
+  proposal: "Proposed verdict",
+  dispute: "Dispute reason",
 };
 const states = {
   OPEN: "Open",
   SUBMITTED: "Submitted",
   HELD: "Independent review",
+  PROPOSED: "Challenge window",
+  DISPUTED: "Disputed",
   SETTLED: "Paid",
   REFUNDED: "Refunded",
 };
@@ -298,6 +303,35 @@ function Certificate({ bundle, live }: { bundle: ProofBundle; live: boolean }) {
   const { task, evidence, network, receipts } = bundle;
   const rubric = parseRubric(evidence.rubric);
   const amounts = transfers(bundle);
+  const [chain, setChain] = useState<ReturnType<typeof verifyChainReference>>();
+  const [chainError, setChainError] = useState("");
+  const [verifying, setVerifying] = useState(false);
+  const [copyNotice, setCopyNotice] = useState("");
+
+  async function verify() {
+    setVerifying(true);
+    setChain(undefined);
+    setChainError("");
+    try {
+      const response = await fetch(`/api/proof?id=${task.id}&verify=1`, { signal: AbortSignal.timeout(16_000) });
+      const json = await response.json();
+      if (!response.ok) throw new Error(json.error || "Unable to read confirmed chain evidence.");
+      setChain(verifyChainReference(bundle, json.reference));
+    } catch (error) {
+      setChainError(error instanceof Error ? error.message : "Chain verification failed.");
+    } finally {
+      setVerifying(false);
+    }
+  }
+
+  async function copy(value: string) {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopyNotice("Hash copied.");
+    } catch {
+      setCopyNotice("Copy unavailable. Select the hash to copy it.");
+    }
+  }
 
   function download() {
     const url = URL.createObjectURL(new Blob([JSON.stringify(bundle, null, 2)], { type: "application/json" }));
@@ -331,6 +365,9 @@ function Certificate({ bundle, live }: { bundle: ProofBundle; live: boolean }) {
         {gnot(amounts.refund)} refunded
       </p>
       <div className="actions proof-controls">
+        <button className="button primary" disabled={verifying} onClick={() => void verify()}>
+          <FileCheck2 size={16} /> {verifying ? "Checking chain…" : "Verify proof"}
+        </button>
         <button className="button outline" onClick={download}>
           <Download size={16} /> Download JSON
         </button>
@@ -343,12 +380,27 @@ function Certificate({ bundle, live }: { bundle: ProofBundle; live: boolean }) {
           </Link>
         )}
       </div>
+      {chainError && <p className="message fault" role="alert">{chainError}</p>}
+      {copyNotice && <p role="status">{copyNotice}</p>}
+      {chain && (
+        <div className={chain.verified ? "message" : "message fault"} role="status">
+          <strong>{chain.verified ? "Proof matches confirmed chain records" : "Proof could not be fully verified"} · block {chain.block}</strong>
+          {!chain.stateMatches && <p>The archived bounty differs from the latest chain state.</p>}
+          {!chain.receiptsMatch && <p>A supplied receipt did not match a confirmed transaction.</p>}
+          {chain.missingReceipts.length > 0 && <p>Awaiting confirmed references for {chain.missingReceipts.join(", ")}.</p>}
+          {chain.invalidReview && <p>A signed review entry did not verify.</p>}
+          {chain.evidence.filter(check => check.status === "missing" || check.status === "mismatch").map(check => (
+            <p key={check.field}>{titles[check.field]} · {labels[check.status]}</p>
+          ))}
+        </div>
+      )}
       {checks.map((check) => (
         <section className="proof-check" key={check.field}>
           <strong>
             {titles[check.field]} · {labels[check.status]}
           </strong>
           {check.digest && <code>{check.digest}</code>}
+          {check.digest && <button className="button outline proof-controls" onClick={() => void copy(check.digest)} aria-label={`Copy ${titles[check.field]} hash`}><Copy size={14} /> Copy hash</button>}
           {check.status === "matching" && check.field === "rubric" && rubric && (
             <ol>
               {rubric.clauses.map((clause, index) => (
@@ -372,6 +424,8 @@ function Certificate({ bundle, live }: { bundle: ProofBundle; live: boolean }) {
           {check.status === "matching" && check.field === "assessment" && (
             <Findings value={evidence.assessment} heading="Evaluation referred for review" />
           )}
+          {check.status === "matching" && check.field === "proposal" && <Findings value={evidence.proposal} heading="Proposed AI verdict" />}
+          {check.status === "matching" && check.field === "dispute" && typeof evidence.dispute === "string" && <p>{evidence.dispute}</p>}
         </section>
       ))}
       {activity.length > 0 && (

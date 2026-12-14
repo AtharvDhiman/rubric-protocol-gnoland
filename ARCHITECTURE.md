@@ -39,4 +39,8 @@ Dashboard filters are database projections. A task detail and write preflight qu
 
 ## Versioned extensions
 
-Milestones can be modeled initially as multiple independently funded legacy bounties with an off-chain grouping. A shared deposit or atomic milestone allocation needs a versioned realm with per-milestone locks and conservation rules. A challenge period also needs a new intermediate settlement state and explicit opt-in at funding time. Neither extension should move legacy escrow. Keep the old realm and proof explorer operational until every legacy task settles or is reclaimed. Verify schema compatibility, settlement invariants, duplicate prevention and rollback against an isolated validator before any deployment.
+The next realm candidate adds an opt-in challenge period at funding time. An automatic decision moves a participating bounty to `PROPOSED` with a 24-hour window. The losing party can dispute the exact committed proposal. Settlement awaits an independent reviewer for a dispute or permissionless finalization after an unchallenged cutoff. The web reader recognizes both contract versions. Existing Onyx bounties keep their original contract and proof references. [State transitions](SMART_CONTRACTS.md)
+
+Proof verification recomputes evidence digests and uses a fresh RPC reference for the task. The receipt reader checks the transaction bytes, success result and bounty event. It uses the index to find the receipt heights. When an indexed receipt is missing, verification reports incomplete coverage. The PostgreSQL and SQLite tables retain their existing shape and use the same queries for candidate states.
+
+Milestones can be tracked as multiple independently funded bounties with an off-chain grouping. A shared deposit would require new per-milestone locks and conservation rules.

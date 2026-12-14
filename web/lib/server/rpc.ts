@@ -1,5 +1,6 @@
 export const onyxRPC = "https://rpc.onyx.testnets.gno.land";
 export const onyxFallback = "https://gno.rpc.testnet.cumulo.me";
+export const mainnetRPC = "https://rpc.gno.land";
 
 export type ChainHead = { rpc: string; height: number; time: number; latency: number };
 
@@ -9,13 +10,14 @@ export function rpcOrigins(chain: string, preferred: string) {
     throw new Error("Invalid RPC origin.");
   if (chain === "onyx-1" && [onyxRPC, onyxFallback].includes(url.origin))
     return [...new Set([url.origin, onyxRPC, onyxFallback])];
+  if (chain === "gnoland-1" && url.origin === mainnetRPC) return [mainnetRPC];
   if (
     chain === "dev" &&
     ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname) &&
     ["http:", "https:"].includes(url.protocol)
   )
     return [url.origin];
-  throw new Error("Configure a trusted RPC for the dev or Onyx network.");
+  throw new Error("Configure a trusted RPC for the selected Gno.land network.");
 }
 
 export function makeRpc(expectedChain: string, candidates: string[], fetcher = fetch) {

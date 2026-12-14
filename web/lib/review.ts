@@ -13,6 +13,10 @@ export function reviewHoldHash(reason: string): string {
   return toHex(sha256Bytes(stableStringify({ v: 1, hold: reason })));
 }
 
+export function challengeHash(chainId: string, realm: string, id: string, proposal: string, reason: string) {
+  return toHex(sha256Bytes(stableStringify({ domain: "rubric/challenge", v: 1, chainId, realm, id, proposal, reason })));
+}
+
 /**
  * The confidence recorded on a human ruling. A person is not a model with an
  * uncertainty to report: they rule, or they do not. 100 also keeps the existing screens

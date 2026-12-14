@@ -4,13 +4,24 @@ Rubric seals the acceptance criteria for a bounty and locks its GNOT in a Gno.la
 
 The app displays the rubric, work, review reason and verdict only after their canonical hashes match the realm. Low-confidence or inconsistent output goes to independent review. Provider outages leave escrow awaiting a decision, with a retry delay. An authorized reviewer can sign a hold and rule on every clause using Adena.
 
+Funded work can stall when the parties disagree about the criteria or who controls payment. Gno.land puts the escrow and state transitions in a public realm. Its native Gnoweb interface can display the commitments and balances directly from the chain. Next.js and Vercel provide the web app, Neon stores public evidence and the job queue, and Gemini handles criteria that require judgment.
+
+```mermaid
+flowchart LR
+  Adena -->|Signed calls| Gno[Gno.land escrow realm]
+  App[Next.js on Vercel] -->|Chain and receipt reads| Gno
+  App --> DB[(Neon evidence and queue)]
+  App --> Checks[Deterministic checks and Gemini]
+  App --> Proof[Public proof and export]
+```
+
 ## Engineering guides
 
-[Architecture](ARCHITECTURE.md) · [Security](SECURITY.md) · [API and agent SDK](API_DOCUMENTATION.md) · [Deployment and backups](DEPLOYMENT.md) · [Audit](AUDIT_REPORT.md) · [Test report](TEST_REPORT.md) · [Hackathon guide](HACKATHON_SUBMISSION.md)
+[Implementation status](IMPLEMENTATION_STATUS.md) · [Architecture](ARCHITECTURE.md) · [Smart contracts](SMART_CONTRACTS.md) · [Security](SECURITY.md) · [API and SDK](API.md) · [Deployment and backups](DEPLOYMENT.md) · [Testing and receipts](TESTING.md) · [Hackathon](HACKATHON.md) · [Demo script](DEMO_SCRIPT.md) · [Roadmap](ROADMAP.md)
 
 [Production app](https://rubric-protocol-gnoland.vercel.app/) · [Guided demo](https://rubric-protocol-gnoland.vercel.app/demo) · [Proof Explorer](https://rubric-protocol-gnoland.vercel.app/proof)
 
-Proof bundles can be verified in the browser or offline with `cd web` and `npm run verify:proof -- path/to/proof.json`. The explorer also checks signatures on recent hold notes and review requests. Check the commitments independently on the chain. The [local settlement example](docs/local-proof-example.json) came from a completed payout on the development validator. Select **Load a local validator example** in [Proof Explorer](https://rubric-protocol-gnoland.vercel.app/proof) to verify a separate [signed refund proof](web/public/examples/local-review-proof.json).
+Use **Verify Proof** to recheck the current task and successful transaction receipts against trusted RPC reads. Download a bundle to rehash its criteria, submission and verdict offline with `npm run verify:proof -- path/to/proof.json` from `web`. The explorer also checks signatures on hold notes and public review requests. Proof verification establishes integrity and settlement. It relies on the chain RPC and authorized decision makers. The [local settlement example](docs/local-proof-example.json) came from a completed payout on the development validator. Select **Load a local validator example** in [Proof Explorer](https://rubric-protocol-gnoland.vercel.app/proof) to verify a separate [signed refund proof](web/public/examples/local-review-proof.json).
 
 ## Screenshots
 
@@ -47,7 +58,7 @@ The first hold is a realm transaction. While held, authorized independent review
 
 ## Onyx testnet
 
-The realm upload was committed on `onyx-1` at block **1,801,428** with transaction hash `8746ED4139B7348681F0C3D37069A46CEEE0A50168E78CFECE5A88BB2BFF41D1`. The chain accepted the upload, while package enablement remains pending. The chain reports the package as `inert` and pending an authorized package approver. The realm will accept calls once enabled. The Onyx package-status service was degraded at the time of verification. [Onyx transaction via Cumulo RPC](https://gno.rpc.testnet.cumulo.me/tx?hash=0x8746ED4139B7348681F0C3D37069A46CEEE0A50168E78CFECE5A88BB2BFF41D1) · [Onyx package status](https://gpas.onyx.testnets.gno.land/?path=gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit)
+The Onyx realm is active. A creator and a worker used separate Adena wallets on the live Vercel app, with a verified Gemini verdict and a confirmed payout from 0.1 testnet GNOT escrow at block **1,845,283**. The new challenge window, cancellation and expanded native interface are tested in the next realm candidate. Mainnet preflight is ready and funding is pending. [Active realm](https://onyx.testnets.gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit) · [Onyx upload receipt](https://gno.rpc.testnet.cumulo.me/tx?hash=0x8746ED4139B7348681F0C3D37069A46CEEE0A50168E78CFECE5A88BB2BFF41D1) · [Public payout proof](https://rubric-protocol-gnoland.vercel.app/proof/c9290d29d5304349a18bd709e74a9262)
 
 ```dotenv
 RUBRIC_CHAIN_ID=onyx-1

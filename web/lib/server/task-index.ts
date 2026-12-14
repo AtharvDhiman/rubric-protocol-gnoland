@@ -3,7 +3,7 @@ import { getStats, getTasks, scope } from "./chain";
 import { indexTask, readEvidence, saveSnapshotProgress, snapshotProgress } from "./storage";
 
 export function chainTaskCount(stats: Stats) {
-  return stats.open + stats.submitted + stats.held + stats.settled + stats.refunded;
+  return stats.open + stats.submitted + stats.held + (stats.proposed ?? 0) + (stats.disputed ?? 0) + stats.settled + stats.refunded;
 }
 
 export async function projectTask(task: Task, key = scope()) {

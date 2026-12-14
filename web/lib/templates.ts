@@ -64,4 +64,36 @@ export const templates = [
       "Explain how the deliverable meets the requested scope.",
     ],
   },
+  {
+    name: "Website development",
+    title: "Deliver an accessible web feature",
+    clauses: [
+      "Include the public preview URL and a report with screenshots or observed results for desktop and mobile.",
+      "Describe keyboard navigation, loading and failure states, and report the relevant accessibility checks.",
+    ],
+  },
+  {
+    name: "Gno realm development",
+    title: "Deliver a Gno realm change",
+    clauses: [
+      "Provide the realm path, the commit SHA, and the result of the Gno tests.",
+      "Explain the state changes, caller authorization, and how they were verified on a local validator or testnet.",
+    ],
+  },
+  {
+    name: "Gno package development",
+    title: "Deliver a reusable Gno package",
+    clauses: [
+      "Provide a commit SHA, package import path, and a minimal example that shows the package API.",
+      "Include tests covering the expected output and a rejected input.",
+    ],
+  },
+  {
+    name: "Gno.land ecosystem contribution",
+    title: "Deliver a Gno.land ecosystem contribution",
+    clauses: [
+      "Include a reproducible contribution with a link, its revision, and instructions for checking the result.",
+      "Describe the user or developer problem it solves and report the actual tests performed.",
+    ],
+  },
 ] as const;

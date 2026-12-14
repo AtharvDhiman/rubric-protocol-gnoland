@@ -9,6 +9,8 @@ const refPattern = new RegExp(
   `^GitHub pull request: https://github\\.com/(${repository})/pull/([1-9][0-9]{0,8})$`,
   "m",
 );
+const repositoryRule = new RegExp(`^GitHub repository (at commit|file): (${repository})(?: (.+))?$`);
+const commitReference = new RegExp(`^GitHub repository: https://github\\.com/(${repository})/tree/([a-f0-9]{40})$`, "m");
 const sha = z.string().regex(/^[a-f0-9]{40}$/);
 const pullSchema = z.object({
   merged: z.boolean(),
@@ -45,10 +47,10 @@ async function publicGitHub<T>(path: string, schema: z.ZodType<T>, fetcher: type
 }
 
 export async function githubCriteria(clauses: string[], submission: string, fetcher = fetch) {
+  const sealedRepositoryRules = clauses.map((clause, index) => ({ index, rule: repositoryRule.exec(clause) }));
   const matches = clauses
     .map((clause, index) => ({ index, rule: rulePattern.exec(clause) }))
     .filter(({ rule }) => rule !== null);
-  if (!matches.length) return new Map<number, ClauseRuling>();
   const reference = refPattern.exec(submission);
   const result = new Map<number, ClauseRuling>();
   const set = (index: number, status: "pass" | "fail" | "uncertain", reason: string, source?: string) => {
@@ -64,6 +66,41 @@ export async function githubCriteria(clauses: string[], submission: string, fetc
         status === "pass" ? "" : "Provide a public GitHub pull request with independently visible evidence.",
     });
   };
+  const pinned = commitReference.exec(submission);
+  let verifiedCommit: Promise<{ sha: string }> | undefined;
+  for (const { index, rule } of sealedRepositoryRules) {
+    if (!rule) continue;
+    if (!pinned || pinned[1].toLowerCase() !== rule[2].toLowerCase() ||
+        pinned[1].split("/").some(part => part === "." || part === "..")) {
+      set(index, "uncertain", "Supply the sealed public repository with a full commit SHA.");
+      continue;
+    }
+    const base = "/repos/" + pinned[1];
+    try {
+      verifiedCommit ??= publicGitHub(base + "/commits/" + pinned[2], z.object({ sha }), fetcher);
+      if ((await verifiedCommit).sha !== pinned[2]) throw new Error("Unexpected commit.");
+      const evidence = `https://github.com/${pinned[1]}/tree/${pinned[2]}`;
+      if (rule[1] === "at commit") {
+        set(index, "pass", "GitHub confirmed this public commit in the sealed repository.", evidence);
+      } else {
+        const file = rule[3] ?? "";
+        const parts = file.split("/");
+        if (file.length > 250 || parts.some(part => !part || part === "." || part === ".." || /[\\\x00-\x1f]/.test(part)))
+          throw new Error("Invalid repository file path.");
+        const inspected = await publicGitHub(
+          base + "/contents/" + parts.map(encodeURIComponent).join("/") + "?ref=" + pinned[2],
+          z.object({ type: z.literal("file"), path: z.string().max(250) }),
+          fetcher,
+        );
+        if (inspected.path !== file) throw new Error("Unexpected repository file.");
+        set(index, "pass", "GitHub confirms the sealed file at the evaluated commit.",
+          `https://github.com/${pinned[1]}/blob/${pinned[2]}/${parts.map(encodeURIComponent).join("/")}`);
+      }
+    } catch {
+      set(index, "uncertain", "GitHub did not confirm this repository evidence at the pinned commit.");
+    }
+  }
+  if (!matches.length) return result;
   if (!reference || reference[1].split("/").some((part) => part === "." || part === "..")) {
     matches.forEach(({ index }) =>
       set(index, "uncertain", "No canonical public GitHub pull request reference was supplied."),

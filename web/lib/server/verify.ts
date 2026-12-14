@@ -21,7 +21,7 @@ import { hashVerdictHex } from "../hash";
 import { reviewHoldHash } from "../review";
 import { keyAddress, signingKey, verifierConfigured } from "./gnokey";
 import { githubCriteria } from "./github-evidence";
-import { runVerdict } from "../verifier";
+import { judgeConfigured, judgeProvider, runVerdict } from "../verifier";
 import type { Rubric } from "../hash";
 
 export function authorized(request: Request, secret: string | undefined) {
@@ -76,7 +76,8 @@ async function evaluate(id: string, key: string, renew: () => Promise<boolean>) 
       return "The submission is no longer awaiting the verifier.";
     }
     const config = await getSettings();
-    if ((await chainTime()) >= task.deadline + config.grace) {
+    const now = await chainTime();
+    if (now >= task.deadline + config.grace) {
       await clearAttempt(key, id);
       return "The verifier window closed. The poster may reclaim escrow.";
     }
@@ -106,7 +107,7 @@ async function evaluate(id: string, key: string, renew: () => Promise<boolean>) 
     if (attempt?.pending) {
       pending = JSON.parse(attempt.pending);
     } else {
-      if (!process.env.GEMINI_API_KEY || !(await consumeDailyQuota(key, dailyLimit))) {
+      if (!judgeConfigured() || !(await consumeDailyQuota(key, dailyLimit))) {
         const note = "The verifier is unavailable. The submission remains in escrow.";
         await saveAttempt(key, id, note, Date.now() + 900_000);
         return note;
@@ -114,7 +115,7 @@ async function evaluate(id: string, key: string, renew: () => Promise<boolean>) 
       const result = await runVerdict(
         rubric,
         { content: submission, workerAddress: task.worker },
-        { provider: "gemini", requireGrounding: true, secondaryModel: process.env.GEMINI_REVIEW_MODEL,
+        { requireGrounding: true, secondaryModel: judgeProvider() === "gemini" ? process.env.GEMINI_REVIEW_MODEL : undefined,
           reserveSecondary: () => consumeDailyQuota(key,dailyLimit),
           trustedCriteria: await githubCriteria(rubric.clauses,submission) },
       );
@@ -123,9 +124,12 @@ async function evaluate(id: string, key: string, renew: () => Promise<boolean>) 
         await saveAttempt(key, id, note, Date.now() + 900_000);
         return note;
       }
-      if (result.outcome === "needs_manual_review") {
+      const needsTime = task.challenge && config.challengeWindow &&
+        now + config.challengeWindow + 120 >= task.deadline + config.grace;
+      if (result.outcome === "needs_manual_review" || needsTime || (task.challenge && result.confidence < 65)) {
         const digest = hashVerdictHex(result.published);
-        const reason = (result.heldReason ?? "The verifier referred this submission for human review.").slice(0,450)
+        const reason = (result.heldReason ?? (needsTime ? "There is insufficient time for a full challenge window." :
+          "The verifier referred this submission for human review.")).slice(0,450)
           + " Assessment SHA-256 " + digest;
         const hash = reviewHoldHash(reason);
         await saveEvidence(key,id,"verdict",digest,result.published);
@@ -144,7 +148,7 @@ async function evaluate(id: string, key: string, renew: () => Promise<boolean>) 
     }
     // Re-read the commitment and submission state before a first broadcast or retry.
     const current = await getTask(id);
-    if (current && [current.verdictHash, current.holdHash].includes(pending.hash)) {
+    if (current && [current.verdictHash, current.holdHash, current.proposedHash].includes(pending.hash)) {
       await clearAttempt(key, id);
       return "The saved decision was already confirmed on Gno.land.";
     }

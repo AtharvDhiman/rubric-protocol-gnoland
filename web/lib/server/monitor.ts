@@ -1,4 +1,4 @@
-import { chainHead, getSettings, realmStatus, scope } from "./chain";
+import { chainHead, getSettings, network, realmStatus, scope } from "./chain";
 import { indexBlocks } from "./receipts";
 import { acquireLease, checkpoint, dueSubmissions, heartbeat } from "./storage";
 import { backfillTasks } from "./task-index";
@@ -7,6 +7,10 @@ import { verify } from "./verify";
 export type MonitorWork = "verify" | "index" | "both";
 
 export async function runMonitor(work: MonitorWork = "both") {
+  if (network().chainId === "gnoland-1") {
+    if (work === "verify") return { results: [], indexed: false, index: null };
+    work = "index";
+  }
   const key = scope();
   const head = await chainHead();
   const state = await realmStatus();

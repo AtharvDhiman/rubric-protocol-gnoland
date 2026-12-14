@@ -16,6 +16,7 @@ export type Settlement = {
 type Value = string | number | null;
 
 interface Database {
+  dialect: "postgres" | "sqlite";
   run(sql: string, ...args: Value[]): Promise<number>;
   rows<T>(sql: string, ...args: Value[]): Promise<T[]>;
 }
@@ -115,6 +116,7 @@ async function connect(): Promise<Database> {
       return sql.replace(/\?/g, () => "$" + ++i);
     }
     return {
+      dialect: "postgres",
       async run(sql, ...args) {
         return (await pool.query(prepare(sql), args)).rowCount ?? 0;
       },
@@ -131,6 +133,7 @@ async function connect(): Promise<Database> {
   const db = new DatabaseSync(file);
   db.exec(`PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; ${schema}`);
   return {
+    dialect: "sqlite",
     async run(sql, ...args) {
       return Number(db.prepare(sql).run(...args).changes);
     },
@@ -420,7 +423,7 @@ export function reviewActivity(scope: string, signer: string) {
   );
 }
 
-const stateRank = {OPEN: 0, SUBMITTED: 1, HELD: 2, SETTLED: 3, REFUNDED: 3};
+const stateRank = {OPEN: 0, SUBMITTED: 1, HELD: 2, PROPOSED: 2, DISPUTED: 3, SETTLED: 4, REFUNDED: 4};
 
 export function indexTask(scope: string, task: Task, category: string | null) {
   return run(`INSERT INTO task_index VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
@@ -433,7 +436,11 @@ export function indexTask(scope: string, task: Task, category: string | null) {
     task.rubricHash, task.verdictHash, category, task.amount, task.method, task.confidence, JSON.stringify(task));
 }
 
-type TaskFilter = { status?: string; category?: string; viewer?: string; role?: string; cursor?: string; page?: number; search?: string; limit?: number };
+type TaskFilter = {
+  status?: string; reviewQueue?: boolean; category?: string; viewer?: string; role?: string;
+  cursor?: string; page?: number; search?: string; limit?: number;
+  title?: string; minimum?: number; dueBefore?: number; sort?: "reward" | "deadline";
+};
 
 export async function taskPage(scope: string, options: TaskFilter = {}) {
   const where = ["t.scope=?"];
@@ -442,9 +449,20 @@ export async function taskPage(scope: string, options: TaskFilter = {}) {
     where.push(fragment);
     bindings.push(...args);
   }
-  if (options.status) filter("t.state=?", options.status);
+  if (options.reviewQueue) filter("t.state IN ('HELD','DISPUTED')");
+  else if (options.status) filter("t.state=?", options.status);
   if (options.category === "Uncategorized") filter("t.category IS NULL");
   else if (options.category) filter("t.category=?", options.category);
+  const { dialect } = await database();
+  const deadline = dialect === "postgres" ? "CAST(t.body::jsonb->>'deadline' AS BIGINT)" : "json_extract(t.body,'$.deadline')";
+  if (options.minimum !== undefined) filter("t.amount>=?", options.minimum);
+  if (options.dueBefore !== undefined) filter(deadline + "<=?", options.dueBefore);
+  if (options.title) {
+    const title = dialect === "postgres" ? "e.body::jsonb->>'title'" : "json_extract(e.body,'$.title')";
+    filter(`(t.id=? OR EXISTS(SELECT 1 FROM evidence e WHERE e.scope=t.scope AND e.task=t.id
+      AND e.kind='rubric' AND e.hash=t.rubric_hash AND LOWER(${title}) LIKE ? ESCAPE '!'))`,
+      options.title, "%" + options.title.toLowerCase().replace(/[!%_]/g, value => "!" + value) + "%");
+  }
   if (options.viewer) {
     const viewer = options.viewer;
     const review = `(t.signer=? OR EXISTS(SELECT 1 FROM receipts r WHERE r.scope=t.scope AND r.task=t.id AND r.method='RecordHold' AND r.signer=?)
@@ -463,14 +481,16 @@ export async function taskPage(scope: string, options: TaskFilter = {}) {
   }
   const conditions = where.join(" AND ");
   const limit = options.limit ?? 12;
+  const order = options.sort === "reward" ? "t.amount DESC, t.id DESC"
+    : options.sort === "deadline" ? deadline + ", t.id DESC" : "t.id DESC";
   const [count, records] = await Promise.all([
     first<{count: number}>("SELECT COUNT(*) AS count FROM task_index t WHERE " + conditions, ...bindings),
     rows<{body: string}>("SELECT body FROM task_index t WHERE " + conditions + (options.cursor ? " AND t.id<?" : "") +
-      " ORDER BY t.id DESC LIMIT ? OFFSET ?", ...bindings, ...(options.cursor ? [options.cursor] : []),
+      " ORDER BY " + order + " LIMIT ? OFFSET ?", ...bindings, ...(options.cursor ? [options.cursor] : []),
       limit + 1, options.cursor ? 0 : (options.page ?? 0) * limit),
   ]);
   const tasks = records.slice(0, limit).map(row => JSON.parse(row.body) as Task);
-  return {tasks, total: count?.count ?? 0, more: records.length > limit, nextCursor: records.length > limit ? tasks.at(-1)?.id : null};
+  return {tasks, total: count?.count ?? 0, more: records.length > limit, nextCursor: !options.sort && records.length > limit ? tasks.at(-1)?.id : null};
 }
 
 export async function receiptsForTasks(scope: string, ids: string[]) {

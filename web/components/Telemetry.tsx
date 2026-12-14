@@ -45,6 +45,7 @@ export function Telemetry({
               ["Background monitor", h.monitor],
               ["In queue", stats.submitted],
               ["In review", stats.held],
+              ...(stats.disputed === undefined ? [] : [["Disputed", stats.disputed] as [string, number]]),
             ]}
           />
           <section className="panel detail">
@@ -83,14 +84,16 @@ export function Telemetry({
               ["Open", stats.open],
               ["Verifying", stats.submitted],
               ["In review", stats.held],
+              ...(stats.proposed === undefined ? [] : [["Challenge window", stats.proposed] as [string, number]]),
+              ...(stats.disputed === undefined ? [] : [["Disputed", stats.disputed] as [string, number]]),
               ["Paid", stats.settled],
               ["Refunded", stats.refunded],
               ["Expired and reclaimed", a.expired],
               ["Funded GNOT", gnot(a.volume)],
               ["Locked GNOT", gnot(stats.locked)],
               ["Worker payouts · GNOT", gnot(stats.paid)],
-              ["Refunds · GNOT", gnot(a.returned)],
-              ["Fees · GNOT", gnot(a.fees)],
+              ["Refunds · GNOT", gnot(stats.returned ?? a.returned)],
+              ["Fees · GNOT", gnot(stats.fees ?? a.fees)],
               ["Verdict approval", a.approval === null ? "—" : a.approval + "%"],
               ["AI decisions", a.ai],
               ["Human decisions", a.humans],
@@ -119,6 +122,7 @@ export function Telemetry({
       <section className="panel detail">
         <h2>Verifier health</h2>
         <p>RPC status latency {h.rpcLatency} ms · {h.indexed ? Math.max(0,h.height-h.indexed) + " blocks behind" : "Awaiting receipt index"}</p>
+        <small>Chain head {h.height} · Indexed marketplace counts reflect the last successful scan.</small>
         {h.jobs.length > 0 && <p>{h.jobs.map(job=>job.count + " " + job.status).join(" · ")}</p>}
         <p>
           {h.model} · {h.configured ? "API key configured" : "Missing API key"} · {h.threshold}% confidence

@@ -8,7 +8,7 @@ import {
   type Receipt,
 } from "./circuit";
 import { hashRubricHex, hashSubmissionHex, hashVerdictHex } from "./hash";
-import { reviewHoldHash } from "./review";
+import { challengeHash, reviewHoldHash } from "./review";
 import { archivedReviewSchema, verifyArchivedReview } from "./signed-review";
 
 export const proofNoteLimit = 20;
@@ -39,6 +39,8 @@ const bundleSchema = z.object({
     hold: z.unknown(),
     verdict: z.unknown(),
     assessment: z.unknown().optional(),
+    proposal: z.unknown().optional(),
+    dispute: z.unknown().optional(),
   }),
   receipts: z.array(receiptSchema).max(10),
   reviewActivity: z
@@ -90,6 +92,14 @@ export function verifyBundle(bundle: ProofBundle): ProofCheck[] {
   if (assessmentDigest || e.assessment != null) {
     checks.push(["assessment", assessmentDigest, e.assessment, evidenceDigest(e.assessment)]);
   }
+  if (bundle.task.proposedHash || e.proposal != null)
+    checks.push(["proposal", bundle.task.proposedHash ?? "", e.proposal, evidenceDigest(e.proposal)]);
+  if (bundle.task.disputeHash || e.dispute != null) {
+    const actual = typeof e.dispute === "string" && bundle.task.proposedHash
+      ? challengeHash(bundle.network.chainId, bundle.network.realm, bundle.task.id, bundle.task.proposedHash, e.dispute)
+      : "";
+    checks.push(["dispute", bundle.task.disputeHash ?? "", e.dispute, actual]);
+  }
   return checks.map(([field, digest, value, actual]) => ({
     field,
     digest,
@@ -103,6 +113,55 @@ export function verifyBundle(bundle: ProofBundle): ProofCheck[] {
           ? "matching"
           : "mismatch",
   }));
+}
+
+const chainReferenceSchema = z.object({
+  chainId: z.string(),
+  realm: z.string(),
+  block: z.number().int().positive(),
+  feeBps: z.number().int().min(0).max(10000),
+  task: taskSchema,
+  receipts: z.array(receiptSchema).max(10),
+});
+
+export function verifyChainReference(bundle: ProofBundle, reference: unknown) {
+  const parsed = chainReferenceSchema.safeParse(reference);
+  if (!parsed.success) throw new Error("The chain reference was unreadable.");
+  const chain = parsed.data;
+  if (chain.realm !== bundle.network.realm || chain.chainId !== bundle.network.chainId || chain.task.id !== bundle.task.id) {
+    throw new Error("The configured chain or realm differs from this proof.");
+  }
+  const evidence = verifyBundle({ ...bundle, task: chain.task });
+  const fields = Array.from(new Set([...Object.keys(chain.task), ...Object.keys(bundle.task)])) as (keyof ProofBundle["task"])[];
+  const stateMatches = chain.feeBps === bundle.feeBps && fields.every(field =>
+    chain.task[field] === bundle.task[field]);
+  const receiptsMatch = bundle.receipts.every(saved => chain.receipts.some(current =>
+    current.hash === saved.hash && current.method === saved.method && current.height === saved.height &&
+    current.task === saved.task && current.time === saved.time && current.commitment === saved.commitment &&
+    current.signer === saved.signer));
+  const task = chain.task;
+  const required = [
+    "Seal",
+    ...(task.submissionHash ? ["SubmitWork"] : []),
+    ...(task.holdHash ? ["RecordHold"] : []),
+    ...(task.proposedHash ? ["ProposeVerdict"] : []),
+    ...(task.disputeHash ? ["OpenDispute"] : []),
+    ...(task.verdictHash ? ["RecordVerdict"] : []),
+    ...(task.method === "expiry" ? ["Reclaim"] : []),
+    ...(task.method === "cancel" ? ["CancelBounty"] : []),
+  ];
+  const missingReceipts = required.filter(method => !chain.receipts.some(receipt => receipt.method === method));
+  const invalidReview = verifyReviewActivity(bundle).some(review => !review.signature);
+  return {
+    block: chain.block,
+    evidence,
+    stateMatches,
+    receiptsMatch,
+    missingReceipts,
+    invalidReview,
+    verified: stateMatches && receiptsMatch && !missingReceipts.length && !invalidReview &&
+      evidence.every(check => check.status === "matching" || check.status === "uncommitted"),
+  };
 }
 
 export function verifyReviewActivity(bundle: ProofBundle) {

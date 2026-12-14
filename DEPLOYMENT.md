@@ -12,7 +12,7 @@ The hourly recovery can make a second index call when more than 120 blocks remai
 
 ## Onyx approval
 
-The package was uploaded in block 1,801,428 via the [deployment receipt](https://gno.rpc.testnet.cumulo.me/tx?hash=0x8746ED4139B7348681F0C3D37069A46CEEE0A50168E78CFECE5A88BB2BFF41D1). An authorized network package approver must enable it. When the exact realm first renders, read its current admin, verifier and fee recipient. The local workspace approval automation authorizes the funded verifier only while the initial admin remains the verifier and preserves the fee recipient. Verify the new authority on-chain before approving real Adena testnet transactions.
+An authorized package approver enabled the Onyx realm uploaded in block 1,801,428. The current production Vercel project uses this realm with a dedicated testnet verifier. The [deployment receipt](https://gno.rpc.testnet.cumulo.me/tx?hash=0x8746ED4139B7348681F0C3D37069A46CEEE0A50168E78CFECE5A88BB2BFF41D1) and [public payout proof](https://rubric-protocol-gnoland.vercel.app/proof/c9290d29d5304349a18bd709e74a9262) identify the active package. Verify the admin, verifier and fee recipient in the realm configuration before testing a newer package.
 
 ## Mainnet deployment checklist
 
@@ -49,7 +49,7 @@ gnokey query -remote "$rpc" -data "$realm" vm/qpkgmeta_json
 gnokey query -remote "$rpc" -data "$realm:config" vm/qrender
 ```
 
-Verify the admin and initial operator addresses, and open `https://gno.land/r/$deployer/proofcircuit` in Gnoweb. Add the verified Gnoweb URL and package path to DoraHacks. Configure a separate verifier with mainnet authority before accepting real bounties. The hosted Rubric app currently serves Onyx. Treat a mainnet application rollout and its verifier as a separate production configuration.
+Verify the admin and initial operator addresses, and open `https://gno.land/r/$deployer/proofcircuit` in Gnoweb. Add the verified Gnoweb URL and package path to DoraHacks. The hosted Rubric app currently serves Onyx. To inspect an approved mainnet realm from a separate instance, configure `RUBRIC_CHAIN_ID=gnoland-1`, `RUBRIC_RPC=https://rpc.gno.land`, the exact realm and first block. Mainnet inspection is read-only. A production mainnet verifier and application write rollout require separate authorization.
 
 ## Backups and rollback
 

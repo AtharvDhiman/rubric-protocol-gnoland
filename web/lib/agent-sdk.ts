@@ -1,6 +1,6 @@
-import { idPattern, parseSubmission, transactionHash, type CircuitNetwork, type TaskView } from "./circuit";
+import { addressPattern, idPattern, parseSubmission, transactionHash, type CircuitNetwork, type Stats, type TaskView } from "./circuit";
 import { hashSubmissionHex } from "./hash";
-import { parseBundle, verifyBundle, verifyReviewActivity } from "./proof";
+import { parseBundle, verifyBundle, verifyChainReference, verifyReviewActivity, type ProofBundle } from "./proof";
 
 export type AgentWallet = {
   submit(request: {
@@ -44,14 +44,30 @@ export class RubricClient {
   }
 
   discover(cursor?: string) {
+    return this.listBounties({ status: "OPEN", cursor });
+  }
+
+  listBounties(options: {
+    status?: TaskView["status"];
+    cursor?: string;
+    category?: string;
+    q?: string;
+    minimum?: number;
+    due?: string;
+    sort?: "reward" | "deadline";
+  } = {}) {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(options)) if (value) params.set(key, String(value));
     return this.request<{
       ready: boolean;
       network: CircuitNetwork;
       tasks: TaskView[];
       nextCursor?: string;
       realmStatus?: string;
-    }>("/api/circuit?" + new URLSearchParams({ status: "OPEN", ...(cursor ? { cursor } : {}) }));
+    }>("/api/circuit?" + params);
   }
+
+  getBounty(id: string) { return this.status(id); }
 
   status(id: string) {
     if (!idPattern.test(id)) throw new Error("Invalid bounty ID.");
@@ -66,6 +82,29 @@ export class RubricClient {
     const bundle = parseBundle(data.proof);
     if (!bundle) throw new Error("Unrecognized proof bundle.");
     return { bundle, checks: verifyBundle(bundle), reviewActivity: verifyReviewActivity(bundle) };
+  }
+
+  async verifyProof(bundle: ProofBundle) {
+    if (!idPattern.test(bundle.task.id)) throw new Error("Invalid bounty ID.");
+    const data = await this.request<{ reference: unknown }>("/api/proof?verify=1&id=" + bundle.task.id);
+    return verifyChainReference(bundle, data.reference);
+  }
+
+  getProtocolStats() {
+    return this.request<{ ready: boolean; network: CircuitNetwork; stats: Stats | null }>("/api/circuit?view=stats");
+  }
+
+  async getReputation(address: string) {
+    if (!addressPattern.test(address)) throw new Error("Invalid Gno wallet address.");
+    const data = await this.request<{
+      activity: { paid: number; gnot: number; counterparties: number; posted: number; expired: number; reviews: number } | null;
+    }>("/api/proof?q=" + address);
+    return data.activity;
+  }
+
+  async getSettlementStatus(id: string) {
+    const { task } = await this.status(id);
+    return task ? { status: task.status, method: task.method, verdictHash: task.verdictHash } : null;
   }
 
   // Publishing is idempotent and can be retried after a delayed confirmation.

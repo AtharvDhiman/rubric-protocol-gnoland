@@ -1,5 +1,5 @@
 import { dailyLimit, requiredFunds, type TaskView, type RealmConfig, type Receipt } from "../circuit";
-import { confidenceThreshold, judgeModel } from "../verifier";
+import { confidenceThreshold, judgeConfigured, judgeModel } from "../verifier";
 import { chainHead, scope, walletFunds } from "./chain";
 import { keyAddress, signingKey, verifierConfigured } from "./gnokey";
 import { monitorState, quotaUsed, queueCounts, recentJobs } from "./storage";
@@ -31,8 +31,10 @@ export function selectTasks(
       if (r.method === "Seal" && task.poster === viewer) add(r.task, "Funded", r.time, r.hash);
       if (r.method === "SubmitWork" && task.worker === viewer) add(r.task, "Work submitted", r.time, r.hash);
       if (r.method === "RecordHold" && r.signer === viewer) add(r.task, "Placed on hold", r.time, r.hash);
+      if (r.method === "ProposeVerdict" && r.signer === viewer) add(r.task, "Proposed verdict", r.time, r.hash);
+      if (r.method === "OpenDispute" && r.signer === viewer) add(r.task, "Challenged verdict", r.time, r.hash);
       if (r.method === "RecordVerdict" && task.signer === viewer) add(r.task, "Signed verdict", r.time, r.hash);
-      if (["RecordVerdict", "Reclaim"].includes(r.method) && [task.poster, task.worker].includes(viewer))
+      if (["RecordVerdict", "Reclaim", "CancelBounty"].includes(r.method) && [task.poster, task.worker].includes(viewer))
         add(r.task, task.status === "SETTLED" ? "Payout" : "Refund", r.time, r.hash);
     }
     for (const note of notes) add(note.task, "Signed review note", note.time);
@@ -103,8 +105,8 @@ export async function health(config: RealmConfig) {
   const signer = verifier && cached ? await cached.address : undefined;
   const [used, monitor, jobs, head] = await Promise.all([quotaUsed(scope()), monitorState(scope()), queueCounts(scope()), chainHead()]);
   return {
-    configured: Boolean(process.env.GEMINI_API_KEY),
-    model: judgeModel("gemini"),
+    configured: judgeConfigured(),
+    model: judgeModel(),
     threshold: confidenceThreshold(),
     signerMatches: signer === config.verifier,
     funds,

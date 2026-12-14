@@ -15,15 +15,15 @@ export function eventRecords(result: Result, realm: string) {
     if (
       e["@type"] !== "/tm.Event" ||
       e.pkg_path !== realm ||
-      !["Seal", "SubmitWork", "RecordHold", "RecordVerdict", "Reclaim"].includes(e.type)
+      !["Seal", "SubmitWork", "RecordHold", "ProposeVerdict", "OpenDispute", "RecordVerdict", "Reclaim", "CancelBounty"].includes(e.type)
     )
       return [];
     const attrs = Object.fromEntries(e.attrs.map(({ key, value }) => [key, value]));
     const commitment = attrs.rubric ?? attrs.submission ?? attrs.reason ?? attrs.reasoning ?? "";
     if (
       !idPattern.test(attrs.id) ||
-      (e.type !== "Reclaim" && !hashPattern.test(commitment)) ||
-      (e.type === "RecordHold" && !addressPattern.test(attrs.signer))
+      (!["Reclaim", "CancelBounty"].includes(e.type) && !hashPattern.test(commitment)) ||
+      (["RecordHold", "ProposeVerdict", "OpenDispute"].includes(e.type) && !addressPattern.test(attrs.signer))
     )
       return [];
     return [{ task: attrs.id, method: e.type, signer: attrs.signer ?? "", commitment }];
@@ -41,6 +41,12 @@ export function matchesEvent(t: Task, r: Receipt) {
       return r.commitment === t.holdHash;
     case "RecordVerdict":
       return r.commitment === t.verdictHash;
+    case "ProposeVerdict":
+      return r.commitment === t.proposedHash && r.signer === t.proposedSigner;
+    case "OpenDispute":
+      return r.commitment === t.disputeHash && r.signer === t.challenger;
+    case "CancelBounty":
+      return t.method === "cancel";
     case "Reclaim":
       return t.method === "expiry";
     default:
@@ -73,11 +79,17 @@ async function atHeight(height: number) {
 }
 
 // Wallet hashes serve only as lookup hints. Trust successful events from the configured realm.
-export async function capture(task: Task, hash: string) {
-  if (!hashPattern.test(hash)) return false;
+export async function confirmReceipts(task: Task, hash: string) {
+  if (!hashPattern.test(hash)) return [];
   const tx = await rpcRead<{ height: string }>("tx?hash=0x" + hash);
-  const records = await atHeight(Number(tx.height));
-  const matching = records.filter((r) => r.hash === hash && matchesEvent(task, r));
+  const height = Number(tx.height);
+  if (!Number.isSafeInteger(height) || height < 1) return [];
+  const records = await atHeight(height);
+  return records.filter((r) => r.hash === hash && matchesEvent(task, r));
+}
+
+export async function capture(task: Task, hash: string) {
+  const matching = await confirmReceipts(task, hash);
   const key = scope();
   await Promise.all(matching.map((r) => putReceipt(key, r)));
   if (matching.length) await projectTask(task, key);

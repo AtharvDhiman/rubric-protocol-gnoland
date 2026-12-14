@@ -65,7 +65,8 @@ pkg="gno.land/r/$address/proofcircuit"
 stage=$(mktemp -d)
 trap 'rm -f "$stage/proofcircuit.gno" "$stage/gnomod.toml"; rmdir "$stage"' EXIT
 sed "s|gno.land/r/demo/proofcircuit|$pkg|" "$root/realm/gnomod.toml" > "$stage/gnomod.toml"
-sed "s|g1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsqf5|$address|" "$root/realm/proofcircuit.gno" > "$stage/proofcircuit.gno"
+sed -e "s|g1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsqf5|$address|" -e "s|gno.land/r/demo/proofcircuit|$pkg|" \
+  "$root/realm/proofcircuit.gno" > "$stage/proofcircuit.gno"
 (cd "$stage" && gno lint .)
 
 home=()

@@ -52,7 +52,7 @@ import {
  * to a hostile submission - it cannot make this module approve a task whose
  * clauses did not all pass.
  *
- * Selection: JUDGE_PROVIDER, else whichever key is present, else anthropic.
+ * The hosted verifier defaults to the free-tier Gemini configuration.
  */
 export type JudgeProvider = "anthropic" | "gemini";
 
@@ -63,6 +63,10 @@ export function judgeProvider(): JudgeProvider {
   const explicit = process.env.JUDGE_PROVIDER?.toLowerCase();
   if (explicit === "gemini" || explicit === "anthropic") return explicit;
   return "gemini";
+}
+
+export function judgeConfigured(provider = judgeProvider()) {
+  return Boolean(provider === "gemini" ? process.env.GEMINI_API_KEY : process.env.ANTHROPIC_API_KEY);
 }
 
 /** The model id actually used, recorded in the published verdict. */
