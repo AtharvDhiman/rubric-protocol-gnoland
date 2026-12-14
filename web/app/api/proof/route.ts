@@ -14,9 +14,11 @@ export async function GET(request: Request) {
   const id = params.get("id");
   const cursor = params.get("cursor");
   const query = (params.get("q") ?? "").trim();
+  const title = (params.get("title") ?? "").trim();
   const reply = (data: unknown, status = 200) =>
     Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
-  if ((id && !idPattern.test(id)) || (cursor && !idPattern.test(cursor)) || query.length > 68)
+  if ((id && !idPattern.test(id)) || (cursor && !idPattern.test(cursor)) || query.length > 68 ||
+      title.length > 120 || (title && (id || query)))
     return reply({ error: "Invalid proof reference." }, 400);
   const state = await realmStatus();
   if (state !== "active")
@@ -46,7 +48,7 @@ export async function GET(request: Request) {
     const search = query ? (addressPattern.test(query) ? query : transactionHash(query)) : undefined;
     if (query && (!search || !(hashPattern.test(search) || addressPattern.test(search))))
       return reply({ error: "Use a bounty ID, Gno address, or 32-byte transaction or commitment hash." }, 400);
-    const matches = await taskPage(scope(), { search, cursor: cursor ?? undefined });
+    const matches = await taskPage(scope(), { search, title: title || undefined, cursor: cursor ?? undefined });
     return reply({
       ...matches,
       activity: search && addressPattern.test(search) ? await reputation(scope(), search) : null,

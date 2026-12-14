@@ -8,6 +8,8 @@
 - [x] Reject incomplete exports and duplicate receipt entries. Preserve multiple distinct events in one transaction.
 - [x] Route inspection requests to manual review when required evidence cannot be evaluated. Recheck saved verdicts before retries.
 - [x] Add independent V24 receipt indexing and bounded optional queue recovery. Keep the shared verifier budget.
+- [x] Verify public GitHub delivery for both realms, wire issue tracking, respect event preferences and provide notification pause and resume controls.
+- [x] Restore shared search terms and transaction hashes after reload, carry the circuit title search into Proof Explorer and test both routes.
 - [x] Apply category filters consistently to protocol aggregates and timing. Check micro-GNOT rounding on SQLite and PostgreSQL.
 
 The deployed V24 contract remains unchanged. [API configuration and boundaries](API.md#selecting-an-onyx-realm) cover scheduled retries and optional GitHub deliveries.

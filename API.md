@@ -22,6 +22,10 @@ Authenticated GET /api/circuit/monitor?work=index advances receipt checkpoints w
 
 The original response stays at the top level. A secondary run adds a v24 object. Look at index.remaining and deferred for each realm. HTTP 503 can indicate a partial failure. Resume from the durable checkpoints after the service recovers. A receipt checkpoint measures indexed blocks. A verifier heartbeat records queue health separately.
 
+## Searching proofs
+
+Use the search parameter on /proof or /v24/proof to share a filtered view. Bounty titles, IDs, wallets and transaction hashes are supported. At the API, use q for IDs, addresses or hashes. For a case-insensitive title match use title instead, with at most 120 characters. This searches the rubric that matches the indexed bounty commitment. The cursor is scoped to the current results.
+
 ## Original endpoints
 
 | Request | Result |

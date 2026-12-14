@@ -2,10 +2,13 @@
 
 ## 15 December 2026 (IST) / V24 integration audit
 
+- Passed 342 offline web checks, five live Gemini cases and 20 Python checks across the audit. An initial provider timeout was retried. The full live-enabled run passed 346 tests with a 29-second attempt limit. The subsequent search regression adds one offline test. No failure was counted as a successful rejection.
+- [GitHub verification for the integration release](https://github.com/AtharvDhiman/rubric-protocol-gnoland/actions/runs/49379800440) passed the signed local validator workflows, Gno checks, security scan and web checks. Live Chrome and Firefox checks passed on Vercel, including cross-realm session isolation using temporary web authentication in Chrome.
+- Both hosted receipt indexes reached block 1,862,110 with zero lag at that head. Both GitHub endpoints accepted signed pings with HTTP 202. The V24 endpoint also received a workflow event. Python confirmed chain state and evidence consistency for one V1 and one V24 certificate at RPC block 1,861,500.
 - Exercised 14 V24 pages against a local production build on Chrome at 1440 px and Firefox at 390 px, including workflow funding controls, developer sign-in, passport, telemetry and evidence routes. The server read the public Onyx RPC. These checks did not submit transactions.
 - Replayed the local wallet-authentication, account ownership, public artifact, accessibility and browser suites. The V24 session has an independent cookie. Cross-site requests and signed webhook replays between realms are rejected.
 - Checked category-filtered protocol statistics against SQLite and an isolated PostgreSQL 18 database. Added regression cases for per-task fee rounding and timing windows.
-- Checked historical proof exports, required receipt coverage, repeated and reordered events, AI inspection referrals, retry grounding, and separate receipt checkpoints. The Python suite passed all 20 cases. The Python client checks receipt consistency. Use Proof Explorer for independent transaction lookup.
+- Checked historical proof exports, required receipt coverage, repeated and reordered events, AI inspection referrals, retry grounding, and separate receipt checkpoints. The Python client checks receipt consistency. Use Proof Explorer for independent transaction lookup.
 - The Onyx recheck covered five existing certificates and fourteen supporting transactions. The original index caught up at block 1,861,975. This is a point-in-time measurement. See the [current V24 index](https://rubric-protocol-gnoland.vercel.app/api/v24/metrics?days=7) for the latest lag.
 - The [hosted regression](web/scripts/test-hosted-release.mts) uses a temporary key for web authentication only. It checks cookie isolation, logout and replay rejection without giving the test wallet funds or signing an escrow transaction.
 

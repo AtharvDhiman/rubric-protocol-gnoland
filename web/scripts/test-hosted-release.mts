@@ -105,6 +105,7 @@ for (const [engine, width] of [[chromium, 1440], [firefox, 390]] as const) {
       if (path === "/v24/workflows") await page.getByRole("heading", { name: "Fund a workflow" }).waitFor();
       if (path === "/v24/circuit?view=create") await page.locator('main a[href="/v24/workflows"]').first().waitFor();
       if (path === "/proof" || path === "/v24/proof") {
+        await page.getByText("Reading proof records", { exact: false }).waitFor({ state: "hidden" });
         const archive = page.locator("#onyx");
         await archive.getByRole("heading", { name: "Onyx testnet proofs" }).waitFor();
         const hrefs = await archive.locator("a[href]").evaluateAll(links => links.map(a => a.getAttribute("href")));
@@ -112,16 +113,22 @@ for (const [engine, width] of [[chromium, 1440], [firefox, 390]] as const) {
         assert.deepEqual(new Set(hrefs), new Set([...onyxProofs.map(proofPath), ...receipts.map(onyxTxURL)]));
         const target = onyxProofs.find(p => p.version === (path === "/proof" ? "V24" : "V1"))!;
         const hash = target.receipts.at(-1)!.hash;
-        await page.getByLabel("Bounty ID, wallet or hash").fill("0x" + hash);
+        await page.getByLabel("Bounty title, ID, wallet or hash").fill("0x" + hash);
         await page.getByRole("button", { name: "Search", exact: true }).click();
         await archive.locator('li[data-match="true"]').getByText(hash).waitFor();
+        assert.equal(new URL(page.url()).searchParams.get("search"), "0x" + hash);
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await archive.locator('li[data-match="true"]').getByText(hash).waitFor();
+        await page.getByText("Reading proof records", { exact: false }).waitFor({ state: "hidden" });
         assert.equal(await archive.locator("article").count(), 1);
         assert.equal(await archive.locator("article a[href^='/']").getAttribute("href"), proofPath(target));
         await page.getByRole("button", { name: "Show all" }).click();
         await archive.locator("article").nth(onyxProofs.length - 1).waitFor();
+        assert.equal(new URL(page.url()).searchParams.has("search"), false);
       }
     }
     await page.goto(origin + "/proof", { waitUntil: "domcontentloaded" });
+    await page.getByText("Reading proof records", { exact: false }).waitFor({ state: "hidden" });
     await page.getByRole("button", { name: "Load a local quorum example" }).click();
     await page.getByText("The supplied quorum commitments match.").waitFor();
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "imported quorum proof overflow");

@@ -12,12 +12,13 @@ import { GET as session } from "@/app/api/v24/session/route";
 import { GET as legacySession } from "@/app/api/v2/session/route";
 import { GET as workflows, POST as saveWorkflow } from "@/app/api/v24/workflows/route";
 import { GET as proof } from "@/app/api/v24/proof/route";
+import { proofSearchParams, proofSearchValue } from "../proof-search";
 import { hashRubricHex, hashSubmissionHex } from "../hash";
 import { onyxV24FirstBlock, onyxV24Realm } from "../onyx-v24";
 import { network, scope } from "./chain";
 import { bindRealm, receiptFloor, verifierResources, withOnyxV24 } from "./realm-context";
 import { indexBlocks } from "./receipts";
-import { checkDatabase, jobStatus, monitorState } from "./storage";
+import { checkDatabase, jobStatus, monitorState, saveEvidence } from "./storage";
 import { onyxRPC } from "./rpc";
 
 const { deferred, verified } = vi.hoisted(() => ({
@@ -138,6 +139,25 @@ describe("opt-in Onyx V24 endpoints", () => {
       expect(newCaps).toMatchObject({ network: { realm: onyxV24Realm }, version: "rubric-workflow-v1" });
     }
     expect(network().realm).toBe(legacy);
+  });
+
+  it("preserves shared proof links and keeps title searches scoped to matching public criteria", async () => {
+    const query = proofSearchValue("  Scope Test ");
+    const title = proofSearchParams(query, "").toString();
+    expect(title).toBe("title=Scope+Test&cursor=");
+    expect(proofSearchValue(id.toUpperCase())).toBe(id);
+    expect(proofSearchValue([id, tx])).toBe("");
+    expect(proofSearchValue("x".repeat(121))).toBe("");
+    for (const value of [id, wallet("a"), "0x" + tx, tx]) {
+      expect(proofSearchParams(value, "").get("q")).toBe(value);
+    }
+    await v24(read());
+    await saveEvidence(newKey, id, "rubric", task.rubricHash, rubric);
+    expect(await (await proof(read(title))).json()).toMatchObject({ tasks: [{ id, amount: 24 }] });
+    expect(await (await originalProof(read(title))).json()).toMatchObject({ tasks: [] });
+    expect(await (await proof(read("title=%25"))).json()).toMatchObject({ tasks: [] });
+    expect((await proof(read("q=" + tx + "&" + title))).status).toBe(400);
+    expect((await proof(read("title=" + "x".repeat(121)))).status).toBe(400);
   });
 
   it("opens only the scoped wallet session cookie and cannot publish uncommitted workflow evidence", async () => {

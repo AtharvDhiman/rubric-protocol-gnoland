@@ -1,5 +1,6 @@
 "use client";
 
+import { proofSearchParams, proofSearchValue } from "@/lib/proof-search";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { onyxV24Realm } from "@/lib/onyx-v24";
@@ -10,7 +11,7 @@ import { DashboardHeader } from "./DashboardHeader";
 import { RaceReplay } from "./RaceReplay";
 import { ShareQr } from "./ShareQr";
 import { TransactionLifecycleViz } from "./Visualizations";
-import { gnot, idPattern, parseRubric, type Task } from "@/lib/circuit";
+import { gnot, parseRubric, type Task } from "@/lib/circuit";
 import {
   parseBundle,
   receiptURL,
@@ -49,10 +50,9 @@ const states = {
   REFUNDED: "Refunded",
 };
 
-export function ProofExplorer({ id, v24 = false, showOnyx = false }: { id?: string; v24?: boolean; showOnyx?: boolean }) {
+export function ProofExplorer({ id, v24 = false, showOnyx = false, initialQuery = "" }: { initialQuery?: string; id?: string; v24?: boolean; showOnyx?: boolean }) {
   const prefix = v24 ? "/v24" : "";
-  const [input, setInput] = useState("");
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialQuery);
   const [cursor, setCursor] = useState("");
   const [next, setNext] = useState("");
   const [tasks, setTasks] = useState<Task[]>([]);
@@ -76,7 +76,7 @@ export function ProofExplorer({ id, v24 = false, showOnyx = false }: { id?: stri
   useEffect(() => {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort("timeout"), 16_000);
-    const args = new URLSearchParams(id ? { id } : { q: query, cursor });
+    const args = id ? new URLSearchParams({ id }) : proofSearchParams(query, cursor);
     fetch("/api" + prefix + "/proof?" + args, { signal: controller.signal, cache: "no-store" })
       .then(async (response) => {
         const data = await response.json().catch(() => null);
@@ -109,7 +109,12 @@ export function ProofExplorer({ id, v24 = false, showOnyx = false }: { id?: stri
   }, [id, query, cursor, attempt, prefix, v24]);
 
   function search(raw: string) {
-    const value = idPattern.test(raw.toLowerCase()) ? raw.toLowerCase() : raw;
+    const value = proofSearchValue(raw);
+    const url = new URL(window.location.href);
+    url.searchParams.delete("q");
+    if (value) url.searchParams.set("search", value);
+    else url.searchParams.delete("search");
+    window.history.replaceState(null, "", url);
     if (query === value && !cursor) return;
     setError("");
     setBusy(true);
@@ -195,19 +200,23 @@ export function ProofExplorer({ id, v24 = false, showOnyx = false }: { id?: stri
         </Link>
       </DashboardHeader>
       {!id && (
-        <form className="panel grid-toolbar" onSubmit={event => {
+        <form action={prefix + "/proof"} method="get" className="panel grid-toolbar" onSubmit={event => {
           event.preventDefault();
-          search(input.trim());
+          search(String(new FormData(event.currentTarget).get("search") ?? ""));
         }}>
           <label>
-            Bounty ID, wallet or hash
-            <input type="search" maxLength={68} value={input} onChange={(e) => setInput(e.target.value)} />
+            Bounty title, ID, wallet or hash
+            <input type="search" name="search" maxLength={120} defaultValue={initialQuery} />
           </label>
           <button className="button primary">
             <Search size={16} /> Search
           </button>
           {(query || cursor) && (
-            <button type="button" className="button outline" onClick={() => { setInput(""); search(""); }}>
+            <button type="button" className="button outline" onClick={event => {
+              const field = event.currentTarget.form?.elements.namedItem("search");
+              if (field instanceof HTMLInputElement) field.value = "";
+              search("");
+            }}>
               Show all
             </button>
           )}
