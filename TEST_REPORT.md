@@ -59,3 +59,7 @@ The Gno v1.8.1 suite passed 12 tests. The signed validator integration made real
 Vitest passed 172 default tests. All 26 tests in the opt-in Gemini suite passed, including the seven skipped by the default run. The five-file V8 report measured 95.75% line, 91.40% statement and 82.13% branch coverage. Signed validator accounting checks run separately.
 
 PostgreSQL passed 31 focused tests and reproduced six core tables from the encrypted production backup in isolation. Four Python tests passed, and a direct loopback RPC check matched the saved terminal state. Reproduce the release checks with `npm run test:coverage` and `bash scripts/test-quorum-stack.sh`. [Development report](DEVELOPMENT_REPORT.md)
+
+### Production verification
+
+Chrome at 1440 px and Firefox at 390 px passed navigation, private API access controls and local quorum proof import on Vercel. The production signer health check matched the configured Onyx realm and returned a positive Gemini probe. The Python SDK independently confirmed the old payout’s terminal state and evidence against the official Onyx RPC. The signed receipts also verified through the Proof Explorer reference.
