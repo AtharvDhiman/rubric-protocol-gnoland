@@ -1,5 +1,7 @@
 # Rubric production audit
 
+This page records the original engineering audit. The active Onyx status and subsequent release verification are recorded in [HACKATHON_EXECUTION_STATUS.md](HACKATHON_EXECUTION_STATUS.md) and [TESTING.md](TESTING.md).
+
 Baseline commit `bf8cc8a`. The workspace was clean before changes. The original CoinGecko repository is a read-only source reference and push to its remote is disabled.
 
 ## Baseline observations
