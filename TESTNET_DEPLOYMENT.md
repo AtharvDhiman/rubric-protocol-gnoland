@@ -27,3 +27,19 @@ Record the transaction hash and block after the RPC confirms the upload, then ve
 ## Application release and rollback
 
 Vercel uses the configuration in [web/.env.example](web/.env.example). The Neon migration runs during database initialization under an advisory lock. The release adds an idempotent vote receipt index and keeps all existing row and proof formats. After smoke-testing the production alias, monitor `/api/circuit/health` and the existing payout’s verified proof. To roll back the application, promote the previously known-good Vercel deployment and recheck both endpoints. Keep `RUBRIC_CHAIN_ID`, `RUBRIC_RPC` and `RUBRIC_REALM` on the original scope until a candidate is ready.
+
+
+## Candidate V24 Onyx Preflight & Local Validator Deployment
+
+- **Legacy Realm Preserved**: `gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit` remains untouched and active on `onyx-1` (payout `c9290d29d5304349a18bd709e74a9262` verified HTTP 200).
+- **Candidate Namespace Verified Available**: `gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit/v24` confirmed `status: "absent"` via `scripts/deploy-realm.sh onyx-1 https://rpc.onyx.testnets.gno.land circuit-deploy g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda --check`.
+- **Deployer Balance Verified**: `27,104,300 ugnot` (`27.1043 test GNOT`) via Onyx RPC `bank/balances/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda`.
+- **Measured Gno v1.8.1 Candidate Resource Cost**: `79,673,326` gas used (gas wanted `85,000,000`), `98,508 bytes` storage delta (`9,850,800 ugnot` storage fee + `200,000 ugnot` gas fee = **`10,050,800 ugnot` / `10.0508 test GNOT`**).
+- **Owner Broadcast Command** (deferred pending owner keyring authorization):
+  ```bash
+  export GNOROOT=/home/ayush/gno-1.8.1
+  export RUBRIC_DEPLOY_KEY_HOME=/home/ayush/rubric-proof-keys
+  export RUBRIC_ONYX_VERSION=v24
+  bash scripts/deploy-realm.sh onyx-1 https://rpc.onyx.testnets.gno.land circuit-deploy g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda
+  ```
+- **Production Vercel Release**: Deployed `https://rubric-protocol-gnoland-3e4gue5md.vercel.app` aliased cleanly to `https://rubric-protocol-gnoland.vercel.app` (`dpl_33ACg7kmn8oawieqFuH7fN3qLroT`, `READY`), preserving Neon database state and adding 9 backward-compatible tables under advisory lock (`pg_advisory_xact_lock`).

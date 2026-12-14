@@ -41,3 +41,13 @@ The public candidate passed the Onyx read-only preflight. The deployer needs to 
 The stack uses the existing free-tier Vercel, Neon, GitHub and Gemini services, with local SQLite for tests. Public evidence stays in the application database and can be republished from a matching archive. No IPFS pin is configured. GitHub and Gemini quotas can delay work. A separate signer does not establish a separate operator or independent model provider. Production still trusts the legacy realm’s configured verifier. [Security model](SECURITY.md) · [Mainnet readiness](MAINNET_READINESS.md)
 
 Gno v1.8.1 provides unit and file tests. The suite exercises financial invariants and deadline boundaries with a controlled clock. Native fuzz and coverage modes are unavailable in that CLI.
+
+
+## Final Production Engineering Upgrade (V24 Release Prep)
+
+Following baseline audit at commit `5f3cb99`, the platform received complete V2 engineering extensions:
+- **Verifier Network & Control Center (`/verifiers`, `/api/v2/verifiers`, `web/scripts/verifier-runner.ts`)**: Registration, capability filtering, atomic UUID lease claims (`verifier_jobs`), timeout recovery, interested-party safeguards, and unsigned `CastVerifierVote` preparation.
+- **Multi-Provider AI Architecture (`web/lib/ai/*`, `/api/v2/ai/providers`, Pit Wall Comparison)**: Modular provider interface (`gemini`, `anthropic`, `ollama`, `openai-compatible`, `deterministic`), circuit breakers, LRU cache, model disagreement escalation to manual review, and Pit Wall visualization.
+- **Wallet Relationship Graph & Anomaly Engine (`web/lib/fraud/*`, `/safety-car`, `/api/v2/risk`)**: Bounded graph components/communities/cycles/HHI + MAD/IQR/robust z-score statistics + 3-shingle Jaccard duplicate checks + interactive zoom/pan SVG graph and accessible tabular ledger.
+- **Universal Evidence v2, Browser OCR & Safe Remote Runners (`/evidence`, `web/lib/ocr-browser.ts`, `/api/v2/vision`, `web/scripts/inspect-remote-evidence.mts`, `inspect-browser-evidence.mts`)**: Manifest v2 across CSV/XLSX/JSON/PDF/Notebook/Image, offline `tesseract.js` Web Worker OCR, consent-gated Gemini Vision, SSRF IPv4/IPv6 + DNS rebinding guards, and Kubo/IPFS public-only replication (`/api/v2/evidence/manifests`).
+- **Autonomous Agent Automation, GitHub Integration, Reputation v2 & Analytics (`/garage`, `/api/v2/agents/jobs`, `/api/v2/github/subscriptions`, `web/lib/reputation.ts`, `/api/v2/metrics`)**: 6 bounded reference agents, 4-stage unsigned pipeline, repo webhook refresh, low-sample-neutral `reputation-v2`, 5-pillar Telemetry, expanded TS & Python SDKs, and tested native Gno consumer contracts (`examples/native-consumer`).

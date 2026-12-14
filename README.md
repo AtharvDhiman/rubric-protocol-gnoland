@@ -21,6 +21,8 @@ flowchart LR
 
 [Production app](https://rubric-protocol-gnoland.vercel.app/) · [Guided demo](https://rubric-protocol-gnoland.vercel.app/demo) · [Proof Explorer](https://rubric-protocol-gnoland.vercel.app/proof)
 
+[Hackathon submission packet](submission/DORAHACKS_SUBMISSION.md) · [Captioned walkthrough](submission/demo-video.mp4) · [Execution status](HACKATHON_EXECUTION_STATUS.md)
+
 Use **Verify Proof** to recheck the current task and successful transaction receipts against trusted RPC reads. Download a bundle to rehash its criteria, submission and verdict offline with `npm run verify:proof -- path/to/proof.json` from `web`. The explorer also checks signatures on hold notes and public review requests. Proof verification establishes integrity and settlement. It relies on the chain RPC and authorized decision makers. The [local settlement example](docs/local-proof-example.json) came from a completed payout on the development validator. Select **Load a local validator example** in [Proof Explorer](https://rubric-protocol-gnoland.vercel.app/proof) to verify a separate [signed refund proof](web/public/examples/local-review-proof.json).
 
 ## Screenshots
@@ -103,3 +105,13 @@ bash scripts/test-quorum-stack.sh
 ```
 
 [Development report](DEVELOPMENT_REPORT.md) · [Public API](API.md) · [Testnet deployment](TESTNET_DEPLOYMENT.md) · [Technical demo](HACKATHON_DEMO.md)
+
+
+## V2 Engineering Completion Documentation & Architecture Guides
+
+- [Multi-Provider AI Architecture](docs/MULTI_PROVIDER_AI.md) · [Optional Local Model Integration](docs/LOCAL_MODEL_INTEGRATION.md)
+- [Independent Verifier Quorum Network](docs/VERIFIER_NETWORK.md) · [Autonomous Agent Automation](docs/AGENT_AUTOMATION.md)
+- [Wallet Relationship Graph Analysis](docs/WALLET_GRAPH_ANALYSIS.md) · [Advanced Risk Engine](docs/ADVANCED_RISK_ENGINE.md)
+- [Evidence Availability & Replication](docs/EVIDENCE_AVAILABILITY.md) · [Remote Verification Security](docs/REMOTE_VERIFICATION_SECURITY.md)
+- [Operator Disaster Recovery Runbook](docs/DISASTER_RECOVERY.md) · [Performance & Resource Benchmarks](docs/PERFORMANCE_BENCHMARKS.md)
+- [Final Engineering Tracker](FINAL_ENGINEERING_TRACKER.md) · [Final Engineering Report](FINAL_ENGINEERING_REPORT.md)

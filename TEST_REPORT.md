@@ -1,5 +1,7 @@
 # Engineering verification
 
+These are historical release runs. The live Onyx payout and the subsequent candidate dispute supersede the original activation blocker. See [current testing and receipts](TESTING.md) and the [hackathon report](FINAL_HACKATHON_REPORT.md).
+
 Release verification ran on 12 December 2026. Test transactions used a local development validator or the existing Onyx testnet upload. No mainnet transactions ran.
 
 | Check | Outcome | Notes |
@@ -63,3 +65,16 @@ PostgreSQL passed 31 focused tests and reproduced six core tables from the encry
 ### Production verification
 
 Chrome at 1440 px and Firefox at 390 px passed navigation, private API access controls and local quorum proof import on Vercel. The production signer health check matched the configured Onyx realm and returned a positive Gemini probe. The Python SDK independently confirmed the old payout’s terminal state and evidence against the official Onyx RPC. The signed receipts also verified through the Proof Explorer reference.
+
+
+## Final Production Engineering Upgrade Verification
+
+- **Gno v1.8.1 Core Contract (`realm/`)**: `gno lint .` and `gno test -v .` passed (**12/12** tests, `1.58s`).
+- **Native Gno Consumer (`examples/native-consumer/`)**: `scripts/test-native-consumer.sh` `gno lint` and `gno test -v` passed (**2/2** tests, `1.33s`).
+- **Gno Local Validator E2E (`scripts/test-quorum-stack.sh` in WSL)**: Deployed `proofcircuit/v2` (`79,673,326` gas used, `98,508` bytes storage, `10,050,800 ugnot` tx cost); passed `e2e-quorum.ts`, `e2e-workflows.ts`, and `e2e.ts` (live Gemini settle reported unavailable safely without API key in isolated test shell).
+- **Web Test Suite (`web/`)**: `npm run lint` (0 errors), `npm run typecheck` (0 errors), `npm run test:coverage` (**186 passed | 7 skipped** across **13/13** files; **94.44%** line coverage / **81.69%** branch coverage across the 5 core files), `npm audit --omit=dev --audit-level=high` (**0 vulnerabilities**).
+- **Isolated PostgreSQL (`127.0.0.1:5433`)**: **35/35** Vitest integration tests passed (`release.test.ts` 22, `software-release.test.ts` 9, `evidence-and-agents.test.ts` 4); `pg_dump` -> clean restore verified **29 public tables**.
+- **Python SDK (`sdk/python/`)**: `python -B -m unittest -v` passed (**5/5** tests, `0.099s`).
+- **Disaster Recovery & Perf Rehearsals**: `verify-recovery.ts` passed (`128.02 ms` verifier lease, `7.12 ms` agent lease, `238.11 ms` AI outage fallback, `11.04 ms` archive restore); `bench-performance.ts` completed 120-task benchmark (`347.88 ms` index, `8.11 ms` graph/anomalies, `27.35 ms` 1,500-row CSV, `95.9 MB` RSS); `scripts/evaluate-isolation-forest.py` synthetic fixture benchmark (`195` samples, `103.25 ms`, synthetic only, no ONNX deployed).
+- **Live Vercel Production & Browser Checks (`https://rubric-protocol-gnoland.vercel.app`, `dpl_33ACg7kmn8oawieqFuH7fN3qLroT`)**: 10/10 public & v2 API endpoints HTTP 200; historical payout `c9290d29d5304349a18bd709e74a9262` verified; Playwright Chrome 1440px & Firefox 390px passed all 3 suites (`browser-smoke.mjs`, `test-artifact-browser.mts`, `browser-v2-smoke.mjs` including Web Worker OCR & WCAG A/AA); `inspect-remote-evidence.mts` & `inspect-browser-evidence.mts` passed live.
+- **Secret Scanning**: `gitleaks dir --redact=100` across `9.23 MB` clean tracked/new files reported **0 leaks**.

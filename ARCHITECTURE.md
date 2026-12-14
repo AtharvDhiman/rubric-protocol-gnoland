@@ -63,3 +63,33 @@ The next realm candidate adds an opt-in challenge period at funding time. An aut
 Proof verification recomputes evidence digests and uses a fresh RPC reference for the task. The receipt reader checks the transaction bytes, success result and bounty event. It uses the index to find the receipt heights. When an indexed receipt is missing, verification reports incomplete coverage. The PostgreSQL and SQLite tables retain their existing shape and use the same queries for candidate states.
 
 Milestones can be tracked as multiple independently funded bounties with an off-chain grouping. A shared deposit would require new per-milestone locks and conservation rules.
+
+## Verification and independent review
+
+```mermaid
+flowchart TD
+  S[Read matching criteria and submission] --> D[Run exact and public GitHub checks]
+  D --> G[Assess remaining clauses with Gemini]
+  G --> C{Complete and grounded?}
+  C -->|Uncertain| H[Hold escrow for an independent reviewer]
+  C -->|Eligible| A{Challenge enabled?}
+  A -->|Legacy| T[Record verdict and pay or refund]
+  A -->|Candidate| P[Record proposal and keep funds locked]
+  P -->|Losing party challenges| R[Independent reviewer rules]
+  P -->|Unchallenged cutoff| T
+  H --> T
+  R --> T
+  T --> E[Pair evidence hashes with successful receipts]
+  E --> X[Verify live chain reference or export archive]
+```
+
+An expired unresolved bounty follows the realm's reclaim rule. The web verifier checks active state and manages retries. Rechecking proof evidence never changes escrow.
+
+
+## V2 Subsystems Architecture Summary
+
+The application architecture separates untrusted LLM evaluation, offline evidence processing, and chain custody across modular boundaries:
+- **Multi-Provider AI Layer (`web/lib/ai/`)**: Requirement, Evidence, Technical, Security, Critic, and Policy agents orchestrated with circuit breakers, request caching, and mandatory human-review escalation on model disagreement or outage.
+- **Verifier Quorum & Scheduler (`web/lib/server/verifiers.ts`, `web/lib/agents/pipeline.ts`)**: Atomic PostgreSQL/SQLite leasing tables (`verifier_jobs`, `agent_jobs`, `agent_executions`) paired with standalone signed CLI runners (`web/scripts/verifier-runner.ts`, `web/scripts/run-agent-pipeline.ts`).
+- **Fraud Graph & Reputation (`web/lib/fraud/`, `web/lib/reputation.ts`)**: Bounded component/cycle/HHI graph analytics plus robust statistical rules (`MAD`/`IQR`) and transparent `reputation-v2` metrics surfaced in Safety Car (`/safety-car`), Race Passport (`/passport/[wallet]`), and Podium (`/podium`).
+- **Evidence & Replication (`web/lib/ocr-browser.ts`, `web/lib/server/remote-guard.ts`, `web/lib/server/replication.ts`)**: Client-side Web Worker OCR, SSRF/IPv6-hardened remote inspectors, Manifest v2 portable archives, and optional public-only Kubo/IPFS replication.

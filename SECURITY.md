@@ -27,3 +27,12 @@ Only publish material intended to be public. Store no personal information, pass
 - The realm admin approves who can join future rosters. Distinct wallet signatures establish distinct keys. Operational independence depends on who controls those keys and how each report is produced. Verifiers can all choose the same Gemini provider. Confidence describes the assessment and carries no cryptographic assurance of its correctness.
 - Authenticated GitHub reads are optional and limited to configured public repositories. The API checks public visibility around each authenticated read and fails closed on a mismatch. Never use a token with access to private data.
 - The dependency and secret scans run in CI. A full historical scan flagged a removed CoinGecko token-like value in an old README. Its validity is unverified. The original repository and its history were left intact.
+
+
+## Security Hardening Extensions
+
+- **SSRF & DNS Rebinding Guard (`web/lib/server/remote-guard.ts`)**: Remote HTTP/browser verification runners validate DNS results prior to connection, block private/loopback/CGNAT/link-local/cloud-metadata IPv4 and IPv6/IPv4-mapped ranges (`169.254.169.254`, `::ffff:127.0.0.1`, `fc00::/7`, `fe80::/10`), pin socket lookups, and block arbitrary redirects.
+- **Browser OCR CSP & Worker Bounds**: Tesseract.js (`tesseract.js@7.0.0`) runs locally inside Web Workers under bounded file size (`1 MB`) and pixel caps (`16 MP` / `4096 px`), keeping image uploads strictly opt-in under explicit wallet + user consent (`/api/v2/vision`).
+- **Evidence Replication Privacy**: External Kubo/IPFS storage (`IpfsStorageAdapter`) refuses `"private"` or `"restricted"` manifests (`HTTP 403`) and verifies SHA-256 readbacks before marking `"replicated"`.
+- **No Autonomous Wallet Signing**: Reference AI providers and autonomous agent pipelines output unsigned transaction parameters requiring explicit wallet approval.
+- **Historical Secret Note**: Regarding the previously documented historical CoinGecko token-like string in old git history, git history remains unrewritten without explicit owner authorization; if still active externally, revocation requires repository owner account confirmation outside local tooling.

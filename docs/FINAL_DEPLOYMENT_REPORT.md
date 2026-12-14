@@ -29,3 +29,11 @@ RUBRIC_DEV_VERSION=v23 bash scripts/deploy-realm.sh dev http://127.0.0.1:26657 k
 ```
 
 Configure the app's `RUBRIC_REALM` to the resulting path and run the test scripts in `web/scripts`. The observed gas and deposit above apply to the measured local validator.
+
+
+## V2 Engineering Completion Production Release (`dpl_33ACg7kmn8oawieqFuH7fN3qLroT`)
+
+- **Vercel Production Alias**: `https://rubric-protocol-gnoland.vercel.app` (immutable deploy `https://rubric-protocol-gnoland-3e4gue5md.vercel.app`, status `READY`).
+- **Live Production Endpoint Checks**: HTTP 200 observed on `/api/circuit/health`, `/api/proof?id=c9290d29d5304349a18bd709e74a9262&verify=1`, `/api/v2/verifiers`, `/api/v2/ai/providers`, `/api/v2/risk`, `/api/v2/agents/jobs`, `/api/v2/metrics?days=7`, `/api/v2/podium`, `/api/v2/github/subscriptions`, `/api/v2/evidence/manifests?task=c9290d29d5304349a18bd709e74a9262`.
+- **Live Production Browser Verification**: Chrome 1440px and Firefox 390px passed all 3 suites (`browser-smoke.mjs`, `test-artifact-browser.mts`, `browser-v2-smoke.mjs` including Web Worker OCR & WCAG A/AA `axe-core` checks) with zero CSP/console errors or horizontal overflow.
+- **Public Onyx V24 Status**: Preflight `--check` passed (`v24` absent, balance `27.1043 test GNOT`, local validator deployment cost `10.0508 test GNOT`), broadcast deferred by owner choice pending local passphrase execution. Legacy realm continues serving production safely without breaking existing proofs.

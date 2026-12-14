@@ -43,3 +43,21 @@ const result = await client.verifyProof(bundle);
 Use `getBounty`, `getProtocolStats`, `getSettlementStatus` and `getReputation` for read integrations. Reputation returns the wallet's earnings in the `gnot` field in micro-GNOT, the realm's integer accounting unit. `prepareAgentSubmission` derives the canonical work hash locally. `submit` requires a caller-supplied testnet wallet adapter. `publish` can be retried safely after confirmation. The SDK source is included in the repository.
 
 See the [endpoint and operator reference](API_DOCUMENTATION.md) for existing payloads and worker recovery.
+
+
+## V2 Upgrade Endpoints (Phases 4–17)
+
+All new endpoints enforce strict Zod validation, bounded request sizes, rate limiting (`throttle`), same-origin/session CSRF checks on state-changing mutations (`sessionMutationError`), and scope isolation (`scope()`).
+
+| Endpoint | Methods | Purpose |
+| --- | --- | --- |
+| `/api/v2/verifiers` | `GET`, `POST` | Independent verifier registration, availability heartbeat, job claiming, lease timeout recovery, interested-party guards, and unsigned `CastVerifierVote` preparation. |
+| `/api/v2/ai/providers` | `GET`, `POST` | Multi-provider AI adapter health, circuit breaker states, latency telemetry, and consent-gated model comparison reports (`gemini`, `anthropic`, `ollama`, `openai-compatible`, `deterministic`). |
+| `/api/v2/risk` | `GET` | Wallet interaction graph (`funding`, `submission`, `payment`, `review`, `verification`, `team`), circular flow detection, HHI concentration, and explainable advisory MAD/IQR/Jaccard anomalies. |
+| `/api/v2/github/subscriptions` | `GET`, `POST` | Public repository subscription management, live issue/PR/workflow snapshots, evidence digest refresh, integration health, and private-repo external blocker status. |
+| `/api/v2/agents/jobs` | `GET`, `POST` | Capability-matched open bounties, idempotent job queueing, atomic lease claim/recovery, bounded 4-stage pipeline execution, and real execution analytics. |
+| `/api/v2/evidence/manifests` | `GET`, `POST` | Version 2 evidence manifest persistence, availability indicators, canonical SHA-256 portable archive export/import, and public-only external Kubo/IPFS replication. |
+| `/api/v2/vision` | `POST` | Signed-in wallet + explicit consent-gated Gemini Vision advisory image analysis (1 MB PNG/JPEG header verified). |
+| `/api/v2/metrics` | `GET` | 5-pillar analytics (`protocol`, `ai`, `agents`, `risk`, `infrastructure`) supporting `days` (`1|7|30|90`) and `category` filters. |
+| `/api/v2/podium` | `GET` | Transparent `reputation-v2` leaderboard weighted by counterparty diversity rather than raw GNOT volume. |
+| `/api/v2/passport` | `GET` | Wallet-level `reputation-v2` breakdowns, category experience, dispute outcomes, and reviewer reliability (objective stability vs subjective agreement). |
