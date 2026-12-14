@@ -1,0 +1,178 @@
+1
+00:00:00,200 --> 00:00:05,486
+When a bounty starts in a chat or issue, it is
+easy to lose track of the original agreement.
+
+2
+00:00:05,486 --> 00:00:10,714
+The creator needs a clear refund path. The
+worker needs proof that the reward is committed.
+
+3
+00:00:12,200 --> 00:00:17,606
+Rubric connects those two needs. Acceptance
+criteria are sealed before the work starts, and
+
+4
+00:00:17,606 --> 00:00:20,279
+the decision and payment can be traced later.
+
+5
+00:00:25,200 --> 00:00:30,885
+This is Proof Circuit, the Rubric application.
+The web app presents the work and evidence. A
+
+6
+00:00:30,885 --> 00:00:35,644
+Gno.land realm holds escrow and decides which
+wallet can perform each action.
+
+7
+00:00:38,200 --> 00:00:43,860
+The live circuit uses Onyx and Adena. The guided
+demo can be opened immediately without a wallet
+
+8
+00:00:43,860 --> 00:00:44,744
+or test tokens.
+
+9
+00:00:50,200 --> 00:00:56,083
+This is practice mode. The creator enters a
+reward and commits two criteria: the team code
+
+10
+00:00:56,083 --> 00:00:59,024
+must be VIOLET, and the lap count must be 42.
+
+11
+00:01:06,200 --> 00:01:11,590
+Sealing the bounty locks practice GNOT and
+records a criteria hash. In the live circuit,
+
+12
+00:01:11,590 --> 00:01:15,939
+Adena signs that transaction and the Gno realm
+locks the actual tokens.
+
+13
+00:01:20,200 --> 00:01:24,936
+A different worker wallet commits the
+deliverable on Onyx. In practice, enter the
+
+14
+00:01:24,936 --> 00:01:27,509
+report and compare it with the sealed terms.
+
+15
+00:01:30,200 --> 00:01:35,987
+The exact team code and lap count can be checked
+deterministically. When work requires judgment,
+
+16
+00:01:35,987 --> 00:01:40,689
+the live verifier uses Gemini and records its
+findings criterion by criterion.
+
+17
+00:01:45,200 --> 00:01:51,137
+This practice example reports about forty laps.
+With the exact result uncertain, escrow stays
+
+18
+00:01:51,137 --> 00:01:55,989
+held for a human decision. The selected decision
+leads to a practice refund.
+
+19
+00:02:00,200 --> 00:02:06,013
+Now this is the real Onyx result. Two separate
+Adena wallets funded and submitted this bounty.
+
+20
+00:02:06,013 --> 00:02:08,239
+The realm reports a settled payment.
+
+21
+00:02:15,200 --> 00:02:21,688
+Of the one tenth of a testnet GNOT funded, the
+worker received 0.098 and the realm recorded a
+
+22
+00:02:21,688 --> 00:02:26,014
+0.002 fee. The verdict and its supporting
+evidence are public.
+
+23
+00:02:30,200 --> 00:02:35,542
+Verify Proof rechecks the live realm and the
+confirmed transactions. Seal, Submit Work and
+
+24
+00:02:35,542 --> 00:02:38,094
+Record Verdict are all tied to this bounty.
+
+25
+00:02:43,200 --> 00:02:47,767
+You can open the receipts or export the JSON,
+then compare the saved evidence with the
+
+26
+00:02:47,767 --> 00:02:49,679
+published commitments independently.
+
+27
+00:02:55,200 --> 00:03:01,289
+The newer realm supports an opt-in challenge
+window. In practice, a proposed rejection can be
+
+28
+00:03:01,289 --> 00:03:04,104
+challenged. The disputed funds stay locked.
+
+29
+00:03:08,200 --> 00:03:13,207
+Here is the actual local candidate run. A
+separate independent reviewer overturned the
+
+30
+00:03:13,207 --> 00:03:17,864
+rejection. The local validator recorded the
+decision and made one worker payout.
+
+31
+00:03:20,200 --> 00:03:25,176
+This is the active Onyx realm on Gnoweb. It
+shows the package and its protocol state
+
+32
+00:03:25,176 --> 00:03:26,894
+independently of the web app.
+
+33
+00:03:31,200 --> 00:03:36,438
+The local candidate also renders the bounty and
+wallet activity in Gnoweb. The mainnet upload
+
+34
+00:03:36,438 --> 00:03:38,579
+awaits sponsored funding and approval.
+
+35
+00:03:40,200 --> 00:03:45,689
+Try the guided demo, open the verified Onyx
+payout, or review the public repository. Each
+
+36
+00:03:45,689 --> 00:03:49,204
+shows a different part of the same escrow and
+proof flow.
+
+37
+00:03:52,200 --> 00:03:58,449
+Rubric Protocol, Proof Circuit. Agree on the
+work, verify the decision, and inspect the
+
+38
+00:03:58,449 --> 00:03:59,024
+payment.

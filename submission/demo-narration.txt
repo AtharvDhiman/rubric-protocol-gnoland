@@ -1,0 +1,56 @@
+00:00–00:12
+When a bounty starts in a chat or issue, it is easy to lose track of the original agreement. The creator needs a clear refund path. The worker needs proof that the reward is committed.
+
+00:12–00:25
+Rubric connects those two needs. Acceptance criteria are sealed before the work starts, and the decision and payment can be traced later.
+
+00:25–00:38
+This is Proof Circuit, the Rubric application. The web app presents the work and evidence. A Gno.land realm holds escrow and decides which wallet can perform each action.
+
+00:38–00:50
+The live circuit uses Onyx and Adena. The guided demo can be opened immediately without a wallet or test tokens.
+
+00:50–01:06
+This is practice mode. The creator enters a reward and commits two criteria: the team code must be VIOLET, and the lap count must be 42.
+
+01:06–01:20
+Sealing the bounty locks practice GNOT and records a criteria hash. In the live circuit, Adena signs that transaction and the Gno realm locks the actual tokens.
+
+01:20–01:30
+A different worker wallet commits the deliverable on Onyx. In practice, enter the report and compare it with the sealed terms.
+
+01:30–01:45
+The exact team code and lap count can be checked deterministically. When work requires judgment, the live verifier uses Gemini and records its findings criterion by criterion.
+
+01:45–02:00
+This practice example reports about forty laps. With the exact result uncertain, escrow stays held for a human decision. The selected decision leads to a practice refund.
+
+02:00–02:15
+Now this is the real Onyx result. Two separate Adena wallets funded and submitted this bounty. The realm reports a settled payment.
+
+02:15–02:30
+Of the one tenth of a testnet GNOT funded, the worker received 0.098 and the realm recorded a 0.002 fee. The verdict and its supporting evidence are public.
+
+02:30–02:43
+Verify Proof rechecks the live realm and the confirmed transactions. Seal, Submit Work and Record Verdict are all tied to this bounty.
+
+02:43–02:55
+You can open the receipts or export the JSON, then compare the saved evidence with the published commitments independently.
+
+02:55–03:08
+The newer realm supports an opt-in challenge window. In practice, a proposed rejection can be challenged. The disputed funds stay locked.
+
+03:08–03:20
+Here is the actual local candidate run. A separate independent reviewer overturned the rejection. The local validator recorded the decision and made one worker payout.
+
+03:20–03:31
+This is the active Onyx realm on Gnoweb. It shows the package and its protocol state independently of the web app.
+
+03:31–03:40
+The local candidate also renders the bounty and wallet activity in Gnoweb. The mainnet upload awaits sponsored funding and approval.
+
+03:40–03:52
+Try the guided demo, open the verified Onyx payout, or review the public repository. Each shows a different part of the same escrow and proof flow.
+
+03:52–04:00
+Rubric Protocol, Proof Circuit. Agree on the work, verify the decision, and inspect the payment.
