@@ -6,6 +6,7 @@ import {
   taskSchema,
   type CircuitNetwork,
   type Receipt,
+  type Task,
 } from "./circuit";
 import { hashRubricHex, hashSubmissionHex, hashVerdictHex, stableStringify } from "./hash";
 import { challengeHash, reviewHoldHash } from "./review";
@@ -211,7 +212,7 @@ export function verifyReviewActivity(bundle: ProofBundle) {
   }));
 }
 
-export function transfers(bundle: ProofBundle) {
+export function transfers(bundle: { task: Pick<Task, "status" | "amount">; feeBps: number }) {
   const { task, feeBps } = bundle;
   const fee = task.status === "SETTLED" ? Math.floor((task.amount * feeBps) / 10000) : 0;
   return {

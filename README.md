@@ -2,6 +2,46 @@
 
 Rubric seals the acceptance criteria for a bounty and locks its GNOT in a Gno.land realm. A worker commits the submission. The verifier returns a ruling for every clause. Approval pays the worker after a 2% fee. Rejection returns the full bounty to the poster. Open tasks can be reclaimed after the deadline. Submitted or held tasks have seven more days for a ruling.
 
+[Live website](https://rubric-protocol-gnoland.vercel.app/) · [Onyx V24 circuit](https://rubric-protocol-gnoland.vercel.app/v24/circuit) · [V24 Proof Explorer](https://rubric-protocol-gnoland.vercel.app/v24/proof) · [Interactive simulation](https://rubric-protocol-gnoland.vercel.app/demo)
+
+## Verified Onyx testnet transactions
+
+**14 December 2026 · `onyx-1`** — The three V24 test bounties ended in two payouts and one full refund. Each locked 0.100 test GNOT. For each payout, the worker received **0.098** and the protocol received **0.002**. The rejected submission returned **0.100** to the creator. Gas and storage were separate. These are historical testnet results.
+
+Open a proof to read the criteria, submission and decision. Select **Verify proof** to compare it with the chain. Each block number below opens the corresponding transaction on the official Onyx RPC.
+
+Both [Proof Explorer](https://rubric-protocol-gnoland.vercel.app/proof#onyx) and [V24 Proof Explorer](https://rubric-protocol-gnoland.vercel.app/v24/proof#onyx) accept the bounty IDs and transaction hashes below. Expand a record to see the full hashes. To check all 22 receipts from the command line, run `npm run verify:onyx` from `web/`. This reads the public app and Onyx RPC without a wallet.
+
+| Public proof | Seal | SubmitWork | RecordHold | RecordVerdict |
+| --- | ---: | ---: | ---: | ---: |
+| [V24 · Reviewer payout after a hold](https://rubric-protocol-gnoland.vercel.app/v24/proof/fb54a46f7912402690c60bf6710b0822) | [1,858,869](https://rpc.onyx.testnets.gno.land/tx?hash=0xab57e479e7aaaa60a67fd131dc738bdc18169644153e8fd3da8fc0d00142e1ff) | [1,858,878](https://rpc.onyx.testnets.gno.land/tx?hash=0x7ab6af48c1144205ec1fe32c90c41f09ee73039658522189cb4769f564a8315b) | [1,858,880](https://rpc.onyx.testnets.gno.land/tx?hash=0x366320739526ab9f1b60c35507913e59b3975bcae439dadc745aa65e55684fd0) | [1,859,551](https://rpc.onyx.testnets.gno.land/tx?hash=0x3a5859bfc1697bfa171c26c0767f479e8dadde33eecfed6313f13ea548fa1f86) |
+| [V24 · Automatic payout after Gemini approval](https://rubric-protocol-gnoland.vercel.app/v24/proof/cdc4476fd86b48d09c09cb5da9f6f635) | [1,858,907](https://rpc.onyx.testnets.gno.land/tx?hash=0xaa34a17aa899f4d89710b93a12af3430ee7daecd31e0036862d548c30705afe7) | [1,858,921](https://rpc.onyx.testnets.gno.land/tx?hash=0x182ac0d90f6b46205bb407b73aa8d8a83dd570b278366e9cbb7e3790a0c2e354) | — | [1,858,923](https://rpc.onyx.testnets.gno.land/tx?hash=0xfc39b57bfc14ac0d7d9bd8ce60d8e82c98a4346629060672d60ae7a955ae2da6) |
+| [V24 · Full refund after Gemini rejection](https://rubric-protocol-gnoland.vercel.app/v24/proof/85aed8e8eb9341f588ca98602a30bbd2) | [1,858,828](https://rpc.onyx.testnets.gno.land/tx?hash=0x9975348bf3fbc7cd5e1ccae801ac85a5be9c0edac44872b4ed381e0e0953d1b3) | [1,858,850](https://rpc.onyx.testnets.gno.land/tx?hash=0x1fb9e8b0311a1d6bc6294d4d02786f296fa8522c4fea71215d7c5fd462243940) | — | [1,858,853](https://rpc.onyx.testnets.gno.land/tx?hash=0x90146e412247c5e2c11bc1606fbe469e324b1d5eece23e46cfdb3825c1ae672c) |
+| [V1 · Original Onyx payout](https://rubric-protocol-gnoland.vercel.app/proof/c9290d29d5304349a18bd709e74a9262) | [1,845,272](https://rpc.onyx.testnets.gno.land/tx?hash=0x26bd27a28a78fb4a56b1ff79eea7c605f1a0adfcb28f146e6b829c9d4170dd1e) | [1,845,281](https://rpc.onyx.testnets.gno.land/tx?hash=0x9e29bceed3625348f792a7ae9a60a517b3d180fd5431bb33b8b5b832d7f29e51) | — | [1,845,283](https://rpc.onyx.testnets.gno.land/tx?hash=0x0bb84b1ae092782c9b31e653ca724eac6a8033287ac26c50919cc3510dcf7727) |
+
+**Who approved the held bounty?** The project owner reviewed the timed pit-stop handover and approved both criteria for this QA run. A dedicated project test wallet recorded the decision through Adena. It was separate from the creator, worker, automatic verifier and fee recipient. The proof retains the original hold and the final decision. The administrator revoked the temporary reviewer permission after payout.
+
+<details>
+<summary>Realm deployments, configuration and QA wallet transactions</summary>
+
+The [original realm](https://onyx.testnets.gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit) and [V24 realm](https://onyx.testnets.gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit/v24) have separate histories. The transfers below funded test wallets and covered transaction costs. They are separate from bounty payments.
+
+| Action | Onyx block |
+| --- | ---: |
+| Upload the original V1 realm | [1,801,428](https://rpc.onyx.testnets.gno.land/tx?hash=0x8746ed4139b7348681f0c3d37069a46ceee0a50168e78cfece5a88bb2bff41d1) |
+| Upload the V24 realm | [1,858,612](https://rpc.onyx.testnets.gno.land/tx?hash=0x546f36b81dc969f0c3467faa9154987afe1843cd22fec8f5ec64ef3d5bdc84a0) |
+| Configure the V24 verifier and fee recipient (`SetOperators`) | [1,858,702](https://rpc.onyx.testnets.gno.land/tx?hash=0x78432deb625f0c66ff5efd6bc8ef8e0792ee4bda7ffc715d11f6720ffe3a866d) |
+| Enable bounties with a 0.100 test GNOT cap (`SetLimits`) | [1,858,786](https://rpc.onyx.testnets.gno.land/tx?hash=0x77b1b8a5133586a2342b11a56b7c9a8ccf38e94e5a83ccef366e427669bbaba6) |
+| Top up the QA creator by 0.300 test GNOT | [1,858,897](https://rpc.onyx.testnets.gno.land/tx?hash=0x99051d6f891bed475058342035f5dffe53494d5469bf4bb68a47e6bfdb8a1653) |
+| Fund the reviewer reserve with 5.020000 test GNOT | [1,859,513](https://rpc.onyx.testnets.gno.land/tx?hash=0x7580e4231e910a7ea3bfe123db06034c3f4dbcc7d39f86947897797504fefaf7) |
+| Grant temporary reviewer permission (`SetReviewer`) | [1,859,534](https://rpc.onyx.testnets.gno.land/tx?hash=0xc701a3219308798324e468451f754a1efe9a39b1d45ada656a4727866103f3df) |
+| Revoke reviewer permission (`SetReviewer`) | [1,859,560](https://rpc.onyx.testnets.gno.land/tx?hash=0xe679d9d8b2b16e34b2cb7cfb63a73ed8947e9f352dfe11cf5cc32f1c8d53cdf7) |
+| Return the remaining 4.838601 test GNOT to the deployer | [1,859,565](https://rpc.onyx.testnets.gno.land/tx?hash=0x23c007451dd206b09dbdbaee5159dcd4f401d6846d29826676b228e2b02cb331) |
+
+</details>
+
+## How it works
+
 The app displays the rubric, work, review reason and verdict only after their canonical hashes match the realm. Low-confidence or inconsistent output goes to independent review. Provider outages leave escrow awaiting a decision, with a retry delay. An authorized reviewer can sign a hold and rule on every clause using Adena.
 
 Funded work can stall when the parties disagree about the criteria or who controls payment. Gno.land puts the escrow and state transitions in a public realm. Its native Gnoweb interface can display the commitments and balances directly from the chain. Next.js and Vercel provide the web app, Neon stores public evidence and the job queue, and Gemini handles criteria that require judgment.
@@ -15,13 +55,9 @@ flowchart LR
   App --> Proof[Public proof and export]
 ```
 
-## Release state · 14 December 2026
+## Repository guide
 
-A client could change an editable brief after delivery. Rubric binds the criteria, escrow and decision together in Gno. Other realms can query the result. Editing a database row cannot create a matching blockchain receipt.
-
-[Live website](https://rubric-protocol-gnoland.vercel.app/) · [Interactive simulation](https://rubric-protocol-gnoland.vercel.app/demo) · [Historical payout](https://rubric-protocol-gnoland.vercel.app/proof/c9290d29d5304349a18bd709e74a9262)
-
-The hosted payout uses the original Onyx package. Versioned workflows, verifier voting, panels, native delivery checks and milestone escrow require the newer realm. The public v24 upload and mainnet deployment remain outstanding. Review the [audit](docs/FINAL_AUDIT_REPORT.md), [test results](TEST_REPORT.md), [release gates](docs/FINAL_RELEASE_CHECKLIST.md) and [mainnet checklist](MAINNET_READINESS.md).
+Review the [audit](docs/FINAL_AUDIT_REPORT.md), [test results](TEST_REPORT.md), [release gates](docs/FINAL_RELEASE_CHECKLIST.md) and [mainnet checklist](MAINNET_READINESS.md). The live testnet records above cover the listed transactions only.
 
 | Directory | Purpose |
 | --- | --- |
@@ -72,13 +108,15 @@ Use the sector navigation to explore the bounty lifecycle. The guided demo at `/
 
 New rubrics include the category in a version 2 commitment. Older tasks retain their version 1 digest and appear under Uncategorized. My Work filters the full grid before pagination and includes signed activity from the receipt index. Telemetry reports realm totals, signer configuration, gas reserves and daily request usage. The monitor screen shows queue entries, retry timing, the last heartbeat and block coverage.
 
-The monitor reads successful realm events from blocks and hashes the transaction bytes. On a fresh database it starts at block 1 for dev or the latest 21 blocks on other networks. Set `RUBRIC_FIRST_BLOCK` to the realm deployment height before starting it for full history. Transaction details link to the configured node. The wallet preflight budgets 12 million gas at the current chain rate with a 0.02 GNOT reserve floor and a 5 GNOT storage cap. Adena displays the final fees.
+The monitor reads successful realm events from blocks and hashes the transaction bytes. On a fresh database it starts at block 1 for dev or the latest 21 blocks on other networks unless `RUBRIC_FIRST_BLOCK` is set. Onyx V24 always starts at its deployment block, 1,858,612. Transaction details link to the configured node. The wallet preflight budgets 12 million gas at the current chain rate with a 0.02 GNOT reserve floor and a 5 GNOT storage cap. Adena displays the final fees.
 
 The first hold is a realm transaction. While held, authorized independent reviewers can sign public notes using [Adena SignArbitrary](https://docs.adena.app/integrations/transactions/sign-arbitrary-data). The poster and worker can sign a dispute during the same review window. Pin `RUBRIC_ORIGIN` to the exact public origin. Signed notes and disputes use unique nonces and the configured evidence database. The existing chain deadline and settlement authority apply.
 
 ## Onyx testnet
 
-The Onyx realm is active. The prior run records separate wallets, a Gemini verdict and a confirmed payout from 0.1 testnet GNOT escrow at block **1,845,283**. The new challenge window, cancellation and expanded native interface are tested in the next realm candidate. Mainnet preflight is ready and funding is pending. [Active realm](https://onyx.testnets.gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit) · [Onyx upload receipt](https://gno.rpc.testnet.cumulo.me/tx?hash=0x8746ED4139B7348681F0C3D37069A46CEEE0A50168E78CFECE5A88BB2BFF41D1) · [Public payout proof](https://rubric-protocol-gnoland.vercel.app/proof/c9290d29d5304349a18bd709e74a9262)
+The hosted app keeps [the original circuit](https://rubric-protocol-gnoland.vercel.app/circuit) and [original proofs](https://rubric-protocol-gnoland.vercel.app/proof) on V1. Use [the V24 circuit](https://rubric-protocol-gnoland.vercel.app/v24/circuit) and [V24 proofs](https://rubric-protocol-gnoland.vercel.app/v24/proof) for the newer realm. Check [V24 health](https://rubric-protocol-gnoland.vercel.app/api/v24/circuit/health) for current connectivity.
+
+The settings below reproduce this split. The V24 routes select the pinned `/proofcircuit/v24` realm. The scheduled monitor follows the configured default realm. To retry delayed V24 jobs, an authorized operator can send `{"action":"monitor"}` to `POST /api/v24/circuit`.
 
 ```dotenv
 RUBRIC_CHAIN_ID=onyx-1
@@ -114,7 +152,7 @@ Proof Circuit was adapted from the supplied HTML sketch and the pacing of the Su
 
 ### Independent verifier release
 
-The candidate realm supports three sealed verifier wallets and a 2-of-3 or 3-of-3 voting threshold. Verifiers discover their jobs in Developer Hub, prepare a report and sign the resulting vote with their own wallet. A matching verdict starts a challenge window. Split votes or a voting timeout route the bounty to independent review.
+The local validator suite exercises three sealed verifier wallets and a 2-of-3 or 3-of-3 voting threshold. Verifiers prepare a report and sign the resulting vote with their own wallet. A matching verdict starts a challenge window. Split votes or a voting timeout route the bounty to independent review.
 
 Run the signed validator suite from the repository root after building `web` and installing Gno v1.8.1. Set `GNOROOT` to the matching source tree and put `gno`, `gnokey` and `gnoland` on `PATH`. The suite creates its own local wallets, validator and SQLite database.
 

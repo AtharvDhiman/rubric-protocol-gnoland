@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { onyxV24Realm } from "../lib/onyx-v24";
+import { onyxOperations, onyxProofs, onyxTxURL, proofPath } from "../lib/onyx-proofs";
 import { chromium, firefox } from "playwright";
 import { secp256k1 } from "@noble/curves/secp256k1.js";
 import { ripemd160 } from "@noble/hashes/legacy.js";
@@ -76,6 +77,22 @@ for (const [engine, width] of [[chromium, 1440], [firefox, 390]] as const) {
       assert.equal(result?.status(), 200, path);
       await page.locator("h1").first().waitFor();
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), path + " horizontal overflow");
+      if (path === "/proof" || path === "/v24/proof") {
+        const archive = page.locator("#onyx");
+        await archive.getByRole("heading", { name: "Onyx testnet proofs" }).waitFor();
+        const hrefs = await archive.locator("a[href]").evaluateAll(links => links.map(a => a.getAttribute("href")));
+        const receipts = [...onyxProofs.flatMap(p => p.receipts), ...onyxOperations];
+        assert.deepEqual(new Set(hrefs), new Set([...onyxProofs.map(proofPath), ...receipts.map(onyxTxURL)]));
+        const target = onyxProofs.find(p => p.version === (path === "/proof" ? "V24" : "V1"))!;
+        const hash = target.receipts.at(-1)!.hash;
+        await page.getByLabel("Bounty ID, wallet or hash").fill("0x" + hash);
+        await page.getByRole("button", { name: "Search", exact: true }).click();
+        await archive.locator('li[data-match="true"]').getByText(hash).waitFor();
+        assert.equal(await archive.locator("article").count(), 1);
+        assert.equal(await archive.locator("article a[href^='/']").getAttribute("href"), proofPath(target));
+        await page.getByRole("button", { name: "Show all" }).click();
+        await archive.locator("article").nth(onyxProofs.length - 1).waitFor();
+      }
     }
     await page.goto(origin + "/proof", { waitUntil: "domcontentloaded" });
     await page.getByRole("button", { name: "Load a local quorum example" }).click();

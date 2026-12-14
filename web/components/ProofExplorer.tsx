@@ -1,14 +1,16 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { onyxV24Realm } from "@/lib/onyx-v24";
+import { matchOnyxRecords } from "@/lib/onyx-proofs";
+import { OnyxProofs } from "./OnyxProofs";
 import { ArrowUpRight, Copy, Download, ExternalLink, FileCheck2, Printer, RefreshCw, ScanLine, Search } from "lucide-react";
 import { DashboardHeader } from "./DashboardHeader";
 import { RaceReplay } from "./RaceReplay";
 import { ShareQr } from "./ShareQr";
 import { TransactionLifecycleViz } from "./Visualizations";
-import { gnot, parseRubric, type Task } from "@/lib/circuit";
+import { gnot, idPattern, parseRubric, type Task } from "@/lib/circuit";
 import {
   parseBundle,
   receiptURL,
@@ -47,7 +49,7 @@ const states = {
   REFUNDED: "Refunded",
 };
 
-export function ProofExplorer({ id, v24 = false }: { id?: string; v24?: boolean }) {
+export function ProofExplorer({ id, v24 = false, showOnyx = false }: { id?: string; v24?: boolean; showOnyx?: boolean }) {
   const prefix = v24 ? "/v24" : "";
   const [input, setInput] = useState("");
   const [query, setQuery] = useState("");
@@ -82,7 +84,7 @@ export function ProofExplorer({ id, v24 = false }: { id?: string; v24?: boolean 
         if (controller.signal.aborted) return;
         if (id) {
           const proof = parseBundle(data.proof);
-          if (!proof) throw new Error("The server returned an unreadable proof.");
+          if (!proof || proof.task.id !== id) throw new Error("The server returned an unreadable or unrelated proof.");
           if (v24 && (proof.network.chainId !== "onyx-1" || proof.network.realm !== onyxV24Realm))
             throw new Error("This proof does not belong to the Onyx V24 deployment.");
           setBundle(proof);
@@ -106,15 +108,20 @@ export function ProofExplorer({ id, v24 = false }: { id?: string; v24?: boolean 
     };
   }, [id, query, cursor, attempt, prefix, v24]);
 
-  function search(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const value = input.trim();
+  function search(raw: string) {
+    const value = idPattern.test(raw.toLowerCase()) ? raw.toLowerCase() : raw;
     if (query === value && !cursor) return;
     setError("");
     setBusy(true);
     setQuery(value);
     setCursor("");
   }
+  const featured = showOnyx && !id && !cursor ? matchOnyxRecords(query) : null;
+  const hasFeatured = featured && (featured.proofs.length > 0 || featured.operations.length > 0);
+  const indexed = tasks.filter(task => !featured?.proofs.some(record =>
+    record.id === task.id && (record.version === "V24") === v24 &&
+    task.status === record.status && task.method === record.method && task.amount === record.amount
+  ));
   async function importProof(read: () => Promise<unknown>, example = false) {
     setImportError("");
     setNotice("");
@@ -188,16 +195,25 @@ export function ProofExplorer({ id, v24 = false }: { id?: string; v24?: boolean 
         </Link>
       </DashboardHeader>
       {!id && (
-        <form className="panel grid-toolbar" onSubmit={search}>
+        <form className="panel grid-toolbar" onSubmit={event => {
+          event.preventDefault();
+          search(input.trim());
+        }}>
           <label>
             Bounty ID, wallet or hash
-            <input maxLength={68} value={input} onChange={(e) => setInput(e.target.value)} />
+            <input type="search" maxLength={68} value={input} onChange={(e) => setInput(e.target.value)} />
           </label>
           <button className="button primary">
             <Search size={16} /> Search
           </button>
+          {(query || cursor) && (
+            <button type="button" className="button outline" onClick={() => { setInput(""); search(""); }}>
+              Show all
+            </button>
+          )}
         </form>
       )}
+      {featured && <OnyxProofs key={query} {...featured} />}
       {busy && (
         <p role="status" className="message">
           Reading proof records…
@@ -228,10 +244,10 @@ export function ProofExplorer({ id, v24 = false }: { id?: string; v24?: boolean 
           <small>Activity is historical. Payout counts exclude self-dealing and bounties below 0.1 GNOT.</small>
         </section>
       )}
-      {!id && !busy && !error && (
+      {!id && !busy && !error && (indexed.length > 0 || !hasFeatured) && (
         <div className="task-grid">
-          {tasks.length ? (
-            tasks.map((task) => (
+          {indexed.length ? (
+            indexed.map((task) => (
               <Link key={task.id} href={prefix + "/proof/" + task.id} className="panel task-card">
                 <span className="status-chip" data-status={task.status}>
                   {states[task.status]}
