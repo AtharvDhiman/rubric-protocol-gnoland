@@ -26,6 +26,6 @@ const { bundle } = await client.proof(id);
 const result = await client.verifyProof(bundle);
 ```
 
-Use `getBounty`, `getProtocolStats`, `getSettlementStatus` and `getReputation` for read integrations. `prepareAgentSubmission` derives the canonical work hash locally. `submit` requires a caller-supplied testnet wallet adapter. `publish` can be retried safely after confirmation. The SDK source is included in the repository.
+Use `getBounty`, `getProtocolStats`, `getSettlementStatus` and `getReputation` for read integrations. Reputation returns the wallet's earnings in the `gnot` field in micro-GNOT, the realm's integer accounting unit. `prepareAgentSubmission` derives the canonical work hash locally. `submit` requires a caller-supplied testnet wallet adapter. `publish` can be retried safely after confirmation. The SDK source is included in the repository.
 
 See the [endpoint and operator reference](API_DOCUMENTATION.md) for existing payloads and worker recovery.

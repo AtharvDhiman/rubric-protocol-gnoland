@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { keyAddress, runKey, verifierKey, type KeyNames } from "../lib/server/gnokey";
 import { hashRubricHex, hashSubmissionHex, hashVerdictHex } from "../lib/hash";
-import { buildReviewedVerdict, reviewHoldHash } from "../lib/review";
+import { buildReviewedVerdict, challengeHash, reviewHoldHash } from "../lib/review";
 import { secp256k1 } from "@noble/curves/secp256k1.js";
 import { bech32 } from "@scure/base";
 import { ripemd160 } from "@noble/hashes/legacy.js";
@@ -90,7 +90,7 @@ async function main() {
     );
     assert.match(output, /^OK!$/m);
     const tx = transactionHash(output.match(/^TX HASH:\s+(\S+)/m)?.[1]);
-    if (["Seal", "RecordHold", "SubmitWork", "RecordVerdict", "Reclaim"].includes(method)) {
+    if (["Seal", "SealWithChallenge", "RecordHold", "SubmitWork", "OpenDispute", "RecordVerdict", "Reclaim"].includes(method)) {
       const response = await fetch(api, {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -289,6 +289,61 @@ async function main() {
   await call(poster, "Reclaim", [refundId]);
   assert.equal((await get(refundId)).method, "expiry");
   console.log("PASS expiry refund");
+
+  if (!initial.config.challengeWindow || !token) return;
+  const challengeId = randomBytes(16).toString("hex");
+  const challengeRubric = {
+    ...rubric,
+    title: "Disputed report",
+    clauses: ["Contains exact text: VIOLET"],
+  };
+  const delivered = "Codeword: violet.";
+  const deliveredHash = hashSubmissionHex(delivered);
+  await call(poster, "SealWithChallenge",
+    [challengeId, hashRubricHex(challengeRubric), String(Math.floor(Date.now() / 1000) + 600), String(bounty)], bounty);
+  await publish("rubric", challengeId, challengeRubric);
+  await call(worker, "SubmitWork", [challengeId, deliveredHash]);
+  await publish("submission", challengeId, delivered);
+  const verifierResponse = await post("verify", challengeId, undefined, undefined, true);
+  assert.equal(verifierResponse.status, 200, await verifierResponse.text());
+  const proposed = await get(challengeId);
+  const proposal = proposed.proposedHash;
+  assert.ok(proposal);
+  assert.equal(proposed.status, "PROPOSED");
+  assert.equal(proposed.proposedApproved, false);
+  const challenge = "The delivered codeword is violet. I am requesting review of the casing.";
+  const challengeDigest = challengeHash(chainId, realm, challengeId, proposal, challenge);
+  await assert.rejects(call(poster, "OpenDispute", [challengeId, proposal, challengeDigest]));
+  await assert.rejects(call(worker, "FinalizeVerdict", [challengeId, proposal]));
+  await call(worker, "OpenDispute", [challengeId, proposal, challengeDigest]);
+  assert.equal((await post("challenge", challengeId, "A different reason.")).status, 409);
+  await publish("challenge", challengeId, challenge);
+  assert.equal((await get(challengeId)).status, "DISPUTED");
+  await assert.rejects(call(poster, "Reclaim", [challengeId]));
+
+  const reversal = {
+    clauses: [{ index: 0, passed: true, reason: "Fixture reviewer accepts the same codeword without case matching." }],
+    summary: "The independent reviewer overruled the automated rejection in this test.",
+  };
+  const reversalHash = hashVerdictHex(buildReviewedVerdict({
+    decision: reversal,
+    outcome: "approved",
+    reviewerAddress,
+    rubricTitle: challengeRubric.title,
+    clauseCount: challengeRubric.clauses.length,
+  }));
+  await call(admin, "SetReviewer", [initial.config.verifier, "true"]);
+  await assert.rejects(call(admin, "RecordVerdict", [challengeId, deliveredHash, reversalHash, "true", "100"]));
+  const balanceBeforeReview = await balance(worker);
+  const settlement = await call(reviewer, "RecordVerdict", [challengeId, deliveredHash, reversalHash, "true", "100"]);
+  assert.equal((await balance(worker)) - balanceBeforeReview, bounty * 0.98);
+  await publish("review", challengeId, reversal, reviewerAddress);
+  const { bundle: disputedProof } = await sdk.proof(challengeId);
+  assert.equal(disputedProof.task.status, "SETTLED");
+  assert.equal(disputedProof.task.disputeHash, challengeDigest);
+  assert.ok((await sdk.verifyProof(disputedProof)).verified);
+  await assert.rejects(call(reviewer, "RecordVerdict", [challengeId, deliveredHash, reversalHash, "true", "100"]));
+  console.log(`PASS local challenge and independently verified payout for bounty ${challengeId} · settlement ${settlement}`);
 }
 
 main().catch((error) => {

@@ -8,8 +8,12 @@
 
 **2:20–3:05 · Verify the record.** Click **Verify Proof**, show the fresh realm state and confirmation of each receipt, and export the JSON. Show the matching digests with `npm run verify:proof -- /path/to/proof.json` if time permits. Open the Onyx realm and its `:stats` read, then show wallet activity and telemetry in the app.
 
-**3:05–3:45 · Dispute and native pages.** Use the next candidate on a local validator or run `gno test -root-dir "$GNOROOT" -run TestChallengeRetainsEscrowAndIndependentReviewerResolves -v .` from `realm`. The test proposes a rejection, the worker disputes, and an authorized independent reviewer approves the exact committed submission. The escrow stays locked until that decision and the actual Gno VM test banker pays once. In the local demo, open `:bounty/<id>` and `:wallet/<worker>` to show challenge and payout activity. Label local scenes clearly.
+**3:05–3:45 · Dispute and native pages.** Use the next candidate on a local validator. In the secondary test, a deterministic rule proposes a rejection, the worker disputes, and an authorized independent reviewer approves the committed submission. Escrow stays locked until that decision. Open `:bounty/<id>` and `:wallet/<worker>` in the local Gnoweb to show challenge and payout activity. Label local scenes clearly.
 
 **3:45–4:00 · Close.** Show the public repo and deployment URLs. State the actual mainnet approval and submission status at recording time.
 
-For an interactive secondary run, deploy the candidate to a local test validator, authorize distinct verifier and reviewer accounts, then use **Seal with challenge**. The verifier proposes a rejection, the worker publishes a challenge, and the reviewer approves through the independent review queue. The expected terminal state is `SETTLED` with the proposal and dispute commitments retained. The public Onyx demo continues to use the original realm.
+For an automated secondary run, deploy the candidate to a local test validator, configure the app with its funded local verifier and an operator token, and run `npm run test:e2e` from `web`. The command creates separate poster, worker and reviewer fixtures. For the VM-only case, run `gno test -root-dir "$GNOROOT" -run TestChallengeRetainsEscrowAndIndependentReviewerResolves -v .` in `realm`.
+
+For an interactive run, authorize distinct verifier and reviewer accounts, then enable **Allow one challenge to an automated verdict** when creating the bounty. After a proposed rejection, the worker publishes a challenge. The reviewer approves through the independent review queue. The expected terminal state is `SETTLED` with the proposal and dispute commitments retained. The public Onyx demo continues to use the original realm.
+
+The [recorded local proof bundle](docs/local-challenge-proof.json) contains the confirmed proposal, dispute and independent payout from the disposable development validator.

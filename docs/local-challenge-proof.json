@@ -1,0 +1,153 @@
+{
+  "version": 1,
+  "generatedAt": "2026-12-14T04:05:01.168Z",
+  "network": {
+    "chainId": "dev",
+    "rpc": "http://127.0.0.1:26657",
+    "realm": "gno.land/r/g1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsqf5/proofcircuit",
+    "explorer": ""
+  },
+  "task": {
+    "id": "142a0205bdd501b2bf5d04cacbf799cc",
+    "poster": "g1vtgxtpv5ah3zaweddqupjd5ju0d2gwf3a36qvk",
+    "worker": "g1pwg2cu4k8adk86zpm60s3zjmw3kfl4ku88mq5k",
+    "signer": "g13p0fx248a6f37dfhkcjrtsjmcv6v20g8r9c65t",
+    "rubricHash": "61e2a855ffb767f7472a9c82b7b77ef69320325591881401b3281ba8f6f9038a",
+    "submissionHash": "70fab112b383676bad854c16f2aad2aec83458d79138bf5fef79c5a39e93b3fc",
+    "holdHash": "",
+    "verdictHash": "427ebe80060be3d61c9bdd9142cba04c00eaec67a058bb7431b332dd93b03e0a",
+    "amount": 1000000,
+    "deadline": 1797221648,
+    "decidedAt": 1797221073,
+    "confidence": 100,
+    "status": "SETTLED",
+    "method": "human",
+    "challenge": true,
+    "challengeUntil": 1797307458,
+    "proposedHash": "bb19cb97c0ced916ba0eca4092d4e685ceddcb16c2b05f7079a353eee1e7b18b",
+    "proposedSigner": "g1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsqf5",
+    "proposedApproved": false,
+    "disputeHash": "56db841cbcb0cd043798324853b2da9568e1bd7cacf13dd4896efb987d64f0e2",
+    "challenger": "g1pwg2cu4k8adk86zpm60s3zjmw3kfl4ku88mq5k"
+  },
+  "feeBps": 200,
+  "evidence": {
+    "rubric": {
+      "category": "Verification",
+      "title": "Disputed report",
+      "clauses": [
+        "Contains exact text: VIOLET"
+      ]
+    },
+    "submission": "Codeword: violet.",
+    "hold": null,
+    "verdict": {
+      "outcome": "approved",
+      "approved": true,
+      "confidence": 100,
+      "clauses": [
+        {
+          "index": 0,
+          "passed": true,
+          "reason": "Fixture reviewer accepts the same codeword without case matching."
+        }
+      ],
+      "summary": "The independent reviewer overruled the automated rejection in this test.",
+      "model": "human:g13p0fx248a6f37dfhkcjrtsjmcv6v20g8r9c65t",
+      "rubricTitle": "Disputed report",
+      "clauseCount": 1
+    },
+    "assessment": null,
+    "proposal": {
+      "outcome": "rejected",
+      "approved": false,
+      "confidence": 100,
+      "clauses": [
+        {
+          "index": 0,
+          "passed": false,
+          "status": "fail",
+          "confidence": 100,
+          "evidence": "",
+          "reason": "The sealed literal is absent.",
+          "missing": "VIOLET",
+          "improvement": "Include the exact sealed text in the submission."
+        }
+      ],
+      "summary": "Every criterion was evaluated with a deterministic check.",
+      "model": "exact-text-v1",
+      "rubricTitle": "Disputed report",
+      "clauseCount": 1,
+      "metadata": {
+        "provider": "deterministic",
+        "evaluatedAt": "2026-12-14T04:04:19.285Z",
+        "rubricVersion": 2,
+        "submissionHash": "70fab112b383676bad854c16f2aad2aec83458d79138bf5fef79c5a39e93b3fc",
+        "method": "deterministic"
+      },
+      "criteria": [
+        {
+          "index": 0,
+          "passed": false,
+          "status": "fail",
+          "confidence": 100,
+          "evidence": "",
+          "reason": "The sealed literal is absent.",
+          "missing": "VIOLET",
+          "improvement": "Include the exact sealed text in the submission.",
+          "id": "criterion-1",
+          "text": "Contains exact text: VIOLET"
+        }
+      ]
+    },
+    "dispute": "The delivered codeword is violet. I am requesting review of the casing."
+  },
+  "receipts": [
+    {
+      "task": "142a0205bdd501b2bf5d04cacbf799cc",
+      "method": "Seal",
+      "hash": "9f5231cb50ef049e3ce1093fb8c63ddcf0adef9606d8dd9de0f18935361821a9",
+      "height": 55,
+      "time": 1797221048627,
+      "signer": "",
+      "commitment": "61e2a855ffb767f7472a9c82b7b77ef69320325591881401b3281ba8f6f9038a"
+    },
+    {
+      "task": "142a0205bdd501b2bf5d04cacbf799cc",
+      "method": "SubmitWork",
+      "hash": "f45e418169c3fb6a9f442fd60e3cc2263f30c08552a62ebab8f163aa72431985",
+      "height": 56,
+      "time": 1797221053683,
+      "signer": "",
+      "commitment": "70fab112b383676bad854c16f2aad2aec83458d79138bf5fef79c5a39e93b3fc"
+    },
+    {
+      "task": "142a0205bdd501b2bf5d04cacbf799cc",
+      "method": "ProposeVerdict",
+      "hash": "6de55185634405303f305de56d5c5a80a5e0d83e275af3882a700266e8f3c8cc",
+      "height": 57,
+      "time": 1797221058734,
+      "signer": "g1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsqf5",
+      "commitment": "bb19cb97c0ced916ba0eca4092d4e685ceddcb16c2b05f7079a353eee1e7b18b"
+    },
+    {
+      "task": "142a0205bdd501b2bf5d04cacbf799cc",
+      "method": "OpenDispute",
+      "hash": "42a90de2770235ace486aa5eaaf81cf89cc9babc3e6e08be8f64b8ff26171e54",
+      "height": 58,
+      "time": 1797221063790,
+      "signer": "g1pwg2cu4k8adk86zpm60s3zjmw3kfl4ku88mq5k",
+      "commitment": "56db841cbcb0cd043798324853b2da9568e1bd7cacf13dd4896efb987d64f0e2"
+    },
+    {
+      "task": "142a0205bdd501b2bf5d04cacbf799cc",
+      "method": "RecordVerdict",
+      "hash": "fd42a2c2342536ff36471527803f76905c7312a735ebe273c311b335af83c6b1",
+      "height": 60,
+      "time": 1797221073892,
+      "signer": "",
+      "commitment": "427ebe80060be3d61c9bdd9142cba04c00eaec67a058bb7431b332dd93b03e0a"
+    }
+  ],
+  "reviewActivity": []
+}

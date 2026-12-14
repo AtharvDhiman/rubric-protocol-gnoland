@@ -22,7 +22,15 @@ RUBRIC_BROWSER_URL=http://127.0.0.1:3100 npm run test:browser
 
 Run `gno lint -root-dir "$GNOROOT" .` and `gno test -root-dir "$GNOROOT" -v .` in `realm`, with GNOROOT set to Gno v1.8.1. The suite executes real candidate transitions through the Gno VM and test banker. It checks conservation, locked disputed funds, early payout prevention, reviewer conflicts, cancellation and proof rendering.
 
-Opt in to provider tests with `RUN_JUDGE_TESTS=1` and the free Gemini key in the shell, then run `npm run test:live`. PostgreSQL-specific tests require a scratch PostgreSQL instance. The default run uses SQLite and skips environment-gated cases. The local validator integration command `npm run test:e2e` accepts only the private development chain. See the [test history](TEST_REPORT.md) for earlier runs.
+Opt in to provider tests with `RUN_JUDGE_TESTS=1` and the free Gemini key in the shell, then run `npm run test:live`. To exercise the release storage tests against PostgreSQL, set `RUBRIC_TEST_POSTGRES=1` and point `DATABASE_URL` to a disposable test database, then run `npx vitest run lib/server/release.test.ts`. The default run uses SQLite and skips environment-gated cases. The local validator integration command `npm run test:e2e` accepts only the private development chain.
+
+## 14 December 2026 verification
+
+- The default web suite passed 146 tests, with seven environment-gated cases skipped. All 26 verifier tests passed with real Gemini enabled. All 15 release tests passed against scratch PostgreSQL.
+- Lint, type checking, production build and desktop Chromium and mobile Firefox smoke tests passed. All six Gno tests passed. The [GitHub Actions verification](https://github.com/AtharvDhiman/rubric-protocol-gnoland/actions/runs/49208907399) passed web and realm jobs.
+- Vercel's public **Verify Proof** action displayed confirmation for the Onyx payout and its three receipts. A sorted reward filter returned the paid bounty.
+- A fresh Gno v1.8.1 validator accepted the candidate in local block 30. The deploy used 33,371,604 gas units and the expanded package required a larger transaction limit. Local Gnoweb returned HTTP 200 for the overview, list, disputed bounty detail and worker activity pages.
+- The end-to-end browser-independent test used a funded local creator, worker and reviewer. It verified exact funding, rejection and refund, real Gemini approval, expiry, challenge authorization, and a challenged payout with a fresh chain reference. The local challenge settled in block 60, hash `fd42a2c2342536ff36471527803f76905c7312a735ebe273c311b335af83c6b1`. The [exported local challenge proof](docs/local-challenge-proof.json) contains all five receipts. Verify its retained evidence offline from `web` with `npm run verify:proof -- ../docs/local-challenge-proof.json`.
 
 ## Public Onyx run
 
