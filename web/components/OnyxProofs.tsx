@@ -51,9 +51,7 @@ function Settlement({ record, match }: { record: OnyxProof; match?: string }) {
           <ChevronDown size={14} aria-hidden="true" /> {record.receipts.length} receipts
           <code>{record.id}</code>
         </summary>
-        {record.method === "human" && (
-          <p>The owner approved both criteria through a dedicated QA reviewer wallet. Reviewer access was revoked after payout.</p>
-        )}
+        {record.reviewNote && <p>{record.reviewNote}</p>}
         <Receipts rows={record.receipts} match={match} />
       </details>
     </article>

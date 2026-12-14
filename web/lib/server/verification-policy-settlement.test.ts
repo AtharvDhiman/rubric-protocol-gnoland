@@ -1,14 +1,19 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { POST } from "@/app/api/circuit/route";
 import { type Task } from "../circuit";
-import { hashRubricHex, hashSubmissionHex, type Rubric } from "../hash";
-import { chainTime, getSettings, getTask, scope, signSettlement } from "./chain";
+import { hashRubricHex, hashSubmissionHex, hashVerdictHex, sha256Bytes, toHex, type Rubric } from "../hash";
+import { transfers, verifyBundle } from "../proof";
+import { buildReviewedVerdict } from "../review";
+import { chainHead, chainTime, getSettings, getTask, isReviewer, network, scope, signSettlement } from "./chain";
 import { keyAddress, signingKey, verifierConfigured } from "./gnokey";
+import { chainProof } from "./proof";
 import { capture } from "./receipts";
-import { dbRun, jobStatus, judgeAttempt, readEvidence, saveAttempt, saveEvidence } from "./storage";
+import { dbRun, indexAnalytics, jobStatus, judgeAttempt, readEvidence, saveAttempt, saveEvidence } from "./storage";
 import { authorized, verify } from "./verify";
 
 vi.mock("./chain", () => ({
   scope: vi.fn(), chainTime: vi.fn(), getTask: vi.fn(), getSettings: vi.fn(), signSettlement: vi.fn(),
+  network: vi.fn(), chainHead: vi.fn(), isReviewer: vi.fn(),
 }));
 vi.mock("./gnokey", () => ({ signingKey: vi.fn(), keyAddress: vi.fn(), verifierConfigured: vi.fn() }));
 vi.mock("./receipts", () => ({ capture: vi.fn() }));
@@ -20,12 +25,12 @@ const semantic = { title: "Release", clauses: ["Summarize the release"] };
 const key = "dev:gno.land/r/demo/verify";
 let sequence = 0;
 
-async function fixture(rubric: Rubric = exact, content = "RELEASE") {
+async function fixture(rubric: Rubric = exact, content = "RELEASE", amount = 100) {
   const id = (++sequence).toString(16).padStart(32, "0");
   const task: Task = {
     id, poster: wallet("a"), worker: wallet("c"), signer: "", status: "SUBMITTED", method: "",
     rubricHash: hashRubricHex(rubric), submissionHash: hashSubmissionHex(content),
-    amount: 100, deadline: 400, decidedAt: 0, confidence: 0, verdictHash: "", holdHash: "",
+    amount, deadline: 400, decidedAt: 0, confidence: 0, verdictHash: "", holdHash: "",
   };
   await saveEvidence(key, id, "rubric", task.rubricHash, rubric);
   await saveEvidence(key, id, "submission", task.submissionHash, content);
@@ -97,6 +102,64 @@ describe("Settlement queue with an in-memory database and isolated signer", () =
     const decision = vi.mocked(signSettlement).mock.calls[0][1];
     expect(decision.method).toBe("RecordHold");
     expect(await readEvidence(key, task.id, "hold", decision.hash)).toMatch(/requires visual inspection/);
+  });
+
+  it("preserves a digest-only visual hold through reviewer approval and counts replayed evidence only once", async () => {
+    const rpc = "http://127.0.0.1:26657";
+    vi.mocked(network).mockReturnValue({ chainId: "dev", realm: "gno.land/r/demo/verify", rpc, explorer: "" });
+    vi.mocked(chainHead).mockResolvedValue({ rpc, height: 10, time: 100, latency: 0 });
+    vi.mocked(getSettings).mockResolvedValue({ ...await getSettings(), maxBounty: 100_000, feeBps: 200 });
+    const image = '<svg xmlns="http://www.w3.org/2000/svg"><rect width="50" height="50" fill="green"/></svg>';
+    const digest = "SHA-256 " + toHex(sha256Bytes(image));
+    const rubric = { title: "Check artwork", clauses: [
+      "Provide an image showing a green square.", "Contains exact text: " + digest,
+    ] };
+    const { id } = await fixture(rubric, digest, 100_000);
+    await verify(id);
+    const held = (await chainProof(id))!;
+    expect(held.task.status).toBe("HELD");
+    expect(held.evidence).toMatchObject({
+      submission: digest, hold: expect.stringContaining("Criterion 1 requires visual inspection"),
+      assessment: { model: "input-validation", outcome: "needs_manual_review" }, verdict: null,
+    });
+    expect(transfers(held)).toEqual({ payout: 0, fee: 0, refund: 0 });
+
+    const reviewer = wallet("p");
+    const decision = {
+      clauses: [
+        { index: 0, passed: true, reason: "The separately supplied image shows a green square." },
+        { index: 1, passed: true, reason: "The original image matches the submitted digest." },
+      ],
+      summary: "Both criteria passed after inspection.",
+    };
+    const publish = (address: string, value = decision) => POST(new Request("http://localhost/api/circuit", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action: "review", id, address, value }),
+    }));
+    vi.mocked(isReviewer).mockResolvedValue(true);
+    expect((await publish(held.task.worker)).status).toBe(403);
+    expect((await publish(reviewer)).status).toBe(409);
+
+    // Only the chain boundary is simulated. Publication must match the confirmed signer and decision.
+    const verdict = buildReviewedVerdict({ decision, outcome: "approved", reviewerAddress: reviewer,
+      rubricTitle: rubric.title, clauseCount: rubric.clauses.length });
+    vi.mocked(getTask).mockResolvedValue({ ...held.task, status: "SETTLED", method: "human", signer: reviewer,
+      verdictHash: hashVerdictHex(verdict), confidence: 100, decidedAt: 100 });
+    expect((await publish(wallet("q"))).status).toBe(409);
+    expect((await publish(reviewer, { ...decision, summary: "Changed" })).status).toBe(409);
+    expect((await publish(reviewer)).status).toBe(200);
+    expect((await publish(reviewer)).status).toBe(200);
+    vi.mocked(isReviewer).mockResolvedValue(false);
+    expect((await publish(reviewer)).status).toBe(403);
+    await verify(id);
+    expect(signSettlement).toHaveBeenCalledOnce();
+    expect(signSettlement).toHaveBeenCalledWith(verifier, expect.objectContaining({ method: "RecordHold" }));
+    const paid = (await chainProof(id))!;
+    expect(paid.evidence).toEqual({ ...held.evidence, verdict });
+    expect(verifyBundle(paid).filter(c => c.status === "matching").map(c => c.field).sort())
+      .toEqual(["assessment", "hold", "rubric", "submission", "verdict"]);
+    expect(transfers(paid)).toEqual({ payout: 98_000, fee: 2_000, refund: 0 });
+    expect(await indexAnalytics(key, paid.feeBps)).toMatchObject({ humans: 1, paid_count: 1, fees: 2_000 });
   });
 
   it("refers adversarial submissions and keeps other semantic work pending during provider outages", async () => {

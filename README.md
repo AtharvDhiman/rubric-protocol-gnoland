@@ -6,20 +6,23 @@ Rubric seals the acceptance criteria for a bounty and locks its GNOT in a Gno.la
 
 ## Verified Onyx testnet transactions
 
-**14 December 2026 · `onyx-1`** — The three V24 test bounties ended in two payouts and one full refund. Each locked 0.100 test GNOT. For each payout, the worker received **0.098** and the protocol received **0.002**. The rejected submission returned **0.100** to the creator. Gas and storage were separate. These are historical testnet results.
+**15 December 2026 · `onyx-1`** — The four V24 test bounties ended in three payouts and one full refund. Each locked 0.100 test GNOT. For each payout, the worker received **0.098** and the protocol received **0.002**. The rejected submission returned **0.100** to the creator. Gas and storage were separate. The archive also includes the original V1 payout.
 
 Open a proof to read the criteria, submission and decision. Select **Verify proof** to compare it with the chain. Each block number below opens the corresponding transaction on the official Onyx RPC.
 
-Both [Proof Explorer](https://rubric-protocol-gnoland.vercel.app/proof#onyx) and [V24 Proof Explorer](https://rubric-protocol-gnoland.vercel.app/v24/proof#onyx) accept the bounty IDs and transaction hashes below. Expand a record to see the full hashes. To check all 22 receipts from the command line, run `npm run verify:onyx` from `web/`. This reads the public app and Onyx RPC without a wallet.
+Both [Proof Explorer](https://rubric-protocol-gnoland.vercel.app/proof#onyx) and [V24 Proof Explorer](https://rubric-protocol-gnoland.vercel.app/v24/proof#onyx) accept the bounty IDs and transaction hashes below. Expand a record to see the full hashes. Run `npm run verify:onyx` from `web/` to check all 17 bounty receipts and 14 supporting transactions against the public app and the Onyx RPC. This check needs no wallet.
 
 | Public proof | Seal | SubmitWork | RecordHold | RecordVerdict |
 | --- | ---: | ---: | ---: | ---: |
+| [V24 · Screenshot review and payout](https://rubric-protocol-gnoland.vercel.app/v24/proof/c71da121c4964185aec5e8afa42cea84) | [1,860,727](https://rpc.onyx.testnets.gno.land/tx?hash=0x55278e0bbf7c3f5e2e672b27576fe417e573ae9e9f76e6b7b7efde83cb646442) | [1,860,739](https://rpc.onyx.testnets.gno.land/tx?hash=0xd3f78d573aa5480b7a59273f4fa17ac140843c0fdd39350a6b75119db3b02913) | [1,860,741](https://rpc.onyx.testnets.gno.land/tx?hash=0x391df4b642b4c6fc9a9894cbe39eab3b36e9def143fa567e0606e4be31aa89c5) | [1,861,043](https://rpc.onyx.testnets.gno.land/tx?hash=0x358abfaa08ea5fb7f174ac5ac1a35bdf5605ea3d5feabdcd2cdfbf1cbf95f3bf) |
 | [V24 · Reviewer payout after a hold](https://rubric-protocol-gnoland.vercel.app/v24/proof/fb54a46f7912402690c60bf6710b0822) | [1,858,869](https://rpc.onyx.testnets.gno.land/tx?hash=0xab57e479e7aaaa60a67fd131dc738bdc18169644153e8fd3da8fc0d00142e1ff) | [1,858,878](https://rpc.onyx.testnets.gno.land/tx?hash=0x7ab6af48c1144205ec1fe32c90c41f09ee73039658522189cb4769f564a8315b) | [1,858,880](https://rpc.onyx.testnets.gno.land/tx?hash=0x366320739526ab9f1b60c35507913e59b3975bcae439dadc745aa65e55684fd0) | [1,859,551](https://rpc.onyx.testnets.gno.land/tx?hash=0x3a5859bfc1697bfa171c26c0767f479e8dadde33eecfed6313f13ea548fa1f86) |
 | [V24 · Automatic payout after Gemini approval](https://rubric-protocol-gnoland.vercel.app/v24/proof/cdc4476fd86b48d09c09cb5da9f6f635) | [1,858,907](https://rpc.onyx.testnets.gno.land/tx?hash=0xaa34a17aa899f4d89710b93a12af3430ee7daecd31e0036862d548c30705afe7) | [1,858,921](https://rpc.onyx.testnets.gno.land/tx?hash=0x182ac0d90f6b46205bb407b73aa8d8a83dd570b278366e9cbb7e3790a0c2e354) | — | [1,858,923](https://rpc.onyx.testnets.gno.land/tx?hash=0xfc39b57bfc14ac0d7d9bd8ce60d8e82c98a4346629060672d60ae7a955ae2da6) |
 | [V24 · Full refund after Gemini rejection](https://rubric-protocol-gnoland.vercel.app/v24/proof/85aed8e8eb9341f588ca98602a30bbd2) | [1,858,828](https://rpc.onyx.testnets.gno.land/tx?hash=0x9975348bf3fbc7cd5e1ccae801ac85a5be9c0edac44872b4ed381e0e0953d1b3) | [1,858,850](https://rpc.onyx.testnets.gno.land/tx?hash=0x1fb9e8b0311a1d6bc6294d4d02786f296fa8522c4fea71215d7c5fd462243940) | — | [1,858,853](https://rpc.onyx.testnets.gno.land/tx?hash=0x90146e412247c5e2c11bc1606fbe469e324b1d5eece23e46cfdb3825c1ae672c) |
 | [V1 · Original Onyx payout](https://rubric-protocol-gnoland.vercel.app/proof/c9290d29d5304349a18bd709e74a9262) | [1,845,272](https://rpc.onyx.testnets.gno.land/tx?hash=0x26bd27a28a78fb4a56b1ff79eea7c605f1a0adfcb28f146e6b829c9d4170dd1e) | [1,845,281](https://rpc.onyx.testnets.gno.land/tx?hash=0x9e29bceed3625348f792a7ae9a60a517b3d180fd5431bb33b8b5b832d7f29e51) | — | [1,845,283](https://rpc.onyx.testnets.gno.land/tx?hash=0x0bb84b1ae092782c9b31e653ca724eac6a8033287ac26c50919cc3510dcf7727) |
 
-**Who approved the held bounty?** The project owner reviewed the timed pit-stop handover and approved both criteria for this QA run. A dedicated project test wallet recorded the decision through Adena. It was separate from the creator, worker, automatic verifier and fee recipient. The proof retains the original hold and the final decision. The administrator revoked the temporary reviewer permission after payout.
+**Why did the screenshot bounty go to manual review?** The worker submitted only a SHA-256 digest. The input check flagged a visual criterion before model inference and held the entire bounty. The [original screenshot](https://raw.githubusercontent.com/AtharvDhiman/rubric-protocol-gnoland/877d7c2e5a8113b67b04833f2e9128321597eadd/docs/screenshots/homepage.png) was supplied separately after the hold. Its digest matched the submission. The reviewer’s [RecordVerdict transaction](https://rpc.onyx.testnets.gno.land/tx?hash=0x358abfaa08ea5fb7f174ac5ac1a35bdf5605ea3d5feabdcd2cdfbf1cbf95f3bf) contains both transfers.
+
+**Who approved the held bounties?** The project owner approved both QA cases. A dedicated Adena reviewer wallet recorded each decision. Its address was distinct from the creator, worker, automatic verifier and fee recipient. Both proofs retain the original hold and final decision. The administrator revoked temporary reviewer access after each payout.
 
 <details>
 <summary>Realm deployments, configuration and QA wallet transactions</summary>
@@ -37,6 +40,11 @@ The [original realm](https://onyx.testnets.gno.land/r/g1nq9yancgvdp3xqwwzchnl39h
 | Grant temporary reviewer permission (`SetReviewer`) | [1,859,534](https://rpc.onyx.testnets.gno.land/tx?hash=0xc701a3219308798324e468451f754a1efe9a39b1d45ada656a4727866103f3df) |
 | Revoke reviewer permission (`SetReviewer`) | [1,859,560](https://rpc.onyx.testnets.gno.land/tx?hash=0xe679d9d8b2b16e34b2cb7cfb63a73ed8947e9f352dfe11cf5cc32f1c8d53cdf7) |
 | Return the remaining 4.838601 test GNOT to the deployer | [1,859,565](https://rpc.onyx.testnets.gno.land/tx?hash=0x23c007451dd206b09dbdbaee5159dcd4f401d6846d29826676b228e2b02cb331) |
+| Top up the screenshot bounty creator by 0.350 test GNOT | [1,860,704](https://rpc.onyx.testnets.gno.land/tx?hash=0x5d27fef3b8ca1fe04536bc8fc800de436c1ed4c2338c04aade88963c154a3721) |
+| Fund the QA reviewer with 5.020000 test GNOT | [1,861,023](https://rpc.onyx.testnets.gno.land/tx?hash=0x962461ff9255287c21db6d77c9fadbea3b7ff5b43eeadba12bddf88775f38d4a) |
+| Grant reviewer access for the screenshot check | [1,861,032](https://rpc.onyx.testnets.gno.land/tx?hash=0x2cab4b0ff73fa3f6b67955c709e531c11d143c599b9fddb8302f8bbf4ca27907) |
+| Revoke reviewer access after settlement | [1,861,052](https://rpc.onyx.testnets.gno.land/tx?hash=0xad6c03a86506bb615ce68cf359058e9dfc15d72289e174c83b75d1e0cc05274a) |
+| Return the unused 4.989907 test GNOT to the deployer | [1,861,128](https://rpc.onyx.testnets.gno.land/tx?hash=0xd3d0f9a82b3a4ea69ebbf3a8f959db26a8c829142e6d69f4a1c3a5bf3f007f3d) |
 
 </details>
 

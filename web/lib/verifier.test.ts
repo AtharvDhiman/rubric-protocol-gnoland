@@ -265,6 +265,22 @@ describe("runVerdict (provider faked, always runs)", () => {
     expect(result.approved).toBe(false);
   });
 
+  it("retries a Gemini 503 on the same request and stops on a refusal", async () => {
+    const ask = vi.fn()
+      .mockRejectedValueOnce(Object.assign(new Error("Service unavailable"), { status: 503 }))
+      .mockResolvedValueOnce({ kind: "refused" });
+    const sleep = vi.fn(async () => {});
+    const result = await runVerdict(RUBRIC_2, SUB, {
+      provider: "gemini", fallbackModel: null, ask, sleep,
+      resilience: { budgetMs: 65_000 },
+    });
+    expect(ask).toHaveBeenCalledTimes(2);
+    expect(ask.mock.calls[1]).toEqual(ask.mock.calls[0]);
+    expect(sleep).toHaveBeenCalledOnce();
+    expect(result.outcome).toBe("needs_manual_review");
+    expect(result.approved).toBe(false);
+  });
+
   it("holds when the provider throws on every attempt", async () => {
     const result = await run([new Error("socket hang up"), new Error("socket hang up")]);
     expect(result.outcome).toBe("needs_manual_review");
@@ -401,7 +417,9 @@ describe.runIf(live)("runVerdict (live Gemini API)", { timeout: 75_000 }, () => 
       provider: "gemini",
       fallbackModel: null,
       requireGrounding: true,
-      resilience: { attemptsPerRoute: 1, budgetMs: 65_000 },
+      // Use the same bounded backoff as production when Gemini fails to answer.
+      // The first ruling or refusal stands, and no other model can take its place.
+      resilience: { budgetMs: 65_000 },
     });
     expect(result.published.metadata, result.heldReason).toMatchObject({ provider: "gemini", method: "model" });
     expect(result.clauses.map(c => c.index)).toEqual(REPORT.clauses.map((_, i) => i));

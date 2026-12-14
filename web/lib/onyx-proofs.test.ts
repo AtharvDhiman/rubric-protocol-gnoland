@@ -13,7 +13,7 @@ describe("public Onyx proof archive", () => {
   });
 
   it("preserves the original certificate and routes new settlements to V24", () => {
-    expect(new Set(onyxProofs.map(p => p.id)).size).toBe(4);
+    expect(new Set(onyxProofs.map(p => p.id)).size).toBe(5);
     expect(onyxProofs.filter(p => p.version === "V1").map(proofPath)).toEqual([onyxPayoutPath]);
     expect(onyxOperations.find(r => r.method === "V24 realm upload")?.height).toBe(onyxV24FirstBlock);
     for (const p of onyxProofs) {
@@ -32,19 +32,45 @@ describe("public Onyx proof archive", () => {
 
   it("keeps wallet funding separate from escrow and charges no fee on refunds", () => {
     const amounts = onyxProofs.map(task => transfers({ task, feeBps: task.feeBps }));
-    expect(amounts.filter(a => a.payout)).toEqual(Array(3).fill({ payout: 98000, refund: 0, fee: 2000 }));
+    expect(amounts.filter(a => a.payout)).toEqual(Array(4).fill({ payout: 98000, refund: 0, fee: 2000 }));
     expect(amounts.filter(a => a.refund)).toEqual([{ payout: 0, refund: 100000, fee: 0 }]);
-    const approval = onyxProofs.find(p => p.method === "human")!.receipts.at(-1)!;
-    expect(onyxOperations.find(r => r.method === "Reviewer access granted")!.height).toBeLessThan(approval.height);
-    expect(onyxOperations.find(r => r.method === "Reviewer access revoked")!.height).toBeGreaterThan(approval.height);
+  });
+
+  it("pairs each held payout with its own temporary reviewer access", () => {
+    const reviews = onyxProofs.filter(p => p.method === "human");
+    expect(reviews).toHaveLength(2);
+    const changes = onyxOperations.filter(r => r.method.startsWith("Reviewer access "));
+    expect(changes).toHaveLength(reviews.length * 2);
+    for (const review of reviews) {
+      expect(review.reviewNote).toBeTruthy();
+      const hold = review.receipts[2].height;
+      const approval = review.receipts[3].height;
+      const grant = changes.findLast(r => r.height < approval);
+      const revoke = changes.find(r => r.height > approval);
+      expect(grant?.method).toBe("Reviewer access granted");
+      expect(grant?.height).toBeGreaterThan(hold);
+      expect(revoke?.method).toBe("Reviewer access revoked");
+    }
+  });
+
+  it("finds the screenshot hold and its settlement by either transaction", () => {
+    for (const hash of [
+      "391df4b642b4c6fc9a9894cbe39eab3b36e9def143fa567e0606e4be31aa89c5",
+      "358abfaa08ea5fb7f174ac5ac1a35bdf5605ea3d5feabdcd2cdfbf1cbf95f3bf",
+    ]) {
+      const { proofs, operations } = matchOnyxRecords(hash);
+      expect(proofs.map(proofPath)).toEqual(["/v24/proof/c71da121c4964185aec5e8afa42cea84"]);
+      expect(proofs[0].reviewNote).toContain("SHA-256");
+      expect(operations).toEqual([]);
+    }
   });
 
   it("links all receipts to Onyx and finds each in hex, prefixed hex or base64", () => {
     const receipts = onyxProofs.flatMap(p => p.receipts);
-    expect(receipts).toHaveLength(13);
-    expect(onyxOperations).toHaveLength(9);
+    expect(receipts).toHaveLength(17);
+    expect(onyxOperations).toHaveLength(14);
     const all = [...receipts, ...onyxOperations];
-    expect(new Set(all.map(r => r.hash)).size).toBe(22);
+    expect(new Set(all.map(r => r.hash)).size).toBe(all.length);
     for (const r of all) {
       expect(r.hash).toMatch(/^[a-f0-9]{64}$/);
       expect(onyxTxURL(r)).toBe("https://rpc.onyx.testnets.gno.land/tx?hash=0x" + r.hash);

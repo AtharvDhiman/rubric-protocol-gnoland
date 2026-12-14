@@ -1,5 +1,17 @@
 # Rubric Protocol — Final Engineering Completion & Production Upgrade Tracker
 
+## 15 December 2026 (IST) · V24 follow-up
+
+- [x] Confirm the digest-only visual submission enters manual review without an automatic payment.
+- [x] Match the original image, record the owner-approved Adena ruling and verify both transfers on Onyx.
+- [x] Disable the temporary reviewer, return the unused test balance, and verify the account and role.
+- [x] Include the fifth proof in both archive views and check the held and settled receipts in Chrome and Firefox.
+- [x] Test authorization, evidence replay and settlement accounting in the offline regression suite.
+
+See the [Onyx test results](TEST_REPORT.md) and [full transaction index](README.md#verified-onyx-testnet-transactions). The candidate and deployment entries below describe the earlier release.
+
+## 14 December baseline
+
 > Historical snapshot. See [current validation](TEST_REPORT.md) and [deployment procedure](DEPLOYMENT.md) for the current measurements, flags and authorization gates. Public uploads now default to read-only checks and start paused.
 
 Started: 2026-12-14

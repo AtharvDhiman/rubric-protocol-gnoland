@@ -27,7 +27,7 @@ To exercise the release storage tests against PostgreSQL, set `RUBRIC_TEST_POSTG
 ## Verifier tests
 
 - `npm test` runs the offline checks. Direct instruction overrides, forged verdicts and blank submissions must go to manual review without a provider request.
-- With `GEMINI_API_KEY` available in the environment, `npm run test:live` runs the verifier file including five Gemini cases. Each case uses a single attempt with no fallback. A missing key, quota error or absent model ruling fails the live check.
+- With `GEMINI_API_KEY` available in the environment, `npm run test:live` runs the verifier file including five Gemini cases. The same model can retry an unanswered request up to twice within a 65-second budget, using the production backoff policy. The first ruling or refusal stands. Model fallback is disabled. A missing key, exhausted quota or absent model ruling fails the live check.
 - Set `RUN_JUDGE_TESTS=1` for a full `npm test` run that includes Gemini. Leave it unset for offline CI. To adjust the delay before each provider call, set `JUDGE_TEST_PACE_MS` between 0 and 60000. The default is 4000 ms.
 
 The five live cases check approval of a written handover, a specific failed clause, an appeal for payment, informal wording and a claim about an unavailable report. An offline regression keeps the original photo task. A text-only claim about barcode legibility must trigger manual review before any model call. The rule recognizes common English requests for visual inspection. It cannot identify every phrasing or inspect an image. The separate image analysis endpoint remains advisory.

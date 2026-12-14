@@ -81,6 +81,13 @@ async function certificate(record: OnyxProof) {
   assert.equal(bundle.feeBps, feeBps);
   assert.deepEqual([task.id, task.amount, task.status, task.method], [id, amount, status, method]);
   assert.equal(task.signer, method === "human" ? reviewer : verifier);
+  if (id === "c71da121c4964185aec5e8afa42cea84") {
+    const { submission, assessment, hold, verdict } = bundle.evidence;
+    assert.equal(submission, "SHA-256 655b1787aaa7a9b571d405c52b4d651cba2c856b5b62d459970ecc077e1ca28b");
+    assert.match(String(hold), /Criterion 1 requires visual inspection/);
+    assert.partialDeepStrictEqual(assessment, { model: "input-validation", outcome: "needs_manual_review" });
+    assert.partialDeepStrictEqual(verdict, { model: "human:" + reviewer, approved: true });
+  }
   assert.deepEqual(receipts.map(({ hash, height, method }) => ({ hash, height, method })), record.receipts);
   const { fee, payout, refund } = transfers(bundle);
   const account = escrow[version];
@@ -147,10 +154,15 @@ const operations = new Map<number, Check>([
   [1859534, configure("SetReviewer", [reviewer, "true"], 165)],
   [1859560, configure("SetReviewer", [reviewer, "false"], 0)],
   [1859565, bank(reviewer, admin, 4838601)],
+  [1860704, bank(admin, creator, 350000)],
+  [1861023, bank(admin, reviewer, 5020000)],
+  [1861032, configure("SetReviewer", [reviewer, "true"], 0)],
+  [1861052, configure("SetReviewer", [reviewer, "false"], 0)],
+  [1861128, bank(reviewer, admin, 4989907)],
 ]);
 
-assert.equal(onyxProofs.length, 4);
-assert.equal(new Set(onyxProofs.map(record => record.id)).size, 4);
+assert.equal(onyxProofs.length, 5);
+assert.equal(new Set(onyxProofs.map(record => record.id)).size, onyxProofs.length);
 assert.equal(onyxOperations.length, operations.size);
 assert.deepEqual(new Set(onyxOperations.map(op => op.height)), new Set(operations.keys()));
 for (const record of onyxProofs) await certificate(record);
@@ -158,4 +170,4 @@ for (const operation of onyxOperations) {
   operations.get(operation.height)!(await transaction(operation));
   console.log("PASS", operation.height, operation.method);
 }
-console.log("Verified four certificates and nine supporting transactions on onyx-1.");
+console.log(`Verified ${onyxProofs.length} certificates and ${operations.size} supporting transactions on onyx-1.`);

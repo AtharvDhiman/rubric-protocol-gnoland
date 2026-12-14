@@ -12,6 +12,7 @@ export type OnyxProof = {
   id: string;
   version: "V1" | "V24";
   title: string;
+  reviewNote?: string;
   method: "human" | "ai";
   status: "SETTLED" | "REFUNDED";
   amount: number;
@@ -23,9 +24,26 @@ export type OnyxProof = {
 // verifies its commitments through the API for the selected realm.
 export const onyxProofs: OnyxProof[] = [
   {
+    id: "c71da121c4964185aec5e8afa42cea84",
+    version: "V24",
+    title: "Homepage screenshot check",
+    reviewNote: "The worker submitted only a SHA-256 digest. The verifier held the bounty for visual review. The owner approved the matching screenshot supplied after the hold. The QA reviewer signed through Adena and the admin revoked access after payout.",
+    method: "human",
+    status: "SETTLED",
+    amount: 100000,
+    feeBps: 200,
+    receipts: [
+      { method: "Seal", height: 1860727, hash: "55278e0bbf7c3f5e2e672b27576fe417e573ae9e9f76e6b7b7efde83cb646442" },
+      { method: "SubmitWork", height: 1860739, hash: "d3f78d573aa5480b7a59273f4fa17ac140843c0fdd39350a6b75119db3b02913" },
+      { method: "RecordHold", height: 1860741, hash: "391df4b642b4c6fc9a9894cbe39eab3b36e9def143fa567e0606e4be31aa89c5" },
+      { method: "RecordVerdict", height: 1861043, hash: "358abfaa08ea5fb7f174ac5ac1a35bdf5605ea3d5feabdcd2cdfbf1cbf95f3bf" },
+    ],
+  },
+  {
     id: "fb54a46f7912402690c60bf6710b0822",
     version: "V24",
     title: "Timed pit-stop handover",
+    reviewNote: "The owner approved both criteria through a dedicated QA reviewer wallet. Reviewer access was revoked after payout.",
     method: "human",
     status: "SETTLED",
     amount: 100000,
@@ -92,6 +110,11 @@ export const onyxOperations: OnyxReceipt[] = [
   { method: "Reviewer access granted", height: 1859534, hash: "c701a3219308798324e468451f754a1efe9a39b1d45ada656a4727866103f3df" },
   { method: "Reviewer access revoked", height: 1859560, hash: "e679d9d8b2b16e34b2cb7cfb63a73ed8947e9f352dfe11cf5cc32f1c8d53cdf7" },
   { method: "Reserve returned · 4.838601 GNOT", height: 1859565, hash: "23c007451dd206b09dbdbaee5159dcd4f401d6846d29826676b228e2b02cb331" },
+  { method: "Creator funding · 0.35 GNOT", height: 1860704, hash: "5d27fef3b8ca1fe04536bc8fc800de436c1ed4c2338c04aade88963c154a3721" },
+  { method: "Reviewer reserve · 5.02 GNOT", height: 1861023, hash: "962461ff9255287c21db6d77c9fadbea3b7ff5b43eeadba12bddf88775f38d4a" },
+  { method: "Reviewer access granted", height: 1861032, hash: "2cab4b0ff73fa3f6b67955c709e531c11d143c599b9fddb8302f8bbf4ca27907" },
+  { method: "Reviewer access revoked", height: 1861052, hash: "ad6c03a86506bb615ce68cf359058e9dfc15d72289e174c83b75d1e0cc05274a" },
+  { method: "Reserve returned · 4.989907 GNOT", height: 1861128, hash: "d3d0f9a82b3a4ea69ebbf3a8f959db26a8c829142e6d69f4a1c3a5bf3f007f3d" },
 ];
 
 export function proofPath(record: OnyxProof) {

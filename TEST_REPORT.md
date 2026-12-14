@@ -1,4 +1,25 @@
-# Release validation · 14 December 2026
+# Release validation
+
+## 15 December 2026 (IST) · Onyx V24 visual review
+
+The [homepage screenshot bounty](https://rubric-protocol-gnoland.vercel.app/v24/proof/c71da121c4964185aec5e8afa42cea84) ran on the hosted site using separate creator, worker and reviewer test wallets in Adena 1.24.0. The worker submitted only a digest. The visual input check recorded a [hold at 1,860,741](https://rpc.onyx.testnets.gno.land/tx?hash=0x391df4b642b4c6fc9a9894cbe39eab3b36e9def143fa567e0606e4be31aa89c5) before any model call. The worker had received nothing at this point.
+
+After the hold, the [original PNG](https://raw.githubusercontent.com/AtharvDhiman/rubric-protocol-gnoland/877d7c2e5a8113b67b04833f2e9128321597eadd/docs/screenshots/homepage.png) matched the SHA-256 submission. The owner approved the QA case. The reviewer signed [RecordVerdict at 1,861,043](https://rpc.onyx.testnets.gno.land/tx?hash=0x358abfaa08ea5fb7f174ac5ac1a35bdf5605ea3d5feabdcd2cdfbf1cbf95f3bf). Both transfer events came from the V24 escrow. The balance snapshots corroborated the transfers.
+
+| Account | Before at 1,861,034 | After at 1,861,047 | Change in ugnot |
+| --- | ---: | ---: | ---: |
+| Worker | 6,026,545 | 6,124,545 | +98,000 |
+| Fee recipient | 11,136,801 | 11,138,801 | +2,000 |
+
+The administrator [revoked the reviewer role](https://rpc.onyx.testnets.gno.land/tx?hash=0xad6c03a86506bb615ce68cf359058e9dfc15d72289e174c83b75d1e0cc05274a). The reviewer [returned 4.989907 test GNOT](https://rpc.onyx.testnets.gno.land/tx?hash=0xd3d0f9a82b3a4ea69ebbf3a8f959db26a8c829142e6d69f4a1c3a5bf3f007f3d). At block 1,861,131 the reviewer had zero balance and no reviewer access.
+
+Chrome at 1440 px and Firefox at 390 px verified the live certificate before and after settlement. The local regression uses an in-memory database and simulated chain calls. It checks the visual hold, unauthorized and altered decisions, idempotent publication, all five evidence commitments, and the payout split. The separate live audit runs with `npm run verify:onyx` in `web/` and checks 5 certificates, 17 bounty receipts and 14 supporting transactions.
+
+The full run with `RUN_JUDGE_TESTS=1` passed **279/279 tests in 19 files** with zero skips. All five live Gemini cases returned model rulings. Earlier runs failed on HTTP 503. After enabling the production retry policy in the live checks, the last case received HTTP 503 followed by HTTP 200 from the same model. Another test checks that a refusal ends retries.
+
+Lint, TypeScript, the production build, the two archive routes in Chrome and Firefox, and the local browser suites for navigation, wallet authentication, V2 workflows and document verification passed. The dependency audit reported zero known vulnerabilities.
+
+## Previous release · 14 December 2026
 
 Local candidate based on `ac909cb`. Results below supersede older engineering snapshots for this review. Commands use the checkout root unless a directory is given. On Windows `npm.cmd` and `npx.cmd` are the npm launchers. Node 22.19.0, Next 16.5.1, Gno v1.8.1, WSL and disposable local databases were used. Counts overlap across suites. No public transaction was sent.
 
