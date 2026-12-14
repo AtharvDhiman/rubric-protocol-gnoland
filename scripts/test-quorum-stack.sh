@@ -24,7 +24,8 @@ trap cleanup EXIT
 export RUBRIC_CHAIN_ID=dev
 export RUBRIC_RPC="http://127.0.0.1:$rpc_port"
 export RUBRIC_EXPLORER="$RUBRIC_RPC"
-export RUBRIC_DEV_VERSION=v2
+export RUBRIC_DEV_VERSION=v24
+export RUBRIC_DEV_BOOTSTRAP_PAUSED=1
 export RUBRIC_DB_PATH="$work/data.sqlite"
 export RUBRIC_VERIFIER_KEY=quorum-ci
 export RUBRIC_GNOKEY_BIN=gnokey
@@ -64,10 +65,20 @@ for attempt in {1..60}; do
   if (( attempt == 60 )); then echo "Local validator did not become ready." >&2; exit 1; fi
   sleep 1
 done
-deployment=$(bash "$root/scripts/deploy-realm.sh" dev "$RUBRIC_RPC" "$RUBRIC_VERIFIER_KEY" "$admin")
+upload=(bash "$root/scripts/deploy-realm.sh" dev "$RUBRIC_RPC" "$RUBRIC_VERIFIER_KEY" "$admin")
+"${upload[@]}" --check
+"${upload[@]}" --simulate
+deployment=$("${upload[@]}" --broadcast)
 printf '%s\n' "$deployment"
 grep -qx 'OK!' <<< "$deployment"
 
+(cd "$root/web" && npx tsx scripts/verify-realm.mts bootstrap "$admin")
+gnokey query -remote "$RUBRIC_RPC" -data "$RUBRIC_REALM:config" vm/qrender | grep -q '"paused":true'
+printf '%s\n' "$RUBRIC_DEV_KEY_PASSWORD" | gnokey maketx call -home "$RUBRIC_GNOKEY_HOME" \
+  -chainid dev -remote "$RUBRIC_RPC" -insecure-password-stdin -pkgpath "$RUBRIC_REALM" \
+  -func SetLimits -args 50000000 -args false -gas-fee 25000ugnot -gas-wanted 20000000 \
+  -max-deposit 5000000ugnot -simulate test "$RUBRIC_VERIFIER_KEY"
+gnokey query -remote "$RUBRIC_RPC" -data "$RUBRIC_REALM:config" vm/qrender | grep -q '"paused":false'
 cd "$root/web"
 node node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port "$web_port" > "$work/web.log" 2>&1 &
 server=$!

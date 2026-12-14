@@ -1,5 +1,7 @@
 # Rubric Protocol 2.0 development report
 
+> Historical snapshot. See [current validation](TEST_REPORT.md) and [deployment procedure](DEPLOYMENT.md) for the current measurements, flags and authorization gates. Public uploads now default to read-only checks and start paused.
+
 ## Baseline and delivered scope
 
 The baseline was `d54e780`. Onyx, Vercel, Neon, the durable verifier queue and legacy public proofs were already working. The release adds an opt-in Gemini and local Circuit Builder, private Race Engineer checks against sealed criteria, public GitHub issue import, structured JSON and authenticated Gno event evidence, an adaptive verification trace, a bounded JSON agent reference workflow, Race Passport, ranked bounty suggestions, a browser-local activity center and Race Replay. The V2 APIs reuse existing database scopes and tables. No production migration or escrow transfer was introduced.

@@ -10,6 +10,7 @@ const ipNumber = (parts: number[]) => parts.reduce((sum, part) => ((sum << 8) | 
 
 /** Check whether an IPv4 string lies outside private, reserved, loopback, and metadata ranges. */
 export function publicIpv4(address: string) {
+  if (isIP(address) !== 4) return false;
   const parts = address.split(".").map(Number);
   if (parts.length !== 4 || parts.some((part) => !Number.isInteger(part) || part < 0 || part > 255)) return false;
   const value = ipNumber(parts);
@@ -18,15 +19,13 @@ export function publicIpv4(address: string) {
 
 /** Check whether an IPv6 string (or IPv4-mapped IPv6) is publicly routable. */
 export function publicIpv6(address: string) {
-  const lower = address.toLowerCase().split("%")[0];
-  if (lower === "::" || lower === "::1") return false;
-  if (lower.startsWith("::ffff:")) return publicIpv4(lower.slice(7));
-  if (lower.startsWith("fc") || lower.startsWith("fd")) return false;
-  if (lower.startsWith("fe8") || lower.startsWith("fe9") || lower.startsWith("fea") || lower.startsWith("feb")) return false;
-  if (lower.startsWith("ff")) return false;
-  if (lower.startsWith("64:ff9b:")) return false;
-  if (lower.startsWith("2001:db8:")) return false;
-  return isIP(lower) === 6;
+  if (isIP(address) !== 6 || address.includes("%")) return false;
+  const normalized = new URL(`https://[${address}]/`).hostname.slice(1, -1);
+  // Restrict inspection to global unicast, excluding transition and documentation prefixes.
+  const [first, second] = normalized.split(":").map(value => parseInt(value || "0", 16));
+  return first >= 0x2000 && first <= 0x3fff && first !== 0x2002 &&
+    !(first === 0x2001 && (second <= 0x1ff || second === 0xdb8)) &&
+    !(first === 0x3fff && second < 0x1000);
 }
 
 /** Check whether either an IPv4 or IPv6 literal is publicly routable. */

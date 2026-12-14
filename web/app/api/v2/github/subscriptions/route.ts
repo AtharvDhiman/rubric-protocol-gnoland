@@ -6,7 +6,7 @@ import { configuredRepos, repositoryName } from "@/lib/server/github-webhook";
 import { throttle } from "@/lib/server/request-policy";
 import { readBoundedJson } from "@/lib/server/bounded-json";
 import { currentWalletSession, sessionMutationError } from "@/lib/server/session";
-import { dbRows } from "@/lib/server/storage";
+import { dbFirst, dbRows } from "@/lib/server/storage";
 import {
   listGitHubSubscriptions,
   saveEvidenceManifest,
@@ -37,6 +37,7 @@ export async function GET(request: Request) {
   if (throttle(request, "github-subs-read", 30)) return reply({ error: "GitHub integration status is rate limited." }, 429);
   const url = new URL(request.url);
   const repo = url.searchParams.get("repo")?.trim().toLowerCase() ?? "";
+  if (repo && !repositoryName.test(repo)) return reply({ error: "Invalid public repository." }, 400);
   const wantSnapshot = url.searchParams.get("snapshot") === "1";
 
   try {
@@ -66,8 +67,8 @@ export async function GET(request: Request) {
       },
       snapshot,
     });
-  } catch (err) {
-    return reply({ error: err instanceof Error ? err.message : "GitHub subscriptions are unavailable." }, 502);
+  } catch {
+    return reply({ error: "GitHub subscriptions are unavailable." }, 502);
   }
 }
 
@@ -87,9 +88,13 @@ export async function POST(request: Request) {
   const repo = parsed.data.repository.trim().toLowerCase();
 
   try {
+    const existing = await dbFirst<{ owner_wallet: string }>(
+      "SELECT owner_wallet FROM github_subscriptions WHERE scope=? AND repository=?", key, repo);
+    if (existing && existing.owner_wallet !== session.wallet)
+      return reply({ error: "Only the subscription owner can change this subscription." }, 403);
     const snapshot = await publicRepoSnapshot(repo);
     if (parsed.data.action === "subscribe") {
-      await upsertGitHubSubscription(key, {
+      const saved = await upsertGitHubSubscription(key, {
         repository: repo,
         ownerWallet: session.wallet,
         trackIssues: parsed.data.trackIssues ?? true,
@@ -97,7 +102,7 @@ export async function POST(request: Request) {
         trackWorkflows: parsed.data.trackWorkflows ?? true,
         active: parsed.data.active ?? true,
       });
-      await touchGitHubSubscription(key, repo);
+      if (!saved) return reply({ error: "Subscription was claimed by another wallet." }, 409);
       return reply({ subscribed: true, snapshot }, 201);
     }
 
@@ -116,11 +121,9 @@ export async function POST(request: Request) {
       availability: "observed",
       body: snapshot,
     });
-    await touchGitHubSubscription(key, repo);
+    if (existing) await touchGitHubSubscription(key, repo);
     return reply({ refreshed: true, digest, snapshot });
-  } catch (err) {
-    const message = err instanceof Error ? err.message : "Public repository inspection failed.";
-    await touchGitHubSubscription(key, repo, message).catch(() => undefined);
-    return reply({ error: message }, 400);
+  } catch {
+    return reply({ error: "Public repository inspection failed." }, 502);
   }
 }

@@ -11,6 +11,16 @@ async function checkRoute(page, route, expectedHeading, width, errors) {
   await page.locator("h1").first().waitFor();
   const h1Text = await page.locator("h1").first().innerText();
   assert.match(h1Text, expectedHeading, `Unexpected h1 on ${route}: ${h1Text}`);
+  if (route === "/safety-car") {
+    const graph = page.getByRole("group", { name: /Wallet relationship graph/i });
+    await graph.waitFor();
+    await page.locator('.graph-svg[aria-busy="false"]').waitFor();
+    const wallet = graph.getByRole("button", { name: /^Inspect wallet/ }).first();
+    if (await wallet.count()) {
+      await wallet.press("Enter");
+      assert.equal(await wallet.getAttribute("aria-pressed"), "true");
+    }
+  }
   const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
   assert.equal(scrollWidth, width, `Horizontal overflow on ${route} at width ${width}: scrollWidth=${scrollWidth}`);
   await page.evaluate(axe.source);
@@ -35,9 +45,18 @@ async function runSuite(browserType, options, width) {
     });
 
     await checkRoute(page, "/verifiers", /Verifier Control Center/i, width, errors);
+    const signIn = page.getByRole("button", { name: "Sign in with Adena" });
+    await signIn.waitFor();
+    assert.equal(await page.getByRole("button", { name: "Register / Update Verifier" }).isDisabled(), true);
+    assert.equal(await page.getByRole("button", { name: "Recover stale leases" }).isDisabled(), true);
+    // A clean browser profile has no extension. The page must explain the issue without submitting anything.
+    await signIn.click();
+    await page.getByRole("alert").filter({ hasText: /Install the Adena extension/ }).waitFor();
     await checkRoute(page, "/safety-car", /Wallet Graph & Risk Analysis/i, width, errors);
     await checkRoute(page, "/pit-wall", /Pit Wall/i, width, errors);
     await checkRoute(page, "/evidence", /Evidence Lab/i, width, errors);
+    await page.getByLabel("Task ID or manifest key").fill("a".repeat(32));
+    assert.equal(await page.getByLabel("Restore an archive for this bounty").isDisabled(), true);
     await checkRoute(page, "/garage", /Agent Garage/i, width, errors);
     await checkRoute(page, "/telemetry", /Circuit Telemetry/i, width, errors);
     await checkRoute(page, "/podium", /Podium/i, width, errors);
@@ -47,6 +66,13 @@ async function runSuite(browserType, options, width) {
     await page.goto(site + "/pit-wall", { waitUntil: "domcontentloaded" });
     await page.getByRole("button", { name: "Run Multi-Provider Comparison" }).click();
     await page.getByText(/Outcome:/i).waitFor({ timeout: 10_000 });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width,
+      "Model labels and comparison results must stay inside the viewport");
+    const gemini = page.getByRole("checkbox", { name: "gemini", exact: true });
+    await gemini.check();
+    await page.getByText(/Sign in with Adena at the top/).waitFor();
+    assert.equal(await page.getByRole("button", { name: "Run Multi-Provider Comparison" }).isDisabled(), true);
+    await gemini.uncheck();
 
     // Interactive check on /safety-car: SVG rendered cleanly + accessible table present
     await page.goto(site + "/safety-car", { waitUntil: "domcontentloaded" });
@@ -78,6 +104,9 @@ async function runSuite(browserType, options, width) {
         buffer: Buffer.from(pngBase64, "base64"),
       });
       await page.getByRole("button", { name: "Inspect locally" }).click();
+      await page.getByRole("button", { name: "Save private manifest" }).waitFor();
+      assert.equal(await page.getByRole("button", { name: "Save private manifest" }).isDisabled(), true);
+      assert.equal(await page.getByRole("button", { name: /Gemini Vision/ }).isDisabled(), true);
       await page.getByRole("button", { name: "Extract Text (Local Web Worker OCR)" }).click();
       await page.getByText(/Extracted OCR Text/i).waitFor({ timeout: 35_000 });
     }

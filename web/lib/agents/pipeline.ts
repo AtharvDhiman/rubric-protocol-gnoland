@@ -1,3 +1,4 @@
+import { idPattern, parseSubmission } from "../circuit";
 import { randomUUID } from "node:crypto";
 import type { Rubric } from "../hash";
 import { hashSubmissionHex } from "../hash";
@@ -12,6 +13,7 @@ import {
 import { checkJsonCriterion } from "../v2-evidence";
 import { githubCriteria } from "../server/github-evidence";
 import { publicSourceDigest, publicStateValue, livePackage } from "../server/gno-evidence";
+import { dbRun } from "../server/storage";
 import { recordAgentExecution } from "../server/storage-ops";
 
 export const AGENT_CAPABILITIES = [
@@ -45,7 +47,7 @@ export type PipelineOutput = {
   readyToSubmit: boolean;
   unsignedTx: {
     method: "SubmitWork";
-    args: [string, string, string];
+    args: [string, string];
     amount: 0;
     signed: false;
     walletApprovalRequired: true;
@@ -170,8 +172,8 @@ export async function runReferenceAgent(
       detail: `Gno package ${pkgLine} status: ${pkgInfo.status}.`,
       findings: { package: pkgLine, pkgInfo, stateVersion: stateCheck ?? null, gnomodSha256: srcDigest ?? null },
     };
-  } catch (err) {
-    return { status: "failed", detail: err instanceof Error ? err.message : "Gno RPC inspection failed.", findings: null };
+  } catch {
+    return { status: "failed", detail: "Gno RPC inspection failed.", findings: null };
   }
 }
 
@@ -192,7 +194,9 @@ export async function runBoundedAgentPipeline(
   },
 ): Promise<PipelineOutput> {
   const pipelineId = randomUUID().replaceAll("-", "").slice(0, 16);
-  const { taskId, rubric, evidenceText, agentWallet, capability, jobId, persistExecutions = true } = params;
+  const { taskId, rubric, agentWallet, capability, jobId, persistExecutions = true } = params;
+  const evidenceText = parseSubmission(params.evidenceText);
+  if (!idPattern.test(taskId) || !evidenceText) throw new Error("Use a valid bounty ID and 1–16,000 characters of work.");
   const matchedCapabilities = matchBountyToCapabilities(rubric.clauses, rubric.category);
   const steps: AgentStepResult[] = [];
   const submissionHash = hashSubmissionHex(evidenceText);
@@ -278,7 +282,7 @@ export async function runBoundedAgentPipeline(
   const readyToSubmit = analyzeStep.status === "success" && !anyFail;
   const unsignedTx: PipelineOutput["unsignedTx"] = {
     method: "SubmitWork",
-    args: [taskId, submissionHash, evidenceText.slice(0, 64_000)],
+    args: [taskId, submissionHash],
     amount: 0,
     signed: false,
     walletApprovalRequired: true,
@@ -294,23 +298,7 @@ export async function runBoundedAgentPipeline(
   };
   steps.push(prepareStep);
 
-  if (persistExecutions) {
-    for (const s of steps) {
-      await recordAgentExecution(scope, {
-        jobId: jobId ?? null,
-        task: taskId,
-        agentWallet,
-        pipelineId,
-        stepName: `${s.agent}:${s.step}`,
-        status: s.status,
-        durationMs: s.durationMs,
-        submissionHash: readyToSubmit ? submissionHash : "",
-        detail: s.detail,
-      });
-    }
-  }
-
-  return {
+  const output = {
     pipelineId,
     taskId,
     capability,
@@ -321,4 +309,19 @@ export async function runBoundedAgentPipeline(
     readyToSubmit,
     unsignedTx,
   };
+  if (persistExecutions) await logPipeline(scope, agentWallet, jobId ?? null, output);
+  return output;
+}
+
+export async function logPipeline(
+  scope: string, agentWallet: string, jobId: string | null, output: PipelineOutput, execute = dbRun,
+) {
+  for (const step of output.steps) {
+    await recordAgentExecution(scope, {
+      jobId, agentWallet, task: output.taskId, pipelineId: output.pipelineId,
+      stepName: `${step.agent}:${step.step}`, status: step.status, durationMs: step.durationMs,
+      submissionHash: output.readyToSubmit ? output.unsignedTx.args[1] : "",
+      detail: step.detail,
+    }, execute);
+  }
 }

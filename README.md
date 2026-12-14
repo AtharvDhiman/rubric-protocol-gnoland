@@ -15,6 +15,23 @@ flowchart LR
   App --> Proof[Public proof and export]
 ```
 
+## Release state · 14 December 2026
+
+A client could change an editable brief after delivery. Rubric binds the criteria, escrow and decision together in Gno. Other realms can query the result. Editing a database row cannot create a matching blockchain receipt.
+
+[Live website](https://rubric-protocol-gnoland.vercel.app/) · [Interactive simulation](https://rubric-protocol-gnoland.vercel.app/demo) · [Historical payout](https://rubric-protocol-gnoland.vercel.app/proof/c9290d29d5304349a18bd709e74a9262)
+
+The hosted payout uses the original Onyx package. Versioned workflows, verifier voting, panels, native delivery checks and milestone escrow require the newer realm. The public v24 upload and mainnet deployment remain outstanding. Review the [audit](docs/FINAL_AUDIT_REPORT.md), [test results](TEST_REPORT.md), [release gates](docs/FINAL_RELEASE_CHECKLIST.md) and [mainnet checklist](MAINNET_READINESS.md).
+
+| Directory | Purpose |
+| --- | --- |
+| `realm/` and `examples/native-consumer/` | Gno contract, financial invariants and cross-realm tests |
+| `web/app/` and `web/components/` | Next.js, React screens and API routes |
+| `web/lib/` and `web/scripts/` | Verification, Adena, storage, TypeScript SDK, tests and workers |
+| `sdk/python/` and `examples/` | Python client and proof verification |
+| `scripts/` and `.github/workflows/` | Deployment, validator and CI |
+| `docs/` and `submission/` | Technical guides, evidence and submission drafts |
+
 ## Engineering guides
 
 [Implementation status](IMPLEMENTATION_STATUS.md) · [Architecture](ARCHITECTURE.md) · [Smart contracts](SMART_CONTRACTS.md) · [Security](SECURITY.md) · [API and SDK](API.md) · [Deployment and backups](DEPLOYMENT.md) · [Testing and receipts](TESTING.md) · [Hackathon](HACKATHON.md) · [Demo script](DEMO_SCRIPT.md) · [Roadmap](ROADMAP.md)
@@ -38,19 +55,20 @@ Requires Node.js 22.19 or later and a writable disk for SQLite. The verifier als
 ```sh
 cd web
 npm ci
-cp .env.example .env.local
+test -e .env.local || cp .env.example .env.local
+# Choose the exact Onyx realm below for connected reads.
 npm run dev
 ```
 
 Visit `http://localhost:3000`. Configure Adena for the same chain ID and RPC as the app, and get free test GNOT from the faucet. The circuit displays an unavailable state until it can read a realm. [Adena](https://adena.app/) · [Gno.land faucet](https://faucet.gno.land/) · [Gno network documentation](https://docs.gno.land/resources/gnoland-networks/)
 
-For the automatic verifier, configure a Gemini free-tier key, a funded verifier key, and a random operator token. Set the realm's verifier address using the admin's `SetOperators` action and optionally authorize independent reviewers with `SetReviewer`. Keep the admin separate from the runtime verifier. Run `npm run monitor -- --watch` beside the web process to pick up confirmed submissions and retry recoverable failures. The local monitor uses the same operator token as the web process. Production uses a durable queue, authenticated recovery runs, and a dedicated funded Onyx signer. The server signs only against the verifier address reported by the configured realm. Gemini receives public rubric and submission text. Deterministic checks handle sealed literals and supported public GitHub facts. The model receives no external browsing or transaction authority.
+For the automatic verifier, configure a Gemini free-tier key, a funded verifier key, and a random operator token. Set the realm's verifier address using the admin's `SetOperators` action and optionally authorize independent reviewers with `SetReviewer`. Keep the admin separate from the runtime verifier. Run `npm run monitor -- --watch` beside the web process to pick up confirmed submissions and retry recoverable failures. The local monitor uses the same operator token as the web process. Production uses a durable queue, authenticated recovery runs, and a dedicated funded Onyx signer. The server signs only against the verifier address reported by the configured realm. Gemini receives public rubric and submission text. Deterministic checks handle sealed literals and supported public GitHub facts. The model receives no external browsing or transaction authority. Policy `rubric-hybrid-v2.2` binds retries to chain, realm, bounty and evidence. Pit Wall comparisons are advisory. Decisive votes require confidence of at least 70. Review [the trust model](SECURITY.md) before using the system. Never publish secrets in evidence.
 
 On Windows with WSL, set `RUBRIC_GNOKEY_WSL=1` and set `RUBRIC_GNOKEY_BIN` and `RUBRIC_GNOKEY_HOME` to their Linux paths. Back up the evidence database with SQLite's backup mechanism. The chain holds digests and escrow state. Evidence text is stored by the web instance.
 
 ## Drive and inspect the circuit
 
-Use **Drive the circuit** to follow the car by scrolling or selecting a sector. Auto Drive stops on manual scrolling. Reduced motion snaps to each sector. The guided demo at `/demo` simulates funding, checking text, manual review, payout and refund locally.
+Use the sector navigation to explore the bounty lifecycle. The guided demo at `/demo` simulates funding, checking text, manual review, payout and refund locally.
 
 New rubrics include the category in a version 2 commitment. Older tasks retain their version 1 digest and appear under Uncategorized. My Work filters the full grid before pagination and includes signed activity from the receipt index. Telemetry reports realm totals, signer configuration, gas reserves and daily request usage. The monitor screen shows queue entries, retry timing, the last heartbeat and block coverage.
 
@@ -60,17 +78,17 @@ The first hold is a realm transaction. While held, authorized independent review
 
 ## Onyx testnet
 
-The Onyx realm is active. A creator and a worker used separate Adena wallets on the live Vercel app, with a verified Gemini verdict and a confirmed payout from 0.1 testnet GNOT escrow at block **1,845,283**. The new challenge window, cancellation and expanded native interface are tested in the next realm candidate. Mainnet preflight is ready and funding is pending. [Active realm](https://onyx.testnets.gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit) · [Onyx upload receipt](https://gno.rpc.testnet.cumulo.me/tx?hash=0x8746ED4139B7348681F0C3D37069A46CEEE0A50168E78CFECE5A88BB2BFF41D1) · [Public payout proof](https://rubric-protocol-gnoland.vercel.app/proof/c9290d29d5304349a18bd709e74a9262)
+The Onyx realm is active. The prior run records separate wallets, a Gemini verdict and a confirmed payout from 0.1 testnet GNOT escrow at block **1,845,283**. The new challenge window, cancellation and expanded native interface are tested in the next realm candidate. Mainnet preflight is ready and funding is pending. [Active realm](https://onyx.testnets.gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit) · [Onyx upload receipt](https://gno.rpc.testnet.cumulo.me/tx?hash=0x8746ED4139B7348681F0C3D37069A46CEEE0A50168E78CFECE5A88BB2BFF41D1) · [Public payout proof](https://rubric-protocol-gnoland.vercel.app/proof/c9290d29d5304349a18bd709e74a9262)
 
 ```dotenv
 RUBRIC_CHAIN_ID=onyx-1
 RUBRIC_FIRST_BLOCK=1801428
-RUBRIC_RPC=https://gno.rpc.testnet.cumulo.me
+RUBRIC_RPC=https://rpc.onyx.testnets.gno.land
 RUBRIC_REALM=gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit
 RUBRIC_EXPLORER=https://onyx.testnets.gno.land
 ```
 
-To reproduce the deployment under another namespace, install `gno` and `gnokey`, fund a dedicated Onyx key and use `bash scripts/deploy-realm.sh onyx-1 <rpc> <key-name> <wallet-address>`. To use a local validator, use chain ID `dev` and its local RPC. The script inserts the wallet address in the realm path and bootstrap admin. The address in the source realm is Gno's known development fixture.
+Start with [read-only Onyx preflight](DEPLOYMENT.md#onyx-approval). Both public networks default to check mode and public packages bootstrap paused. To use a local validator, use chain ID `dev` and its local RPC. The script inserts the wallet address in the realm path and bootstrap admin. The address in the source realm is Gno's known development fixture.
 
 For the hackathon's mainnet deployment, use the [mainnet preflight, simulation and approval checklist](DEPLOYMENT.md#mainnet-deployment-checklist).
 

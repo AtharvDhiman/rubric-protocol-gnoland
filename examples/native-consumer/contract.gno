@@ -29,7 +29,6 @@ type agentAttestation struct {
 	bountyID string
 	agent    address
 	verdict  string
-	recorded bool
 }
 
 // Configure once. The committee approves contribution records without custody of escrow.
@@ -85,10 +84,9 @@ func VerifyDeveloperBounty(bountyID, rubricHash, verdictHash string) bool {
 // RecordVerifiedAgentWork anchors downstream proof that an agent delivered a confirmed Rubric payout.
 func RecordVerifiedAgentWork(cur realm, bountyID, verdictHash string, agent address) {
 	runtime.AssertOriginCall()
-	if len(unsafe.OriginSend()) != 0 || !agent.IsValid() ||
-		!proofcircuit.VerifySettlement(bountyID, verdictHash) ||
-		proofcircuit.GetWalletReputation(agent) == "null" {
-		panic("verified agent work requires settled bounty and recorded agent reputation")
+	if len(unsafe.OriginSend()) != 0 || !agent.IsValid() || agent != cur.Previous().Address() ||
+		!proofcircuit.VerifyDelivery(bountyID, verdictHash, agent) {
+		panic("only the settled submitter can attest this delivery")
 	}
 	if agentWorkLog[bountyID] != nil {
 		panic("agent work already attested for bounty")
@@ -97,7 +95,6 @@ func RecordVerifiedAgentWork(cur realm, bountyID, verdictHash string, agent addr
 		bountyID: bountyID,
 		agent:    agent,
 		verdict:  verdictHash,
-		recorded: true,
 	}
 	chain.Emit("VerifiedAgentWork", "bounty", bountyID, "agent", string(agent), "verdict", verdictHash)
 }

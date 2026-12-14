@@ -10,7 +10,7 @@ export default function VerifiersPage() {
   return (
     <div className="wrap dashboard">
       <DashboardHeader
-        label="PHASE 4 · QUORUM NETWORK"
+        label="QUORUM NETWORK"
         title="Verifier Control Center"
         description="Monitor registered verifiers, agreement metrics, conflict guards, lease recovery, and quorum voting progress."
       />

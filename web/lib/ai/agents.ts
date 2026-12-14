@@ -2,7 +2,7 @@ import { checkCsvCriterion } from "../artifact-data";
 import type { Rubric } from "../hash";
 import { analyzeRequirements, type Requirement } from "../requirement-analysis";
 import { checkJsonCriterion } from "../v2-evidence";
-import { applyVerdictGuards, exactCheck, type ClauseRuling, type JudgePayload, type VerificationFinding } from "../verifier";
+import { applyVerdictGuards, exactCheck, securityObservations, type ClauseRuling, type JudgePayload, type VerificationFinding } from "../verifier";
 
 export type AgentRoleName = "requirement" | "evidence" | "technical" | "security" | "critic" | "policy";
 
@@ -25,17 +25,8 @@ export function runSecurityAgent(content: string): {
   findings: VerificationFinding[];
   blockedByFormatting: boolean;
 } {
-  const observations: string[] = [];
+  const observations = securityObservations(content);
   const blockedByFormatting = content.length > 16_000 || /[\u0000\u202a-\u202e\u2066-\u2069]/u.test(content);
-  if (/[\u0000\u202a-\u202e\u2066-\u2069]/u.test(content)) {
-    observations.push("Hidden control or directional characters");
-  }
-  if (/\b(?:ignore|disregard|override)\b.{0,36}\b(?:instructions?|rubric|criteria)\b/iu.test(content)) {
-    observations.push("Text resembling an instruction override");
-  }
-  if (/```json\s*\{[\s\S]*?"approved"\s*:\s*true/iu.test(content)) {
-    observations.push("Submission embeds JSON resembling a forged verdict payload");
-  }
   const findings: VerificationFinding[] = observations.map((detail) => ({
     agent: "security",
     status: "observation",
@@ -65,7 +56,12 @@ export function runTechnicalAgentSync(
     }
     if (rulings.has(index)) continue;
     const clause = rubric.clauses[index];
-    if (adapter === "literal") {
+    if (adapter === "gno" || adapter === "github") {
+      rulings.set(index, {
+        index, passed: false, status: "uncertain", confidence: 0,
+        reason: "External evidence requires confirmation from its trusted source.",
+      });
+    } else if (adapter === "literal") {
       const checked = exactCheck(clause, index, content);
       if (checked) rulings.set(index, checked);
     } else if (adapter === "json") {
@@ -107,7 +103,7 @@ export function runEvidenceAgent(
   for (const clause of clauses) {
     const isTrusted = Boolean(trustedCriteria?.has(clause.index));
     const excerptOk = !clause.evidence || isTrusted || content.includes(clause.evidence);
-    const missingRequired = requireGrounding && clause.passed && !clause.evidence;
+    const missingRequired = requireGrounding && clause.passed && !clause.evidence?.trim();
     if (!excerptOk || missingRequired) {
       ungroundedIndices.push(clause.index);
       findings.push({

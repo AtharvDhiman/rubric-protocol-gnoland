@@ -64,7 +64,7 @@ for (const [engine, width] of [[chromium, 1440], [firefox, 390]] as const) {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "imported quorum proof overflow");
     assert.deepEqual(errors, []);
     for (const pathname of privateReads) assert.equal((await context.request.get(origin + pathname)).status(), 401, pathname);
-    if (engine === chromium) {
+    if (engine === chromium && !process.argv.includes("--read-only")) {
       const key = secp256k1.utils.randomSecretKey();
       const pub = secp256k1.getPublicKey(key);
       const wallet = bech32.encode("g", bech32.toWords(ripemd160(sha256(pub))));
@@ -95,4 +95,4 @@ for (const [engine, width] of [[chromium, 1440], [firefox, 390]] as const) {
     await browser.close();
   }
 }
-console.log("PASS confirmed existing Onyx proof and connected Neon production backend");
+console.log("PASS confirmed existing Onyx proof and connected production database");

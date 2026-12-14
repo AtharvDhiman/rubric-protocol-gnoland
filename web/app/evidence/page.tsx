@@ -6,6 +6,9 @@ import { DashboardHeader } from "@/components/DashboardHeader";
 import { EvidencePipelineViz } from "@/components/Visualizations";
 import { WalletWebButton } from "@/components/WalletWebButton";
 import { artifactLimit, artifactManifest, buildArtifactManifest, type Manifest } from "@/lib/artifact-data";
+import { hashPattern, idPattern } from "@/lib/circuit";
+import { sha256Bytes, stableStringify, toHex } from "@/lib/hash";
+import type { PortableArchive } from "@/lib/server/replication";
 import type { OcrResult } from "@/lib/ocr-browser";
 import { publicRepository } from "@/lib/public-demo";
 import { requestJson, useWalletWebSession } from "@/lib/wallet-web";
@@ -30,10 +33,9 @@ export default function EvidenceLab() {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [ocrProgress, setOcrProgress] = useState<{ pct: number; label: string } | null>(null);
   const [ocrResult, setOcrResult] = useState<OcrResult | null>(null);
-  const [visionConsent, setVisionConsent] = useState(false);
+  const [visionApproval, setVisionApproval] = useState<string | null>(null);
+  const visionConsent = Boolean(session.wallet && session.wallet === visionApproval);
   const [visionResult, setVisionResult] = useState<string>("");
-  const [availability, setAvailability] = useState<AvailabilityReport | null>(null);
-  const [archiveTaskId, setArchiveTaskId] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const ocrAbortRef = useRef<AbortController | null>(null);
@@ -43,6 +45,8 @@ export default function EvidenceLab() {
     if (busy) return;
     const data = new FormData(event.currentTarget);
     const file = data.get("artifact");
+    setVisionApproval(null);
+    setSelectedFile(null);
     setReport(null);
     setOcrResult(null);
     setVisionResult("");
@@ -115,11 +119,12 @@ export default function EvidenceLab() {
   }
 
   async function runGeminiVision() {
-    if (!selectedFile || !visionConsent || busy) return;
+    if (!selectedFile || !visionConsent || busy || session.busy) return;
     const ext = selectedFile.name.split(".").at(-1)?.toLowerCase() ?? "";
     const mimeType = ext === "png" ? "image/png" : "image/jpeg";
     setBusy(true);
     setError("");
+    setVisionApproval(null);
     try {
       const bytes = new Uint8Array(await selectedFile.arrayBuffer());
       let bin = "";
@@ -131,23 +136,6 @@ export default function EvidenceLab() {
       setVisionResult(res.vision?.summary ?? JSON.stringify(res.vision));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Gemini Vision is unavailable.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function checkAvailability(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!archiveTaskId.trim() || busy) return;
-    setBusy(true);
-    setError("");
-    try {
-      const res = await requestJson<AvailabilityReport>(
-        "/api/v2/evidence/manifests?task=" + encodeURIComponent(archiveTaskId.trim()),
-      );
-      setAvailability(res);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Archive status lookup failed.");
     } finally {
       setBusy(false);
     }
@@ -168,9 +156,9 @@ export default function EvidenceLab() {
   return (
     <div className="wrap dash">
       <DashboardHeader
-        label="PHASE 8, 9, 10 & 13 · UNIVERSAL EVIDENCE"
+        label="UNIVERSAL EVIDENCE"
         title="Evidence Lab"
-        description="Inspect artifacts locally, run Web Worker OCR, manage consent-gated Gemini vision, verify remote endpoints safely, and check replication availability."
+        description="Inspect files in your browser, save a private report or restore an evidence archive for a bounty."
       >
         <div className="actions">
           <WalletWebButton session={session} />
@@ -196,7 +184,11 @@ export default function EvidenceLab() {
           <form className="form" onSubmit={inspect}>
             <label>
               Evidence file
-              <input type="file" name="artifact" accept=".csv,.xlsx,.json,.pdf,.ipynb,.png,.jpg,.jpeg" required />
+              <input type="file" name="artifact" accept=".csv,.xlsx,.json,.pdf,.ipynb,.png,.jpg,.jpeg" required disabled={busy}
+                onChange={() => {
+                  setSelectedFile(null); setReport(null); setVisionApproval(null);
+                  setOcrResult(null); setVisionResult(""); setError("");
+                }} />
             </label>
             <label>
               Search PDF text, a JSON Pointer, CSV rule or workbook cell (optional)
@@ -224,7 +216,7 @@ export default function EvidenceLab() {
                 )}
               </div>
               {ocrProgress && (
-                <div className="viz-track" role="progressbar" aria-valuenow={ocrProgress.pct} aria-valuemin={0} aria-valuemax={100}>
+                <div className="viz-track" role="progressbar" aria-label="Text extraction" aria-valuenow={ocrProgress.pct} aria-valuemin={0} aria-valuemax={100}>
                   <span style={{ width: `${ocrProgress.pct}%` }} />
                 </div>
               )}
@@ -238,13 +230,14 @@ export default function EvidenceLab() {
                 </div>
               )}
               <label className="check-inline">
-                <input type="checkbox" checked={visionConsent} onChange={(e) => setVisionConsent(e.target.checked)} />
+                <input type="checkbox" checked={visionConsent} disabled={!session.wallet || session.busy || busy}
+                  onChange={(e) => setVisionApproval(e.target.checked ? session.wallet : null)} />
                 Explicitly consent to send this image to Gemini Vision (signed-in wallet + free quota)
               </label>
               <button
                 type="button"
                 className="button outline"
-                disabled={busy || !visionConsent}
+                disabled={busy || session.busy || !visionConsent}
                 onClick={() => void runGeminiVision()}
               >
                 Run Consent-Gated Gemini Vision (Advisory)
@@ -319,50 +312,151 @@ export default function EvidenceLab() {
             disable arbitrary redirects and local credentials, and run in bounded isolated contexts.
           </p>
           <pre className="submission">
-            {`# Isolated HTTPS REST API / website check\nnpx tsx scripts/inspect-remote-evidence.mts https://example.com/health --mode=rest-api --pointer=/status --expect=ok\n\n# Isolated headless Chromium check (title, WCAG, console errors, overflow)\nnpx tsx scripts/inspect-browser-evidence.mts https://example.com --text="Example Domain"`}
+            {`# Isolated HTTPS REST API / website check\nnpx tsx scripts/inspect-remote-evidence.mts https://rubric-protocol-gnoland.vercel.app/api/circuit/health --mode=rest-api --pointer=/network --expect=onyx-1\n\n# Isolated headless Chromium check (title, WCAG, console errors, overflow)\nnpx tsx scripts/inspect-browser-evidence.mts https://example.com --text="Example Domain"`}
           </pre>
         </section>
 
-        <section className="panel form">
-          <h2>Availability &amp; Portable Archive Replication</h2>
-          <form className="form" onSubmit={checkAvailability}>
-            <label>
-              Task ID or Manifest Key
-              <input
-                value={archiveTaskId}
-                onChange={(e) => setArchiveTaskId(e.target.value)}
-                placeholder="32-char bounty ID or github:owner/repo"
-              />
-            </label>
-            <button type="submit" className="button outline" disabled={busy}>
-              Inspect availability status
-            </button>
-          </form>
-          {availability && (
-            <div className="panel">
-              <div className="badge-row">
-                <span className="pill lime">Chain: {availability.onChain.found ? "Anchored" : "Local/External"}</span>
-                <span className="pill">DB Records: {availability.database.evidenceRecords}</span>
-                <span className="pill">Manifests: {availability.database.manifestCount}</span>
-                <span className="pill">
-                  IPFS ({availability.externalReplication.adapter}):{" "}
-                  {availability.externalReplication.configured ? "Configured" : "Local Archive Mode"}
-                </span>
-              </div>
-              <p className="muted" style={{ marginTop: 8 }}>
-                {availability.externalReplication.note}
-              </p>
-              <a
-                className="button outline"
-                href={`/api/v2/evidence/manifests?task=${encodeURIComponent(availability.taskId)}&export=1`}
-                download={`rubric-archive-${availability.taskId}.json`}
-              >
-                Export Hash-Verified Archive
-              </a>
-            </div>
-          )}
-        </section>
+        <EvidenceArchive key={session.wallet ?? "anonymous"} report={report} wallet={session.wallet} pending={session.busy || busy} />
       </div>
     </div>
   );
+}
+
+const archiveEndpoint = "/api/v2/evidence/manifests";
+const byteLength = (data: unknown) => new TextEncoder().encode(JSON.stringify(data)).byteLength;
+
+async function inspectArchive(file: File, task: string): Promise<PortableArchive> {
+  if (!file.size || file.size > 2_000_000) throw new Error("Choose a JSON archive up to 2 MB.");
+  const archive = JSON.parse(await file.text());
+  if (!archive || archive.version !== 2 || !idPattern.test(task) || archive.taskId !== task ||
+    !hashPattern.test(archive.archiveDigest) || !Array.isArray(archive.entries) || !Array.isArray(archive.manifests) ||
+    archive.entries.length > 50 || archive.manifests.length > 50 ||
+    archive.manifests.some((m: PortableArchive["manifests"][number]) =>
+      !m || !["public", "private", "restricted"].includes(m.privacy) || typeof m.evidenceId !== "string"))
+    throw new Error("Choose a version 2 archive for this exact bounty ID.");
+  const { version, taskId, entries, manifests } = archive;
+  const digest = toHex(sha256Bytes(stableStringify({ version, taskId, entries, manifests })));
+  if (digest !== archive.archiveDigest) throw new Error("The archive digest does not match. Nothing was uploaded.");
+  if (byteLength({ action: "import", archive, publishPublic: manifests.some((m: { privacy: string }) => m.privacy === "public") }) > 2_000_000)
+    throw new Error("The restore request exceeds 2 MB.");
+  return archive;
+}
+
+function EvidenceArchive({ report, wallet, pending }: { report: Manifest | null; wallet: string | null; pending: boolean }) {
+  const [task, setTask] = useState("");
+  const [availability, setAvailability] = useState<AvailabilityReport | null>(null);
+  const [archive, setArchive] = useState<PortableArchive | null>(null);
+  const [allowPublic, setAllowPublic] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+  const [working, setWorking] = useState(false);
+  const busy = working || pending;
+  const bounty = idPattern.test(task);
+  const editable = Boolean(wallet && bounty && !busy);
+  const publicCount = archive?.manifests.filter(m => m.privacy === "public").length ?? 0;
+  const url = archiveEndpoint + "?task=" + encodeURIComponent(task);
+
+  async function run(operation: () => Promise<void>) {
+    if (busy) return;
+    setWorking(true);
+    setError("");
+    setNotice("");
+    try { await operation(); }
+    catch (err) {
+      setError(err instanceof SyntaxError ? "Choose a valid JSON archive." :
+        err instanceof Error ? err.message : "The archive operation failed.");
+    } finally { setWorking(false); }
+  }
+
+  async function saveReport(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!report || !editable) return;
+    const form = event.currentTarget;
+    if (!new FormData(form).has("consent")) return;
+    await run(async () => {
+      const { evidenceId, sha256, evidenceType, source, adapterVersion, verificationPolicy, findings, checks, limitations } = report;
+      const manifest = { evidenceId, sha256, evidenceType, source, adapterVersion, verificationPolicy,
+        findings, checks, limitations, privacy: "private" };
+      const payload = { action: "save", task, manifest };
+      if (byteLength(payload) > 64_000) throw new Error("This report exceeds 64 KB. Download the local manifest instead.");
+      const result = await requestJson<{ saved: boolean; evidenceId: string }>(archiveEndpoint, { payload });
+      if (!result.saved || result.evidenceId !== evidenceId) throw new Error("Unable to confirm the saved report.");
+      form.reset();
+      setAvailability(null);
+      setNotice("Private manifest saved for " + task + ". The original file stayed on this device.");
+    });
+  }
+
+  async function restore() {
+    if (!archive || !editable || archive.taskId !== task || (publicCount && !allowPublic)) return;
+    await run(async () => {
+      const result = await requestJson<{ restoredEntries: number; restoredManifests: number; archiveDigest: string }>(
+        archiveEndpoint, { payload: { action: "import", archive, publishPublic: publicCount > 0 && allowPublic } },
+      );
+      if (result.archiveDigest !== archive.archiveDigest) throw new Error("Unable to confirm the restored digest.");
+      setNotice(`Restored ${result.restoredEntries} evidence records and ${result.restoredManifests} manifests. Existing records were preserved.`);
+      setAvailability(null);
+      setArchive(null);
+      setAllowPublic(false);
+    });
+  }
+
+  return <section className="panel form">
+    <h2>Evidence archives</h2>
+    <p>Public exports contain only public manifests. Sign in as the creator or worker to manage a bounty’s evidence and your private reports.</p>
+    <form className="form" onSubmit={event => {
+      event.preventDefault();
+      if (task) void run(async () => setAvailability(await requestJson<AvailabilityReport>(url)));
+    }}>
+      <label>Task ID or manifest key
+        <input value={task} required maxLength={64} disabled={working} placeholder="32-character bounty ID or github:owner/repo"
+          onChange={e => {
+            setTask(e.target.value.trim()); setArchive(null); setAvailability(null);
+            setError(""); setNotice(""); setAllowPublic(false);
+          }} />
+      </label>
+      <button type="submit" className="button outline" disabled={busy || !task}>Inspect availability status</button>
+    </form>
+    {availability && availability.taskId === task && <div className="form">
+      <p>{availability.onChain.found ? "Bounty found on chain" : "No chain record confirmed"} · {availability.database.evidenceRecords} records · {availability.database.manifestCount} visible manifests</p>
+      {!!availability.database.missingCommitments.length && <p>Missing evidence for {availability.database.missingCommitments.join(", ")}.</p>}
+      <p className="muted">{availability.externalReplication.note}</p>
+      <a className="button outline" href={url + "&export=1&public=1"} download="rubric-public-archive.json">Export public archive with SHA-256</a>
+      {wallet && bounty && <a className="button outline" href={url + "&export=1"} download={`rubric-archive-${task}.json`}>Export permitted records with SHA-256</a>}
+      <small>A digest detects changes to an archive. Use <Link href="/proof">Proof Explorer</Link> to check a settlement.</small>
+    </div>}
+    {report && <form key={task + report.sha256} className="form" onSubmit={saveReport}>
+      <h3>Save a private manifest</h3>
+      <label className="check-inline">
+        <input type="checkbox" name="consent" required disabled={!editable} />
+        Store the filename, digest, findings and checks for {report.source} in this bounty’s database. Findings can include extracted content.
+      </label>
+      <button type="submit" className="button outline" disabled={!editable}>Save private manifest</button>
+    </form>}
+    <label>Restore an archive for this bounty
+      <input key={task} type="file" accept=".json,application/json" disabled={!editable} onChange={event => {
+        const file = event.currentTarget.files?.[0];
+        event.currentTarget.value = "";
+        setArchive(null);
+        setAllowPublic(false);
+        if (file) void run(async () => setArchive(await inspectArchive(file, task)));
+      }} />
+      <small>Enter a 32-character bounty ID and sign in to save or restore. The archive is previewed locally before upload.</small>
+    </label>
+    {archive && <div className="form">
+      <strong>Local preview · {archive.entries.length} evidence records · {archive.manifests.length} manifests</strong>
+      <code>{archive.archiveDigest}</code>
+      <p>The file matches its included digest. Only restore an archive you trust. The server checks evidence against confirmed commitments.</p>
+      <details><summary>Review archive contents</summary><pre className="submission">{JSON.stringify(archive)}</pre></details>
+      {publicCount > 0 && <label className="check-inline">
+        <input type="checkbox" checked={allowPublic} onChange={e => setAllowPublic(e.target.checked)} disabled={busy} />
+        I reviewed and authorize publishing {publicCount} public manifests for this bounty.
+      </label>}
+      <button type="button" className="button primary" onClick={() => void restore()}
+        disabled={!editable || (publicCount > 0 && !allowPublic)}>Upload and restore archive</button>
+    </div>}
+    {working && <p role="status">Processing evidence…</p>}
+    {notice && <p className="message" role="status">{notice}</p>}
+    {error && <p className="message fault" role="alert">{error}</p>}
+  </section>;
 }

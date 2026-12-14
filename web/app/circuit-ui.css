@@ -828,8 +828,18 @@
 }
 .viz-steps {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
   gap: 10px;
+}
+/* Keep model identifiers and wide result tables inside their own grid tracks. */
+.viz-step, .viz-card, .panel, .form, .viz-steps, .dash-grid > *, .form > *, .report, .table-wrap {
+  min-width: 0;
+}
+.viz-step, .viz-card, .form, .panel .message, .badge-row {
+  overflow-wrap: anywhere;
+}
+.viz-step, .viz-card, .form {
+  grid-template-columns: minmax(0, 1fr);
 }
 .viz-step {
   display: grid;
@@ -856,12 +866,21 @@
   height: 100%;
   background: var(--lime);
 }
+.graph-wrap ~ .panel {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .graph-wrap {
   width: 100%;
   overflow: hidden;
   border: 1px solid var(--line);
   background: #0b0f0d;
   position: relative;
+}
+.graph-svg [role="button"]:focus-visible {
+  outline: 2px solid #f0f1e5;
+  outline-offset: 3px;
 }
 .graph-svg {
   display: block;
@@ -877,6 +896,7 @@
   width: 100%;
   border-collapse: collapse;
   font-size: 0.86rem;
+  overflow-wrap: normal;
 }
 .data-table th,
 .data-table td {
@@ -891,7 +911,7 @@
 }
 .split-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
   gap: 16px;
 }
 @media (max-width: 640px) {

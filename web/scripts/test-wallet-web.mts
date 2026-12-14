@@ -5,6 +5,7 @@ import { ripemd160 } from "@noble/hashes/legacy.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { base64, bech32 } from "@scure/base";
 import { canonicalBytes, signDoc } from "../lib/signed-review";
+import { stableStringify } from "../lib/hash";
 
 const origin = process.env.WALLET_WEB_TEST_URL || "http://127.0.0.1:3123";
 if (!/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(origin)) throw new Error("Use an isolated local release.");
@@ -101,6 +102,50 @@ try {
     assert.deepEqual(errors, []);
     await page.close();
   }
+  // A signed local session can preview a portable archive. Cross-check publication consent
+  // at the request boundary without changing any real bounty, sending a file or calling a model.
+  const lab = await stranger.newPage();
+  const taskId = "a".repeat(32);
+  const uploads: { action: string; manifest?: { privacy: string }; publishPublic?: boolean }[] = [];
+  await lab.route("**/api/v2/evidence/manifests", async route => {
+    uploads.push(route.request().postDataJSON());
+    await route.fulfill({ status: 403, json: { error: "Isolated request probe." } });
+  });
+  await lab.goto(origin + "/evidence");
+  await lab.getByRole("button", { name: "Sign out", exact: true }).waitFor();
+  await lab.getByLabel("Task ID or manifest key").fill(taskId);
+  const file = (value: unknown) => ({
+    name: "report.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(value)),
+  });
+  await lab.getByLabel("Evidence file").setInputFiles(file({ check: true }));
+  await lab.getByRole("button", { name: "Inspect locally" }).click();
+  await lab.getByRole("button", { name: "Save private manifest" }).click();
+  assert.equal(uploads.length, 0);
+  await lab.getByLabel(/Store the filename/).check();
+  await lab.getByRole("button", { name: "Save private manifest" }).click();
+  await lab.getByText("Isolated request probe.").waitFor();
+  assert.equal(uploads[0].manifest?.privacy, "private");
+  const core = {
+    version: 2, taskId, entries: [],
+    manifests: [{ ...uploads[0].manifest, kind: "json", privacy: "public", availability: "database", externalRef: "", body: {} }],
+  };
+  const archive = { ...core, exportedAt: new Date().toISOString(),
+    archiveDigest: Buffer.from(sha256(Buffer.from(stableStringify(core)))).toString("hex") };
+  const restore = lab.getByLabel("Restore an archive for this bounty");
+  await restore.setInputFiles(file({ ...archive, archiveDigest: "b".repeat(64) }));
+  await lab.getByText(/archive digest does not match/).waitFor();
+  assert.equal(uploads.length, 1);
+  await restore.setInputFiles(file(archive));
+  const publish = lab.getByRole("button", { name: "Upload and restore archive" });
+  await publish.waitFor();
+  assert.equal(await publish.isDisabled(), true);
+  await lab.getByLabel(/authorize publishing/).check();
+  await publish.click();
+  await lab.getByText("Isolated request probe.").waitFor();
+  assert.equal(uploads[1].action, "import");
+  assert.equal(uploads[1].publishPublic, true);
+  assert.ok(await lab.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await lab.close();
   assert.equal((await staff.request.post(origin + "/api/v2/session", { headers: { origin }, data: { action: "sign-out" } })).status(), 200);
   assert.equal((await staff.request.get(origin + "/api/v2/activity")).status(), 401);
   console.log("Wallet signatures, origin binding, concurrent replay, profile ownership, scoped activity and browser routes passed.");

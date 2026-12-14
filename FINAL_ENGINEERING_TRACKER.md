@@ -1,5 +1,7 @@
 # Rubric Protocol — Final Engineering Completion & Production Upgrade Tracker
 
+> Historical snapshot. See [current validation](TEST_REPORT.md) and [deployment procedure](DEPLOYMENT.md) for the current measurements, flags and authorization gates. Public uploads now default to read-only checks and start paused.
+
 Started: 2026-12-14
 Completed (Engineering Release): 2026-12-14
 Baseline commit: `5f3cb99d3b8c39c2a77644fdf8175c41696b64c5`

@@ -85,7 +85,7 @@ export default function VerificationMetrics() {
   return (
     <div className="wrap dashboard">
       <DashboardHeader
-        label="PHASE 15 · PROTOCOL, AI, AGENT, RISK & INFRASTRUCTURE ANALYTICS"
+        label="PROTOCOL, AI, AGENT, RISK & INFRASTRUCTURE ANALYTICS"
         title="Circuit Telemetry"
         description="Real indexed metrics and measured runtime latencies across Gno escrow, multi-provider AI, autonomous agents, and queue health."
       />

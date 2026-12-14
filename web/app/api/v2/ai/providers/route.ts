@@ -4,15 +4,13 @@ import type { Rubric } from "@/lib/hash";
 import { runMultiProviderComparison } from "@/lib/ai/orchestrator";
 import { getProviderRegistry, type AIProviderId } from "@/lib/ai/providers";
 import { sharedCircuitBreaker } from "@/lib/ai/resilience";
-import { githubCriteria } from "@/lib/server/github-evidence";
+import { trustedRulings } from "@/lib/server/verification-policy";
 import { getTask, scope } from "@/lib/server/chain";
 import { readBoundedJson } from "@/lib/server/bounded-json";
 import { mutationError, throttle } from "@/lib/server/request-policy";
-import { currentWalletSession } from "@/lib/server/session";
+import { currentWalletSession, sessionMutationError } from "@/lib/server/session";
 import { consumeDailyQuota, readEvidence } from "@/lib/server/storage";
 import { recordProviderTelemetry, summarizeProviderTelemetry } from "@/lib/server/storage-ops";
-import { criterionKind } from "@/lib/v2-evidence";
-import type { ClauseRuling } from "@/lib/verifier";
 
 export const runtime = "nodejs";
 const reply = (value: unknown, status = 200) =>
@@ -63,7 +61,7 @@ export async function POST(request: Request) {
 
   const key = scope();
   const { bountyId, providers, consent } = parsed.data;
-  const usesExternalLlm = providers.some((p) => p === "gemini" || p === "anthropic");
+  if (new Set(providers).size !== providers.length) return reply({ error: "Select each provider once." }, 400);
   const usesAnyLlm = providers.some((p) => p !== "deterministic");
 
   if (usesAnyLlm && !consent) {
@@ -94,20 +92,19 @@ export async function POST(request: Request) {
       if (!rubric || !content) return reply({ error: "Provide a valid title, criteria list, and submission text." }, 400);
     }
 
-    if (usesExternalLlm) {
+    if (usesAnyLlm) {
+      if (sessionMutationError(request)) return reply({ error: "Use a same-origin session." }, 403);
       const session = await currentWalletSession(request);
-      if (!session) return reply({ error: "Sign in with Adena to run hosted LLM comparisons." }, 401);
-      if (providers.includes("gemini")) {
-        const allowed =
-          (await consumeDailyQuota(key + ":compare:" + session.wallet, 3)) &&
-          (await consumeDailyQuota(key, dailyLimit));
-        if (!allowed) return reply({ error: "The free daily comparison quota is exhausted. Deterministic and local checks remain available." }, 429);
-      }
+      if (!session) return reply({ error: "Sign in with Adena to compare models." }, 401);
+      const registry = getProviderRegistry();
+      if (providers.some(id => id !== "deterministic" && !registry[id].isConfigured()))
+        return reply({ error: "A selected model is not configured." }, 503);
+      if (!(await consumeDailyQuota(key + ":compare:" + session.wallet, 3)) ||
+          !(await consumeDailyQuota(key, dailyLimit)))
+        return reply({ error: "Daily comparison quota exhausted. Deterministic checks remain available." }, 429);
     }
 
-    const trusted: Map<number, ClauseRuling> = rubric.clauses.some((c) => criterionKind(c) === "github")
-      ? await githubCriteria(rubric.clauses, content)
-      : new Map();
+    const trusted = await trustedRulings(rubric, content);
 
     const report = await runMultiProviderComparison(
       rubric,

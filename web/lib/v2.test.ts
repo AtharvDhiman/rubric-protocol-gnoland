@@ -31,7 +31,7 @@ describe("V2 evidence and operator tools", () => {
     });
     expect(status.outcome).toBe("approved");
     expect(status.published.trace).toMatchObject({
-      policy: "rubric-hybrid-v2.1", criteria: [
+      policy: "rubric-hybrid-v2.2", criteria: [
         { adapter: "literal", state: "pass" }, { adapter: "json", state: "pass" },
       ],
     });

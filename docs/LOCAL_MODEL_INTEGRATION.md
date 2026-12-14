@@ -15,4 +15,4 @@ Rubric Protocol is built under a **Zero-Investment (₹0)** policy and works wit
 ## Hardware Reality Check
 
 - Machines with low available memory (< 2 GB free RAM) or serverless environments (Vercel Hobby) cannot host local LLM weights reliably.
-- Therefore, Ollama remains **strictly opt-in** for local operators/verifier nodes (`web/scripts/verifier-runner.ts --provider=ollama`) and is disabled cleanly in production serverless functions without errors.
+- Ollama is optional. Set `OLLAMA_BASE_URL` on the operator's machine and select `--provider=ollama` with the [verifier runner](VERIFIER_NETWORK.md). A missing endpoint leaves the adapter disabled.

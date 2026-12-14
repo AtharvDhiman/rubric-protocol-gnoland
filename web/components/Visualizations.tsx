@@ -66,10 +66,10 @@ export function MilestoneProgressViz({
           {settledCount}/{milestones.length} settled ({pct}%)
         </span>
       </div>
-      <div className="viz-track" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+      <div className="viz-track" role="progressbar" aria-label="Settled milestones" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
         <span style={{ width: `${pct}%` }} />
       </div>
-      <div className="viz-steps" role="list">
+      <div className="viz-steps" role="group" aria-label="Select a milestone">
         {milestones.map((m) => {
           const isSettled = m.status.toUpperCase() === "SETTLED";
           return (
@@ -115,19 +115,22 @@ export function QuorumProgressViz({
   votes: { verifier: string; verdict: string; weight?: number }[];
   challengeWindowLabel?: string;
 }) {
-  const voteMap = new Map(votes.map((v) => [v.verifier, v.verdict]));
-  const ratio = verifiers.length ? Math.min(100, Math.round((votes.length * 100) / Math.max(1, threshold))) : 0;
+  const voteMap = new Map(votes.filter(v => verifiers.includes(v.verifier)).map(v => [v.verifier, v.verdict]));
+  const counts = new Map<string, number>();
+  for (const verdict of voteMap.values()) counts.set(verdict, (counts.get(verdict) ?? 0) + 1);
+  const agreeing = Math.max(0, ...counts.values());
+  const ratio = Math.min(100, Math.round((agreeing * 100) / Math.max(1, threshold)));
 
   return (
     <section className="viz-card" aria-label="Reviewer quorum progress">
       <div className="badge-row" style={{ justifyContent: "space-between" }}>
         <div className="eyebrow">
           <span className="signal" aria-hidden="true" />
-          Independent Verifier Quorum ({votes.length}/{threshold} threshold)
+          Independent Verifier Quorum ({agreeing}/{threshold} matching votes)
         </div>
         {challengeWindowLabel && <span className="pill">{challengeWindowLabel}</span>}
       </div>
-      <div className="viz-track" role="progressbar" aria-valuenow={ratio} aria-valuemin={0} aria-valuemax={100}>
+      <div className="viz-track" role="progressbar" aria-label="Matching votes toward quorum" aria-valuenow={ratio} aria-valuemin={0} aria-valuemax={100}>
         <span style={{ width: `${ratio}%` }} />
       </div>
       <div className="viz-steps" role="list">

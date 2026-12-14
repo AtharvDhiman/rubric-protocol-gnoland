@@ -3,7 +3,10 @@ import { classifyError, runWithFallback } from "../judge-resilience";
 import {
   buildUserMessage,
   confidenceThreshold,
+  JudgePayloadSchema,
   makeNonce,
+  requiresPromptReview,
+  withDeadline,
   type ClauseRuling,
   type JudgePayload,
   type VerdictOutcome,
@@ -87,7 +90,7 @@ export async function evaluateWithAdapter(
   deps: OrchestratorDeps = {},
 ): Promise<ProviderEvaluationResult> {
   const started = Date.now();
-  const threshold = deps.threshold ?? confidenceThreshold();
+  const threshold = Math.max(70, deps.threshold ?? confidenceThreshold());
   const breaker = deps.breaker ?? sharedCircuitBreaker;
   const cache = deps.cache ?? comparisonCache;
   const model = adapter.defaultModel();
@@ -96,7 +99,7 @@ export async function evaluateWithAdapter(
   const reqAnalysis = runRequirementAgent(rubric);
   const sec = runSecurityAgent(submission.content);
 
-  if (sec.blockedByFormatting) {
+  if (sec.blockedByFormatting || !rubric.clauses.length || !submission.content.trim()) {
     return {
       provider: adapter.id,
       independentGroup: adapter.independentGroup,
@@ -107,7 +110,7 @@ export async function evaluateWithAdapter(
       confidence: 0,
       durationMs: Date.now() - started,
       cached: false,
-      heldReason: "Submission exceeded size limits or contained hidden directional/null characters.",
+      heldReason: "Missing criteria or empty, oversized or incorrectly formatted submission.",
       clauses: [],
     };
   }
@@ -118,9 +121,9 @@ export async function evaluateWithAdapter(
     const uncertain = clauses.some((c) => c.status === "uncertain");
     const approved = !uncertain && clauses.every((c) => c.passed);
     return {
-      provider: adapter.id,
-      independentGroup: adapter.independentGroup,
-      model: adapter.id === "deterministic" ? model : `${model}+deterministic`,
+      provider: "deterministic",
+      independentGroup: "deterministic-rules",
+      model: "rubric-adapters-v2",
       status: "answered",
       outcome: uncertain ? "needs_manual_review" : approved ? "approved" : "rejected",
       approved,
@@ -132,7 +135,8 @@ export async function evaluateWithAdapter(
     };
   }
 
-  if (adapter.id === "deterministic") {
+  const promptReview = requiresPromptReview(rubric, submission.content);
+  if (adapter.id === "deterministic" || promptReview) {
     const clauses = rubric.clauses.map((_, idx) =>
       deterministic.get(idx) ?? {
         index: idx,
@@ -144,22 +148,23 @@ export async function evaluateWithAdapter(
       },
     );
     return {
-      provider: "deterministic",
+      provider: adapter.id,
       independentGroup: adapter.independentGroup,
-      model,
+      model: promptReview ? "input-validation" : model,
       status: "answered",
       outcome: "needs_manual_review",
       approved: false,
       confidence: 0,
       durationMs: Date.now() - started,
       cached: false,
-      heldReason: "Deterministic-only verification leaves semantic clauses for manual or LLM review.",
+      heldReason: promptReview ? "The submission or rubric triggered a security check and requires independent review."
+        : "Deterministic-only verification leaves semantic clauses for manual or LLM review.",
       clauses,
     };
   }
 
   const key = aiCacheKey({
-    policy: "rubric-multi-provider-v1",
+    policy: JSON.stringify(["rubric-multi-provider-v1", threshold, [...deterministic]]),
     provider: adapter.id,
     model,
     rubricHash,
@@ -209,19 +214,24 @@ export async function evaluateWithAdapter(
   }
 
   const userMessage = buildUserMessage(rubric, submission, makeNonce());
+  const attemptTimeoutMs = Math.min(20_000, Math.max(1, deps.budgetMs ?? 20_000));
   const resilience = await runWithFallback<JudgePayload>(
     [
       {
         label: `${adapter.id}:${model}`,
         ask: async () => {
           try {
-            const resp = await adapter.generateStructured({ userMessage, model });
+            const resp = await withDeadline(
+              adapter.generateStructured({ userMessage, model, timeoutMs: attemptTimeoutMs }), attemptTimeoutMs,
+            );
             if (resp.kind !== "ok") return resp;
-            return { kind: "ok", value: resp.value as JudgePayload };
+            const parsed = JudgePayloadSchema.safeParse(resp.value);
+            if (!parsed.success) return { kind: "unusable", reason: "Provider response failed schema validation." };
+            return { kind: "ok", value: parsed.data };
           } catch (error) {
             const classified = classifyError(error);
             if (classified.cause === "quota" || classified.cause === "timeout" || classified.cause === "unreachable") {
-              breaker.recordFailure(breakerKey, error instanceof Error ? error.message : classified.cause);
+              breaker.recordFailure(breakerKey, classified.cause);
             }
             throw error;
           }
@@ -231,7 +241,7 @@ export async function evaluateWithAdapter(
     {
       attemptsPerRoute: 2,
       budgetMs: deps.budgetMs ?? 45_000,
-      attemptTimeoutMs: 20_000,
+      attemptTimeoutMs,
       baseBackoffMs: 400,
       maxBackoffMs: 2_000,
       quotaMaxWaitMs: 2_500,
@@ -270,6 +280,8 @@ export async function evaluateWithAdapter(
   }
 
   if (resilience.kind === "unavailable") {
+    if (resilience.cause === "unusable" || resilience.routesTried.length === 0)
+      breaker.recordFailure(breakerKey, resilience.cause);
     await deps.recordTelemetry?.({
       provider: adapter.id,
       model,
@@ -331,11 +343,14 @@ export async function runMultiProviderComparison(
 ): Promise<ModelComparisonReport> {
   const registry = deps.registry ?? getProviderRegistry();
   const uniqueProviders = Array.from(new Set(providerIds)).slice(0, 4);
-  const runs = await Promise.all(
+  const results = await Promise.all(
     uniqueProviders.map((id) => evaluateWithAdapter(registry[id], rubric, submission, deps)),
   );
-  const sec = runSecurityAgent(submission.content);
-  const answeredLlm = runs.filter((r) => r.status === "answered" && r.provider !== "deterministic");
+  // A single deterministic evaluation repeated for several selected providers is one result.
+  const runs = results.filter((run, index) => results.findIndex(other => other.provider === run.provider) === index);
+  const observations = [...new Set([submission.content, rubric.title, ...rubric.clauses]
+    .flatMap(text => runSecurityAgent(text).observations))];
+  const answeredLlm = runs.filter((r) => r.status === "answered" && r.provider !== "deterministic" && r.model !== "input-validation");
   const distinctGroups = new Set(answeredLlm.map((r) => r.independentGroup));
 
   const independence: ModelComparisonReport["independence"] =
@@ -358,12 +373,14 @@ export async function runMultiProviderComparison(
 
   let agreement: ModelComparisonReport["agreement"] = "no-ruling";
   let finalPolicyOutcome: VerdictOutcome = "needs_manual_review";
-  if (decisive.length === 1 && runs.filter((r) => r.status === "answered").length === 1) {
+  const missingResponse = runs.some(r => r.provider !== "deterministic" &&
+    (r.status !== "answered" || r.outcome === "needs_manual_review"));
+  if (!missingResponse && decisive.length === 1) {
     agreement = "single-result";
     finalPolicyOutcome = decisive[0].outcome;
   } else if (decisive.length >= 2) {
     const outcomes = new Set(decisive.map((r) => r.outcome));
-    if (outcomes.size === 1 && disagreementClauses.length === 0) {
+    if (outcomes.size === 1 && disagreementClauses.length === 0 && !missingResponse) {
       agreement = "unanimous";
       finalPolicyOutcome = decisive[0].outcome;
     } else {
@@ -381,7 +398,7 @@ export async function runMultiProviderComparison(
     agreement,
     disagreementClauses,
     finalPolicyOutcome,
-    securityObservations: sec.observations,
+    securityObservations: observations,
     runs,
   };
 }

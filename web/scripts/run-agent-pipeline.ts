@@ -1,5 +1,6 @@
 import { readFile, stat } from "node:fs/promises";
 import { AGENT_CAPABILITIES, type AgentCapability, runBoundedAgentPipeline } from "../lib/agents/pipeline";
+import { matchesRubric, parseRubric } from "../lib/circuit";
 import { RubricClient } from "../lib/agent-sdk";
 
 function flag(name: string): string | undefined {
@@ -13,7 +14,7 @@ async function main() {
   const origin = flag("origin");
   const bounty = flag("bounty");
   const filePath = flag("file");
-  const wallet = flag("wallet") ?? "g1agentlocalpreview0000000000000000000000";
+  const wallet = flag("wallet") ?? "";
 
   if (!AGENT_CAPABILITIES.includes(mode) || !origin || !bounty || !filePath) {
     throw new Error(
@@ -27,12 +28,14 @@ async function main() {
   }
   const evidenceText = await readFile(filePath, "utf8");
   const client = new RubricClient(origin);
-  const { task } = await client.status(bounty);
-  if (!task?.rubric) throw new Error("Bounty rubric could not be fetched from origin.");
+  const { task, ready } = await client.status(bounty);
+  const rubric = parseRubric(task?.rubric);
+  if (!ready || task?.id !== bounty || task.status !== "OPEN" || !rubric || !matchesRubric(task, rubric))
+    throw new Error("The requested open bounty and matching rubric are unavailable.");
 
   const result = await runBoundedAgentPipeline("cli-preview", {
     taskId: bounty,
-    rubric: task.rubric,
+    rubric,
     evidenceText,
     agentWallet: wallet,
     capability: mode,

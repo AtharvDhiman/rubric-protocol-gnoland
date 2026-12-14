@@ -1,6 +1,111 @@
+# Release validation · 14 December 2026
+
+Local candidate based on `ac909cb`. Results below supersede older engineering snapshots for this review. Commands use the checkout root unless a directory is given. On Windows `npm.cmd` and `npx.cmd` are the npm launchers. Node 22.19.0, Next 16.5.1, Gno v1.8.1, WSL and disposable local databases were used. Counts overlap across suites. No public transaction was sent.
+
+## Passed · web, storage and security
+
+Each command in this section exited 0 in `web/`.
+
+| Command | Result |
+| --- | --- |
+| `npm ci --no-fund --no-audit` in a clean Linux copy | Installed 503 packages from the lockfile. Deprecation warnings for ESLint 9 and node-domexception remain. |
+| `npm.cmd run lint` and `npm.cmd run typecheck` | Passed separately. |
+| `npm.cmd run test:coverage` | Baseline 186 passed and 7 skipped. Final 17 files, 243 passed and 7 skipped out of 250. Coverage 373/395 lines and 431/522 branches across the five configured hash, proof, quorum, GitHub evidence and verification policy modules only. |
+| `npx.cmd vitest run lib/server/release-integrity.test.ts` | 10/10 including concurrent writes, replay, scoped jobs, ownership, tamper checks and publication policy. |
+| `npx.cmd vitest run lib/server/release.test.ts lib/server/software-release.test.ts lib/evidence-and-agents.test.ts lib/server/release-integrity.test.ts` | 45/45 with `RUBRIC_TEST_POSTGRES=1` and `DATABASE_URL` set to an isolated PostgreSQL database on localhost port 5433. Temporary database and role removed. No production schema change. |
+| `npm.cmd audit --audit-level=high` and `npm.cmd audit --omit=dev --audit-level=high` | Both reported zero known vulnerabilities at check time. |
+| `npm.cmd run build` and `npm run build` | Next production builds succeeded on Windows and Linux. The final CSS correction was rebuilt on Windows. |
+| `npx.cmd tsx scripts/verify-recovery.ts` | Recovery and AI outage checks succeeded. |
+| `npm.cmd run bench:index` and `npx.cmd tsx scripts/bench-performance.ts` | Synthetic SQLite. At 10,000 tasks, p95 query time was 3.786 ms across 75 samples. The 120-task analytics and graph read took 4.48 ms. These measurements do not predict production network latency. |
+
+Each of the following commands exited 0 in `web/`. These check offline commitments. Independent chain reads are listed below.
+
+```sh
+npm.cmd run verify:proof -- ../docs/local-proof-example.json
+npm.cmd run verify:proof -- ../docs/local-challenge-proof.json
+npm.cmd run verify:proof -- public/examples/local-quorum-proof.json
+npm.cmd run verify:proof -- public/examples/local-review-proof.json
+```
+
+## Passed · signed local validator and consumers
+
+Commands below exited 0. The signed stack ran in an isolated Linux copy with its own dependencies and development keys. See [setup](DEPLOYMENT.md) for tool paths.
+
+```bash
+gno fmt -diff -imports=false realm examples/native-consumer
+(cd realm && gno lint . && gno test -v .)
+bash scripts/test-native-consumer.sh
+node --test scripts/mainnet-preflight.test.mjs
+(cd sdk/python && python -B -m unittest -v)
+RUBRIC_TEST_WEB_PORT=3582 RUBRIC_TEST_RPC_PORT=26782 RUBRIC_TEST_PEER_PORT=26781 bash scripts/test-quorum-stack.sh
+```
+
+Gno formatting had no diff. The realm passed 14 tests, the native consumer passed 9, preflight passed 2 and the Python SDK passed 13 on both Windows and Linux. The dev validator exercised staged check, signed simulation, paused v24 upload, bootstrap verification, operator and reviewer configuration, quorum registration, opening, funding, submission, conflict escalation, a challenged payout, assignment and revision, team settlement, milestone order, duplicate funding, holds, rejection and expiry refunds. The deterministic path settled with the fee accounted for. Unavailable AI left work submitted. The final local upload used 79,968,090 gas and 98,790 bytes of storage. Storage of 9,879,000 plus a 100,000 ugnot fee came to 9,979,000 dev ugnot. Mainnet cost can differ.
+
+## Passed · browser and public reads
+
+The four local suites each exited 0 against the Windows production build. From `web/`, set `RUBRIC_CHAIN_ID=dev`, `RUBRIC_RPC=http://127.0.0.1:26758`, `RUBRIC_REALM=gno.land/r/demo/proofcircuit`, `RUBRIC_DB_PATH=../.local/rr-browser.sqlite`, `PLAYWRIGHT_CHROMIUM_CHANNEL=chrome` and `WALLET_WEB_TEST_URL`, `ARTIFACT_BROWSER_URL` and `RUBRIC_BROWSER_URL` to `http://127.0.0.1:3593`. Unset both Postgres URLs. Use a separate terminal for the server with the same environment. Stop it after the tests.
+
+```sh
+node node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port 3593
+```
+
+```sh
+node scripts/browser-smoke.mjs
+node node_modules/tsx/dist/cli.mjs scripts/test-artifact-browser.mts
+node node_modules/tsx/dist/cli.mjs scripts/test-wallet-web.mts
+node scripts/browser-v2-smoke.mjs
+```
+
+Chrome at 1440 px and Firefox at 390 px covered navigation, retry, demo, proof, wallet absence, role gates, populated graph keyboard access, comparison and mobile layout with automated accessibility checks. Artifact tests read a PDF and workbook locally. Chrome also ran OCR. The local wallet harness used ephemeral secp256k1 keys to exercise session binding, origin checks, replay, profile and scoped activity. Browser consent tests used controlled responses. Storage tests exercised the real authorization logic. The signed validator and browser suites are separate. This is not an end-to-end run with the real Adena extension.
+
+The next three commands exited 0 in `web/` against the **existing** hosted app. The tests confirmed public routes, denial of unauthenticated private reads, connected database status, a callable Onyx realm and the prior proof. Browser inspection of the demo returned 200 with no detected axe violations in that run.
+
+```sh
+npx.cmd tsx scripts/test-hosted-release.mts --read-only
+npx.cmd tsx scripts/inspect-browser-evidence.mts https://rubric-protocol-gnoland.vercel.app/demo
+npx.cmd tsx scripts/inspect-remote-evidence.mts https://rubric-protocol-gnoland.vercel.app/api/circuit/health --mode=json --pointer=/callable --expect=true
+```
+
+From the checkout root, the following read returned 0 at Onyx height 1,857,952.
+
+```sh
+python -B examples/discover.py --bounty c9290d29d5304349a18bd709e74a9262 --rpc https://rpc.onyx.testnets.gno.land --realm gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit
+```
+
+Independent RPC reads for the [original proof](https://rubric-protocol-gnoland.vercel.app/proof/c9290d29d5304349a18bd709e74a9262) placed Seal at 1,845,272, SubmitWork at 1,845,281 and RecordVerdict at 1,845,283. The payout split was 98,000 ugnot to the worker and 2,000 ugnot in protocol fees. This confirms a historical testnet settlement only.
+
+## Public preflight · one expected block
+
+Run these WSL checks sequentially from the root using the [documented tool environment](DEPLOYMENT.md). Neither command signs or broadcasts.
+
+```bash
+RUBRIC_DEPLOY_KEY_HOME=/home/ayush/rubric-proof-keys bash scripts/deploy-realm.sh gnoland-1 https://rpc.gno.land circuit-deploy g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda --check
+RUBRIC_DEPLOY_KEY_HOME=/home/ayush/rubric-proof-keys RUBRIC_ONYX_VERSION=v24 bash scripts/deploy-realm.sh onyx-1 https://rpc.onyx.testnets.gno.land circuit-deploy g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda --check
+```
+
+- **Blocked** · mainnet exit 2. At height 2,283,383 the deployment key held 0 ugnot. Package absent.
+- **Passed** · Onyx exit 0. At height 1,858,354 the same public address held 27,104,300 test ugnot. Candidate v24 path absent. Neither reading guarantees a later balance.
+
+## Release hygiene
+
+- `git -c core.safecrlf=false diff --check HEAD` exited 0. The per-file review covered 310 paths, including the inventory itself. 93 tracked edits and 21 additions belong to this review. Three local changes predated it. No tracked deletions.
+- `gitleaks dir --redact=100 --no-banner` using v8.30.1 exited 0 on a temporary copy selected with `git ls-files --cached --others --exclude-standard`. No detections in the reviewed snapshot. Ignored files and past commits are outside this result.
+- The local Markdown check (`python -B .local/verify-docs.py --all`, a temporary review helper) exited 0 across 87 Markdown files and 265 local references, including headings. No broken local destinations. Forty public destinations returned HTTP 200. A separate unauthenticated GET check returned 200 for seven historical workflow URLs and two Vercel dashboard URLs. A dashboard response does not verify access to its private data or the deployment details.
+
+## Failed runs and retests
+
+The focused test initially failed to resolve the application alias. Adding a matching Vitest alias fixed the import. Concurrent preflight processes contended for the encrypted key store. Running them sequentially resolved the lock. Browser v2 exited 1 for 430 px Pit Wall overflow at 390 px, then flagged nested graph controls and 480 px overflow with a selected address. The fixes allow wrapping, keyboard access and correct graph semantics. Assertions now wait for loaded data. All four suites subsequently exited 0. No unresolved local failure in these suites.
+
+## Not executed and dependency limits
+
+Seven live judge tests in `lib/verifier.test.ts` were skipped because `RUN_JUDGE_TESTS` was not enabled. The separate Postgres run is reported above. No fresh live Gemini assessment, real Adena extension signing, hosted CI execution, public signed simulation, mainnet transfer, public candidate rollout or privileged database inspection was performed. Prior live results below belong to earlier revisions. See [review scope](docs/FINAL_AUDIT_REPORT.md) and [remaining gates](docs/FINAL_RELEASE_CHECKLIST.md).
+
+---
+
 # Engineering verification
 
-These are historical release runs. The live Onyx payout and the subsequent candidate dispute supersede the original activation blocker. See [current testing and receipts](TESTING.md) and the [hackathon report](FINAL_HACKATHON_REPORT.md).
+These are historical release runs. The live Onyx payout and the subsequent candidate dispute supersede the original activation blocker. See [current testing and receipts](TESTING.md) and the [hackathon report](HACKATHON_SUBMISSION.md).
 
 Release verification ran on 12 December 2026. Test transactions used a local development validator or the existing Onyx testnet upload. No mainnet transactions ran.
 

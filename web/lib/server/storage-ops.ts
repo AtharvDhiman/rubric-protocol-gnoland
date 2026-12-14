@@ -117,7 +117,7 @@ export function completeVerifierJob(
   return dbRun(
     `UPDATE verifier_jobs SET status=?, report_digest=?, tx_hash=?, lease_token=NULL, lease_until=NULL,
       completed_at=?, updated_at=?
-     WHERE scope=? AND task=? AND verifier=? AND lease_token=?`,
+     WHERE scope=? AND task=? AND verifier=? AND lease_token=? AND status='claimed' AND lease_until>?`,
     status,
     reportDigest,
     txHash,
@@ -127,6 +127,7 @@ export function completeVerifierJob(
     task,
     verifier,
     token,
+    now,
   );
 }
 
@@ -134,13 +135,14 @@ export function releaseVerifierJob(scope: string, task: string, verifier: string
   const now = Date.now();
   return dbRun(
     `UPDATE verifier_jobs SET status='pending', lease_token=NULL, lease_until=NULL, error_detail=?, updated_at=?
-     WHERE scope=? AND task=? AND verifier=? AND lease_token=?`,
+     WHERE scope=? AND task=? AND verifier=? AND lease_token=? AND status='claimed' AND lease_until>?`,
     errorDetail.slice(0, 300),
     now,
     scope,
     task,
     verifier,
     token,
+    now,
   );
 }
 
@@ -376,18 +378,17 @@ export function saveEvidenceManifest(
     body: unknown;
     externalRef?: string;
     lastVerifiedAt?: number | null;
+    ownerWallet?: string;
   },
+  execute = dbRun,
 ) {
   const now = Date.now();
-  return dbRun(
+  return execute(
     `INSERT INTO evidence_manifests
       (scope, task, evidence_id, kind, sha256, evidence_type, source, adapter_version, verification_policy,
-       privacy, availability, body, external_ref, last_verified_at, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT(scope, task, evidence_id) DO UPDATE SET
-      availability=excluded.availability, external_ref=CASE WHEN excluded.external_ref<>'' THEN excluded.external_ref ELSE evidence_manifests.external_ref END,
-      last_verified_at=COALESCE(excluded.last_verified_at, evidence_manifests.last_verified_at),
-      body=excluded.body`,
+       privacy, availability, body, external_ref, last_verified_at, created_at, owner_wallet)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(scope, task, evidence_id) DO NOTHING`,
     scope,
     record.task,
     record.evidenceId,
@@ -401,12 +402,13 @@ export function saveEvidenceManifest(
     record.availability,
     JSON.stringify(record.body),
     record.externalRef ?? "",
-    record.lastVerifiedAt ?? now,
+    record.lastVerifiedAt ?? null,
     now,
+    record.ownerWallet ?? null,
   );
 }
 
-export async function listEvidenceManifests(scope: string, task: string) {
+export async function listEvidenceManifests(scope: string, task: string, viewer?: string) {
   type Row = {
     task: string;
     evidence_id: string;
@@ -426,9 +428,11 @@ export async function listEvidenceManifests(scope: string, task: string) {
   const rows = await dbRows<Row>(
     `SELECT task, evidence_id, kind, sha256, evidence_type, source, adapter_version, verification_policy,
        privacy, availability, body, external_ref, last_verified_at, created_at
-     FROM evidence_manifests WHERE scope=? AND task=? ORDER BY created_at DESC LIMIT 30`,
+     FROM evidence_manifests WHERE scope=? AND task=? AND (privacy='public' OR owner_wallet=?)
+     ORDER BY created_at DESC, evidence_id LIMIT 50`,
     scope,
     task,
+    viewer || null,
   );
   return rows.map((row) => ({
     ...row,
@@ -462,9 +466,9 @@ export function upsertGitHubSubscription(
       (scope, repository, owner_wallet, track_issues, track_prs, track_workflows, active, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(scope, repository) DO UPDATE SET
-      owner_wallet=excluded.owner_wallet, track_issues=excluded.track_issues,
+      track_issues=excluded.track_issues,
       track_prs=excluded.track_prs, track_workflows=excluded.track_workflows,
-      active=excluded.active, updated_at=excluded.updated_at`,
+      active=excluded.active, updated_at=excluded.updated_at WHERE github_subscriptions.owner_wallet=excluded.owner_wallet`,
     scope,
     sub.repository.toLowerCase(),
     sub.ownerWallet,
@@ -537,6 +541,7 @@ export async function enqueueAgentJob(
 ) {
   const id = randomUUID().replaceAll("-", "");
   const now = Date.now();
+  const key = job.idempotencyKey ? JSON.stringify([job.agentWallet, job.task, job.capability, job.idempotencyKey]) : null;
   const inserted = await dbRun(
     `INSERT INTO agent_jobs
       (scope, id, task, agent_wallet, capability, status, tries, priority, due_at, deadline_at, idempotency_key, created_at, updated_at)
@@ -550,7 +555,7 @@ export async function enqueueAgentJob(
     job.priority ?? 0,
     job.dueAt ?? now,
     job.deadlineAt,
-    job.idempotencyKey ?? null,
+    key,
     now,
     now,
   );
@@ -559,7 +564,7 @@ export async function enqueueAgentJob(
     const existing = await dbFirst<{ id: string }>(
       "SELECT id FROM agent_jobs WHERE scope=? AND idempotency_key=?",
       scope,
-      job.idempotencyKey,
+      key,
     );
     return existing?.id ?? null;
   }
@@ -574,7 +579,7 @@ export async function claimAgentJob(scope: string, agentWallet: string, capabili
     const candidates = await tx.rows<{ id: string; task: string; capability: string; tries: number; deadline_at: number }>(
       `SELECT id, task, capability, tries, deadline_at FROM agent_jobs
        WHERE scope=? AND agent_wallet=? ${capability ? "AND capability=?" : ""}
-         AND deadline_at > ?
+         AND deadline_at > ? AND tries < ${maxAgentAttempts}
          AND ((status IN ('queued','retry') AND due_at <= ?) OR (status='running' AND lease_until <= ?))
        ORDER BY priority DESC, due_at ASC, id ASC LIMIT 1`,
       ...(capability ? [scope, agentWallet, capability, now, now, now] : [scope, agentWallet, now, now, now]),
@@ -613,11 +618,15 @@ export function finishAgentJob(
   result: unknown,
   errorDetail = "",
   nextDueAt = 0,
+  execute = dbRun,
 ) {
   const now = Date.now();
-  return dbRun(
-    `UPDATE agent_jobs SET status=?, result_json=?, error_detail=?, due_at=?, lease_token=NULL, lease_until=NULL, updated_at=?
-     WHERE scope=? AND id=? AND lease_token=?`,
+  return execute(
+    `UPDATE agent_jobs SET status=CASE WHEN ?='retry' AND (tries>=? OR deadline_at<=?) THEN 'dead' ELSE ? END, result_json=?, error_detail=?, due_at=?, lease_token=NULL, lease_until=NULL, updated_at=?
+     WHERE scope=? AND id=? AND lease_token=? AND status='running' AND lease_until>? AND deadline_at>?`,
+    status,
+    maxAgentAttempts,
+    nextDueAt || now,
     status,
     result === undefined ? null : JSON.stringify(result),
     errorDetail.slice(0, 400),
@@ -626,6 +635,8 @@ export function finishAgentJob(
     scope,
     id,
     token,
+    now,
+    now,
   );
 }
 
@@ -636,13 +647,15 @@ export function recoverStaleAgentJobs(scope: string) {
       lease_token=NULL, lease_until=NULL, due_at=?,
       error_detail=CASE WHEN deadline_at <= ? THEN 'Execution deadline expired.' ELSE 'Recovered stale worker lease.' END,
       updated_at=?
-     WHERE scope=? AND status='running' AND lease_until <= ?`,
+     WHERE scope=? AND ((status='running' AND lease_until <= ?) OR
+       (status IN ('running','queued','retry') AND deadline_at <= ?))`,
     maxAgentAttempts,
     now,
     now,
     now,
     now,
     scope,
+    now,
     now,
   );
 }
@@ -696,8 +709,9 @@ export function recordAgentExecution(
     txHash?: string;
     detail?: string;
   },
+  execute = dbRun,
 ) {
-  return dbRun(
+  return execute(
     `INSERT INTO agent_executions
       (scope, id, job_id, task, agent_wallet, pipeline_id, step_name, status, duration_ms, submission_hash, tx_hash, detail, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,

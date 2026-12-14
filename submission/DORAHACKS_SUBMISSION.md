@@ -1,47 +1,58 @@
-# DoraHacks submission packet
+# DoraHacks field copy
 
-The signed-in public profile displayed **No Builds**. The existing public project titled “Rubric” linked to another owner's repository and application. In the Gnome Tavern portal, **Submit Build** opens **Organizer Disclaimer**, whose **I Agree & Continue** control accepts legal terms. The owner must complete that step before the private form can be read. The details below use the public event requirements. [Event portal](https://dorahacks.io/hackathon/gnome-tavern/build)
+This draft describes the working Onyx release. The [requirements and verification guide](../HACKATHON_SUBMISSION.md) keeps the organizer's mandatory fields separate from the suggested presentation below. The [submission portal](https://dorahacks.io/hackathon/gnome-tavern/build) was not used to file this draft. A final video and verified mainnet details remain outstanding.
 
-| Field | Content |
+## Suggested fields
+
+| Field | Value |
 | --- | --- |
-| Name | Rubric Protocol — Proof Circuit |
-| Short description | Rubric locks bounty rewards on Gno.land and ties each payout or refund to agreed criteria, submitted work and a verifiable decision. |
-| Category | dApp / smart contracts, with AI-assisted verification. Use the closest available portal option. |
-| Description and innovation | Use the [paste-ready text](#details-for-screening). |
-| Technology | Gno, Adena, Next.js, TypeScript, Neon PostgreSQL, Gemini, Vercel |
-| Repository | [rubric-protocol-gnoland](https://github.com/AtharvDhiman/rubric-protocol-gnoland) |
-| Live website | [Proof Circuit](https://rubric-protocol-gnoland.vercel.app/) |
-| Testnet link | [Active Onyx package](https://onyx.testnets.gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit) |
-| Public evidence | [Confirmed Onyx settlement](https://rubric-protocol-gnoland.vercel.app/proof/c9290d29d5304349a18bd709e74a9262) |
-| Video and cover | [MP4](demo-video.mp4), [SRT](demo-captions.srt), [thumbnail](demo-thumbnail.png). The public repository serves the [MP4 asset](https://raw.githubusercontent.com/AtharvDhiman/rubric-protocol-gnoland/main/submission/demo-video.mp4). Use an accepted hosted player URL if the portal requires one. |
-| Screenshots | [Homepage](../docs/screenshots/homepage.png) and live Proof Explorer from the video |
+| Project name | Rubric Protocol — Proof Circuit |
 | Builder | Atharv Dhiman |
-| Public Gno address | `g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda` |
-| Mainnet deployment | Pending funding, signed upload and approval. Use the confirmed realm URL when it is live. |
+| Tagline | Seal the criteria. Fund the work. Verify the payout. |
+| Short description | Rubric locks a bounty on Gno.land, checks work against the original criteria and gives both parties a public record of the decision and payment. |
+| Project type | dApp with a Gno escrow realm and AI-assisted verification |
+| Source | [GitHub](https://github.com/AtharvDhiman/rubric-protocol-gnoland) |
+| Application | [Proof Circuit](https://rubric-protocol-gnoland.vercel.app/) |
+| Interactive demo | [Practice without a wallet](https://rubric-protocol-gnoland.vercel.app/demo) |
+| Testnet deployment | [Onyx Gnoweb](https://onyx.testnets.gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit) |
+| Testnet proof | [Confirmed payout](https://rubric-protocol-gnoland.vercel.app/proof/c9290d29d5304349a18bd709e74a9262) |
 
 ## Details for screening
 
-Rubric Protocol — Proof Circuit turns bounty requirements into a verifiable work agreement. The creator seals the acceptance criteria and funds escrow in one Gno.land transaction. A worker uses a separate Adena wallet to commit the deliverable. Exact text and supported GitHub evidence are checked deterministically, and Gemini evaluates semantic criteria. Uncertainty goes to an authorized independent reviewer.
+### Rubric Protocol — Proof Circuit
 
-Rubric's Onyx deployment has completed a real two-wallet testnet bounty. The realm paid 0.098 GNOT to the worker from 0.100 GNOT locked, with a 0.002 GNOT fee. Proof Explorer lets judges confirm the three transactions, inspect criterion-level evidence, and export the proof as JSON.
+A contributor submits a report. The client remembers asking for something else. Both can point to a conversation, but neither can show exactly which requirements were in force when payment was promised.
 
-The latest Gno candidate was exercised on a separate local validator. It adds opt-in challenges, retains funds pending independent review, and displays bounty and wallet history natively in Gnoweb.
+Rubric gives both parties a record they can check. The client funds a bounty and seals the acceptance criteria in one Gno.land transaction. A contributor submits work from a separate wallet. The verifier evaluates each criterion, and the realm enforces the resulting payout or refund. Proof Explorer brings the criteria, delivered work, decision and receipts together in one exportable record.
 
-- [Live app](https://rubric-protocol-gnoland.vercel.app/)
-- [Guided demo](https://rubric-protocol-gnoland.vercel.app/demo)
-- [Onyx deployment](https://onyx.testnets.gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit)
-- [Verified payout](https://rubric-protocol-gnoland.vercel.app/proof/c9290d29d5304349a18bd709e74a9262)
-- [Source](https://github.com/AtharvDhiman/rubric-protocol-gnoland)
+### Try a real settlement
 
-After mainnet package activation, place the verified **Mainnet deployment link** and **Mainnet realm or package path** at the top of Details, as directed in the [official rules](https://dorahacks.io/hackathon/gnome-tavern/detail#update-mainnet-deployment-required).
+Open the [Onyx payout](https://rubric-protocol-gnoland.vercel.app/proof/c9290d29d5304349a18bd709e74a9262) and choose **Verify proof**. This bounty asked the contributor to explain what evidence is required before releasing escrow. Read the submitted report and the Gemini ruling, then inspect the funding, submission and settlement receipts. The realm paid the contributor 0.098 test GNOT and charged a fee of 0.002 from a 0.100 test GNOT bounty.
 
-## Continue in the portal
+To try a different outcome, use the [wallet-free simulation](https://rubric-protocol-gnoland.vercel.app/demo). It demonstrates approval, rejection and manual review without moving funds.
 
-1. On the event's Builds page, choose **Submit Build** and read the Organizer Disclaimer. The account owner can choose **I Agree & Continue** after reviewing the terms.
-2. If an existing owner-controlled Rubric Protocol BUIDL appears, use that record where permitted. The organizer's special resubmission route applies to an earlier build that failed the initial scoring and is being replaced by an improved version.
-3. Use the confirmed links and details above. If the video control expects a supported host, upload the finished MP4 through the owner's authorized video account, select an accessible visibility such as unlisted, add the SRT and thumbnail, and check the player in a signed-out browser before pasting its URL.
-4. Finish the applicable screening steps before **16 December 2026, 06:30 IST**. Once mainnet is live, add the two mandatory Details lines before **18 December 2026, 06:30 IST**. Save and reopen the project to verify the public entry.
+### How the agreement works
 
-## Organizer support draft
+1. **Seal.** The client writes testable clauses, selects a reward and deadline, and signs with Adena. The realm locks the reward and stores a SHA-256 commitment to the normalized criteria.
+2. **Deliver.** The worker submits the evidence and signs its commitment. The application checks the saved text against the commitments before evaluation.
+3. **Evaluate.** Deterministic checks handle exact text and supported GitHub facts. The verifier can ask a language model to assess semantic requirements. The model supplies findings for each criterion. Uncertain or inconsistent findings can be referred to an authorized reviewer. A provider outage leaves the job pending for retry.
+4. **Settle.** An authorized signer records the outcome. Approval pays the worker after the 2% protocol fee. Rejection returns the bounty to the client. The realm also enforces time limits for reclaiming unresolved escrow.
+5. **Inspect.** Anyone can export the proof as JSON, recompute the hashes and compare the record against an independent Gno RPC.
 
-Hello Gnome Tavern team. Could you confirm the screening status of **Rubric Protocol — Proof Circuit** for the final sponsored deployment batch? The active Onyx package is `gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit`. GPAS lists the exact path as passed. The deployment wallet is `g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda`. The Onyx upload transaction is `8746ed4139b7348681f0c3d37069a46ceee0a50168e78cfece5a88bb2bff41d1`. The [public repository](https://github.com/AtharvDhiman/rubric-protocol-gnoland) and [verified settlement](https://rubric-protocol-gnoland.vercel.app/proof/c9290d29d5304349a18bd709e74a9262) are available. We are preparing the BUIDL entry and would appreciate confirmation of any remaining screening steps.
+### Why Gno.land
+
+The [Gno realm](https://onyx.testnets.gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit) controls the funds, recognizes authorized callers and records each transition. A client cannot change the funded criteria by editing a database entry. A worker can inspect the same commitments and payment state through the public chain even when the application is unavailable.
+
+The portable proof connects the original promise to the reason for payment. It also gives other developers a way to build on a verified result. Our local candidate includes a native Gno integration that checks the worker and settled verdict together before crediting that worker.
+
+### Architecture and safeguards
+
+The application uses Next.js and TypeScript on Vercel, Adena for user signatures and a Gno realm for escrow. Neon PostgreSQL stores evidence, the verification queue and the receipt index. The model has no signing authority. The verifier checks evidence commitments and submits an authorized decision to the realm.
+
+Evidence can be public and may be sent to the configured evaluation provider. Participants should submit only material they can disclose. A matching digest shows that evidence is unchanged. Fairness still depends on the quality of the criteria, verifier and reviewer. Recovering the original evidence also requires an available copy.
+
+### Release status and next steps
+
+The [public Onyx deployment](https://onyx.testnets.gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit) supports the recorded escrow flow. A separate candidate tested on a local validator adds milestones, team allocations, challenges and independent verifier voting. The next engineering goals are to validate those flows on a separately versioned public testnet realm, compare reviewer decisions across more evidence formats and improve evidence recovery across independent archives.
+
+[Live application](https://rubric-protocol-gnoland.vercel.app/) · [Proof Explorer](https://rubric-protocol-gnoland.vercel.app/proof) · [Repository and setup](https://github.com/AtharvDhiman/rubric-protocol-gnoland)

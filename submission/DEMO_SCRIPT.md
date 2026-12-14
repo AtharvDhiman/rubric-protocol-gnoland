@@ -1,5 +1,5 @@
-# Demo script
+# Rubric Proof Circuit walkthrough
 
-Open the captioned recording and use the [narration](demo-narration.txt) as the read-along. For a live walkthrough, open the [home page](https://rubric-protocol-gnoland.vercel.app/) and [guided demo](https://rubric-protocol-gnoland.vercel.app/demo). Run a practice bounty through evidence and resolution, then switch to the [real Onyx settlement](https://rubric-protocol-gnoland.vercel.app/proof/c9290d29d5304349a18bd709e74a9262). Click **Verify Proof** and open the settlement receipt. Close with the [local dispute archive](../docs/local-challenge-proof.json) and [active Onyx Gnoweb](https://onyx.testnets.gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit).
+Use the [three-minute narration and screen sequence](../DEMO_SCRIPT.md) for the exact pages, creator and worker inputs, wallet prerequisites, expected outcomes and recovery options. The script is a recording guide. It does not establish that a new recording or transaction has taken place.
 
-[Reproduce the candidate dispute](../DEMO_SCRIPT.md)
+For a wallet-free review, follow the [judge quick start](../HACKATHON_DEMO.md). Start with the [historical Onyx certificate](https://rubric-protocol-gnoland.vercel.app/proof/c9290d29d5304349a18bd709e74a9262), then change a result in [Simulation Mode](https://rubric-protocol-gnoland.vercel.app/demo) and inspect the [local validator examples](https://rubric-protocol-gnoland.vercel.app/proof#verify-bundle). Keep the three sources clearly labeled.

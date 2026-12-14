@@ -6,10 +6,9 @@ import { readBoundedJson } from "@/lib/server/bounded-json";
 import { chainTime, getSettings, getTask, getVerifierQuorum, network, quorumVersion, scope } from "@/lib/server/chain";
 import { mutationError, throttle } from "@/lib/server/request-policy";
 import { currentWalletSession, sessionMutationError } from "@/lib/server/session";
-import { consumeDailyQuota, readEvidence } from "@/lib/server/storage";
+import { consumeDailyQuota, dbRun, dbFirst, readEvidence } from "@/lib/server/storage";
 import {
   claimVerifierJob,
-  completeVerifierJob,
   recoverStaleVerifierJobs,
   releaseVerifierJob,
   upsertVerifierProfile,
@@ -114,17 +113,12 @@ export async function POST(request: Request) {
     }
 
     if (data.action === "heartbeat") {
-      const overview = await buildVerifierNetworkOverview(wallet);
-      const existing = overview.verifiers[0]?.profile;
-      if (!existing) return reply({ error: "Register a verifier profile before updating availability." }, 404);
-      await upsertVerifierProfile(key, wallet, {
-        name: existing.name,
-        capabilities: existing.capabilities,
-        categories: existing.categories,
-        providerMode: existing.providerMode,
-        operatorNote: existing.operatorNote,
-        available: data.available,
-      });
+      const now = Date.now();
+      const updated = await dbRun(
+        "UPDATE verifier_profiles SET available=?, last_heartbeat=?, updated_at=? WHERE scope=? AND wallet=?",
+        data.available ? 1 : 0, now, now, key, wallet,
+      );
+      if (!updated) return reply({ error: "Register a verifier profile before updating availability." }, 404);
       return reply({ available: data.available, wallet });
     }
 
@@ -139,6 +133,8 @@ export async function POST(request: Request) {
     }
 
     // Both claim & prepare-vote require compatible quorum realm + interested-party checks
+    const net = network();
+    if (!["dev", "onyx-1"].includes(net.chainId)) return reply({ error: "This network is read-only." }, 403);
     if (!(await quorumVersion())) {
       return reply({ error: "Active realm does not expose V24 independent verifier quorum." }, 409);
     }
@@ -175,7 +171,11 @@ export async function POST(request: Request) {
       return reply({ claim });
     }
 
-    // action === "prepare-vote"
+    // Preparing a report neither sends a vote nor consumes a lease.
+    if (data.token && !await dbFirst(
+      "SELECT 1 FROM verifier_jobs WHERE scope=? AND task=? AND verifier=? AND status='claimed' AND lease_token=? AND lease_until>?",
+      key, task.id, wallet, data.token, Date.now(),
+    )) return reply({ error: "Reclaim this verification job before preparing a vote." }, 409);
     const [rubric, submission] = await Promise.all([
       readEvidence<Rubric>(key, task.id, "rubric", task.rubricHash),
       readEvidence<string>(key, task.id, "submission", task.submissionHash),
@@ -202,7 +202,6 @@ export async function POST(request: Request) {
       }, 422);
     }
 
-    const net = network();
     const assessment = verifierAssessmentSchema.parse({
       policy: quorumPolicy,
       evaluationPolicy: verificationPolicy,
@@ -219,9 +218,6 @@ export async function POST(request: Request) {
       clauses: result.clauses.map(({ index, passed, reason, evidence }) => ({ index, passed, reason, evidence })),
     });
     const digest = hashVerdictHex(assessment);
-    if (data.token) {
-      await completeVerifierJob(key, task.id, wallet, data.token, "submitted", digest, "");
-    }
     return reply({
       assessment,
       digest,

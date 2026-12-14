@@ -30,6 +30,7 @@ describe("Multi-provider AI architecture & resilience", () => {
     clock += 31_000;
     expect(breaker.status("ollama").state).toBe("half-open");
     expect(breaker.allowRequest("ollama")).toBe(true);
+    expect(breaker.allowRequest("ollama")).toBe(false);
 
     breaker.recordSuccess("ollama");
     expect(breaker.status("ollama").state).toBe("closed");

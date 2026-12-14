@@ -55,11 +55,13 @@ func TestEscrowTransitions(cur realm, t *testing.T) {
 		t.Fatal("escrow balance after approval")
 	}
 
-	SetReviewer(cross(cur), testAdmin, true)
+	reviewer := address("g10aemzp43red4jr8j2074a4s2vyq06az7t9qg0j")
+	SetReviewer(cross(cur), reviewer, true)
 	RecordHold(cross(cur), two, hash, hash)
 	if !strings.Contains(Render("task/"+two), `"status":"HELD"`) {
 		t.Fatal("referral did not hold")
 	}
+	testing.SetOriginCaller(reviewer)
 	RecordVerdict(cross(cur), two, hash, hash, false, 100)
 	if b.GetCoins(poster).AmountOf("ugnot") != 1000000 {
 		t.Fatal("incorrect refund")
@@ -88,6 +90,44 @@ func setTestActor(actor address, at int64) {
 	testing.SetContext(context)
 	testing.SetRealm(testing.NewUserRealm(actor))
 	testing.SetOriginSend(nil)
+}
+
+func TestReviewAuthoritySurvivesRotation(cur realm, t *testing.T) {
+	now := time.Now().Unix()
+	id, digest := strings.Repeat("1e", 16), strings.Repeat("af", 32)
+	newVerifier := address("g10aemzp43red4jr8j2074a4s2vyq06az7t9qg0j")
+	nextFee := address("g1p2uwu52gxd58ex9xmxrhgk493vp0g7k3h9w99a")
+	independent := address("g1e7y5r0f6f5xsapgd0d4wkqgzs4630t969r4jv0")
+	coins := chain.Coins{{Denom: "ugnot", Amount: 100}}
+	testing.IssueCoins(chain.PackageAddress(packagePath), coins)
+	setTestActor(testAdmin, now)
+	for _, member := range []address{testAdmin, newVerifier, nextFee, independent} {
+		SetReviewer(cross(cur), member, true)
+	}
+	setTestActor(poster, now)
+	testing.SetOriginSend(coins)
+	SealWithChallenge(cross(cur), id, digest, now+60, 100)
+	setTestActor(worker, now)
+	SubmitWork(cross(cur), id, digest)
+	task := lookup(id)
+	if independentHolder(independent, task) {
+		t.Fatal("a single reviewer must not preempt a challengeable proposal")
+	}
+	setTestActor(testAdmin, now)
+	RecordHold(cross(cur), id, digest, digest)
+	SetOperators(cross(cur), newVerifier, nextFee)
+	if independentReviewer(testAdmin, task) || independentReviewer(newVerifier, task) ||
+		independentReviewer(nextFee, task) || !independentReviewer(independent, task) {
+		t.Fatal("original holder, rotated verifier and fee wallet must remain excluded")
+	}
+	before := banker.NewReadonlyBanker().GetCoins(nextFee).AmountOf("ugnot")
+	setTestActor(independent, now+1)
+	RecordVerdict(cross(cur), id, digest, digest, true, 100)
+	if !VerifyDelivery(id, digest, worker) || banker.NewReadonlyBanker().GetCoins(nextFee).AmountOf("ugnot")-before != 2 {
+		t.Fatal("an independent signer can settle with exact fees after rotation")
+	}
+	setTestActor(testAdmin, now+2)
+	SetOperators(cross(cur), testAdmin, testAdmin)
 }
 
 func TestVerifierQuorumAgreementConservesEscrow(cur realm, t *testing.T) {
@@ -271,6 +311,10 @@ func TestExactTeamSplitAndIndependentReview(cur realm, t *testing.T) {
 	SubmitWork(cross(cur), id, digest)
 	setTestActor(testAdmin, now)
 	RecordVerdict(cross(cur), id, digest, digest, true, 100)
+	if !VerifyDelivery(id, digest, worker) || VerifyDelivery(id, digest, partner) ||
+		VerifyDelivery(id, strings.Repeat("e", 64), worker) {
+		t.Fatal("only the settled submitter and exact verdict can attest delivery")
+	}
 	if b.GetCoins(worker).AmountOf("ugnot")-first != 501000 || b.GetCoins(partner).AmountOf("ugnot")-second != 479001 ||
 		b.GetCoins(testAdmin).AmountOf("ugnot")-fee != 20000 || b.GetCoins(realmAddr).AmountOf("ugnot") != 0 {
 		t.Fatal("team allocation must conserve every micro-GNOT")
@@ -310,6 +354,40 @@ func TestProjectMilestones(cur realm, t *testing.T) {
 		!strings.Contains(QueryMilestones(projectID), second) ||
 		!strings.Contains(Render("project/"+projectID), "980000 paid · 20000 fees · 1000000 refunded") {
 		t.Fatal("native project report must reflect the payout, fee and refund")
+	}
+}
+
+func TestParallelProjectConservationAtExpiry(cur realm, t *testing.T) {
+	now := time.Now().Unix()
+	projectID := strings.Repeat("14", 16)
+	first, second := strings.Repeat("15", 16), strings.Repeat("16", 16)
+	rule := strings.Repeat("17", 32)
+	plan := first + ":" + rule + ":" + number(now+120) + ":49," +
+		second + ":" + rule + ":" + number(now+60) + ":51"
+	realmAddr := chain.PackageAddress(packagePath)
+	b := banker.NewReadonlyBanker()
+	posterStart, workerStart := b.GetCoins(poster).AmountOf("ugnot"), b.GetCoins(worker).AmountOf("ugnot")
+	feeStart, realmStart := b.GetCoins(testAdmin).AmountOf("ugnot"), b.GetCoins(realmAddr).AmountOf("ugnot")
+	paidStart, feeTotal, refundTotal, lockedStart := paid, fees, refunded, locked
+	coins := chain.Coins{{Denom: "ugnot", Amount: 100}}
+	testing.IssueCoins(realmAddr, coins)
+	setTestActor(poster, now)
+	testing.SetOriginSend(coins)
+	SealProject(cross(cur), projectID, plan, false, false)
+	setTestActor(worker, now+59)
+	SubmitWork(cross(cur), second, rule)
+	setTestActor(testAdmin, now+60)
+	RecordVerdict(cross(cur), second, rule, rule, true, 70)
+	if !VerifyDelivery(second, rule, worker) || locked-lockedStart != 49 {
+		t.Fatal("independent second milestone must settle without releasing the first")
+	}
+	setTestActor(poster, now+120)
+	Reclaim(cross(cur), first)
+	if VerifyDelivery(first, rule, worker) || b.GetCoins(realmAddr).AmountOf("ugnot") != realmStart ||
+		b.GetCoins(poster).AmountOf("ugnot")-posterStart != 49 || b.GetCoins(testAdmin).AmountOf("ugnot")-feeStart != 1 ||
+		b.GetCoins(worker).AmountOf("ugnot")-workerStart != 50 || paid-paidStart != 50 || fees-feeTotal != 1 ||
+		refunded-refundTotal != 49 || locked != lockedStart {
+		t.Fatal("payout + rounded fee + expiry refund must conserve the complete milestone deposit")
 	}
 }
 

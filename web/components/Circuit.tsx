@@ -6,15 +6,15 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Activity, ArrowRight, ArrowUpRight, Flag, LockKeyhole, Plus, Radio, RefreshCw, Wallet } from "lucide-react";
 import { templates } from "@/lib/templates";
 import { workbenchDraftKey } from "@/lib/workbench";
-import { connectWallet, currentAccount, callRealm, signNote } from "@/lib/adena";
+import { checkFunds, connectWallet, currentAccount, callRealm, signNote, UnknownTransactionError } from "@/lib/adena";
 import { Telemetry, type Report } from "./Telemetry";
 import { DashboardHeader } from "./DashboardHeader";
 import type { VerifierQuorum } from "@/lib/quorum";
+import type { Panel, Workflow } from "@/lib/workflow";
 import {
   noteText,
   disputeText,
   disputePurpose,
-  requiredFunds,
   maxDeposit,
   type Funds,
   type Receipt,
@@ -92,7 +92,7 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const short = (s: string) => (s ? s.slice(0, 9) + "…" + s.slice(-5) : "—");
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(url, { cache: "no-store", ...init });
+  const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(20_000), ...init });
   const data = await response.json().catch(() => null);
   if (!response.ok) throw new Error(data?.error ?? "The request failed. Please try again.");
   if (data === null) throw new Error("The server returned an unreadable response. Please try again.");
@@ -222,7 +222,7 @@ export function Circuit() {
     const timer = window.setTimeout(() => {
       try {
         const raw = window.sessionStorage.getItem(recoveryKey);
-        if (raw) setRecovery(JSON.parse(raw) as Evidence);
+        setRecovery(raw ? JSON.parse(raw) as Evidence : null);
       } catch { /* Recovery remains available in memory. */ }
     });
     return () => window.clearTimeout(timer);
@@ -237,6 +237,7 @@ export function Circuit() {
     try {
       await work();
     } catch (error) {
+      setNotice("");
       setProblem((error as Error).message);
     } finally {
       inProgress.current = false;
@@ -245,14 +246,21 @@ export function Circuit() {
     }
   }
 
+  function remember(evidence: Evidence | null) {
+    setRecovery(evidence);
+    try {
+      if (evidence) window.sessionStorage.setItem(recoveryKey, JSON.stringify(evidence));
+      else window.sessionStorage.removeItem(recoveryKey);
+    } catch { /* Recovery remains available in this tab. */ }
+  }
+
   async function complete(evidence: Evidence) {
     let cause = "The chain has not confirmed the commitment yet.";
     for (let i = 0; i < 8; i++) {
       try {
         await publish(evidence);
-        setRecovery(null);
-        try { window.sessionStorage.removeItem(recoveryKey); } catch { /* Optional recovery storage. */ }
-        setNotice("Evidence published. Its hash matches the on-chain commitment.");
+        remember(null);
+        setNotice("Evidence published. Its hash matches the on-chain commitment." + (evidence.tx ? " Transaction " + evidence.tx : ""));
         return;
       } catch (error) {
         cause = (error as Error).message;
@@ -271,13 +279,34 @@ export function Circuit() {
   ) {
     if (!net || !address) throw new Error("Connect an Adena wallet first.");
     if (recovery) throw new Error("Finish publishing the pending transaction evidence first.");
-    const funds = await request<Funds>(`/api/circuit?funds=1&viewer=${address}`);
-    if (!Number.isSafeInteger(funds.balance) || !Number.isSafeInteger(funds.fee))
-      throw new Error("Wallet balance or gas price could not be checked.");
-    if (funds.balance < requiredFunds(funds, amount))
-      throw new Error(
-        `Insufficient GNOT. Allow ${gnot(requiredFunds(funds, amount))} GNOT including storage and gas reserves.`,
-      );
+    if (task && (task.participation || task.panelSize) &&
+      ["SubmitWork", "CancelBounty", "RecordVerdict"].includes(method)) {
+      const check = await request<{
+        workflow?: Workflow | null; panel?: Panel | null; now: number; network: CircuitNetwork;
+      }>(`/api/v2/workflows?id=${task.id}`);
+      const { workflow, panel, now } = check;
+      if ((task.participation && !workflow) || (task.panelSize && !panel) || !Number.isSafeInteger(now) ||
+        check.network.chainId !== net.chainId || check.network.realm !== net.realm)
+        throw new Error("The workflow could not be verified. Refresh the bounty before signing.");
+      const reserved = workflow && workflow.accepted && now < workflow.reservedUntil;
+      const teamReady = workflow && workflow.shares.length > 0 &&
+        workflow.shares.every(share => workflow.teamAccepted.includes(share.wallet));
+      if (method === "SubmitWork") {
+        if (panel?.members.some(member => member.wallet === address))
+          throw new Error("Members of the sealed review panel cannot submit work.");
+        if (workflow?.mode === "team" && (!teamReady || workflow.shares[0]?.wallet !== address))
+          throw new Error("All team members must accept their shares before the lead submits the work.");
+        if (workflow && ["selection", "invitation"].includes(workflow.mode) &&
+          (!reserved || workflow.selected !== address))
+          throw new Error("Accept an active assignment in Workflow Garage before submitting.");
+      }
+      if (method === "CancelBounty" && (reserved || teamReady))
+        throw new Error("This bounty has an active assignment or accepted team shares and cannot be cancelled.");
+      if (method === "RecordVerdict" && workflow?.revisions.at(-1)?.after === "" &&
+        (now < workflow.revisionUntil || args[3] === "true"))
+        throw new Error("A revision is pending. After its deadline only a rejection is allowed without resubmission.");
+    }
+    const funds = await checkFunds(net, address, amount);
     setPreview({
       funds,
       amount,
@@ -291,17 +320,17 @@ export function Circuit() {
     });
     setPreview(null);
     if (!accepted) throw new Error("Signature cancelled.");
-    const fresh = await request<Funds>(`/api/circuit?funds=1&viewer=${address}`);
-    if (fresh.fee !== funds.fee || fresh.balance < requiredFunds(fresh, amount))
-      throw new Error("Balance or fee changed. Review the transaction again.");
     setNotice("Confirm the transaction in Adena.");
-    const tx = await callRealm(net, address, method, args, amount);
-    if (tx && evidence) evidence.tx = tx;
-    setNotice("Searching for the confirmed transaction on Gno.land…");
+    if (evidence) remember(evidence);
+    const tx = await callRealm(net, address, method, args, amount, funds.fee).catch((error) => {
+      if (evidence && !(error instanceof UnknownTransactionError)) remember(null);
+      throw error;
+    });
+    setNotice(`Waiting for Gno.land confirmation of ${tx}…`);
     if (evidence) {
-      setRecovery(evidence);
-      try { window.sessionStorage.setItem(recoveryKey,JSON.stringify(evidence)); } catch { /* Optional recovery storage. */ }
-      await complete(evidence);
+      const sent = { ...evidence, tx };
+      remember(sent);
+      await complete(sent);
       return;
     }
     if (confirmed && id) {
@@ -309,8 +338,8 @@ export function Circuit() {
         try {
           const result = await request<State>(`/api/circuit?id=${id}`);
           if (result.task && confirmed(result.task)) {
-            if (tx) await publish({ action: "receipt", id, value: null, tx }).catch(() => null);
-            setNotice("Transaction confirmed on Gno.land.");
+            await publish({ action: "receipt", id, value: null, tx });
+            setNotice(`Transaction ${tx} confirmed on Gno.land.`);
             return;
           }
         } catch {
@@ -318,7 +347,7 @@ export function Circuit() {
         }
         await wait(1300);
       }
-      throw new Error("Refund confirmation is still pending. Check Adena before trying again.");
+      throw new Error(`Confirmation of ${tx} is still pending. Check Adena before trying again.`);
     }
   }
 
@@ -442,13 +471,15 @@ export function Circuit() {
     address !== task.poster &&
     address !== task.worker &&
     !isSealedVerifier &&
-    (!task.challenge || (address !== state.config?.verifier && address !== task.proposedSigner)) &&
-    (task.status === "SUBMITTED" && !task.quorumThreshold || task.status === "HELD" || task.status === "DISPUTED") &&
+    !task.teamShares?.some(share => share.wallet === address) &&
+    address !== state.config?.feeRecipient && address !== state.config?.verifier && address !== task.proposedSigner &&
+    (task.status === "SUBMITTED" && !task.quorumThreshold && !task.challenge ||
+      task.status === "HELD" || task.status === "DISPUTED" && !task.panelSize) &&
     now < task.deadline + (state.config?.grace ?? 0);
 
   return (
     <div className="wrap dashboard circuit-dashboard">
-      <dialog className="panel signing" ref={dialog} onClose={() => decision.current(false)}>
+      <dialog className="panel signing" aria-label="Review transaction" ref={dialog} onClose={() => decision.current(false)}>
         {preview && (
           <div className="detail">
             <div className="eyebrow">
@@ -535,7 +566,7 @@ export function Circuit() {
         </Link>
       </nav>
       <div className="wallet-help">
-        <a href="https://adena.app/">Get Adena ↗</a> {!readOnly && <a href="https://faucet.gno.land/">Get test GNOT ↗</a>}
+        <a href="https://adena.app/">Get Adena ↗</a> {walletChain === "onyx-1" && <a href="https://faucet.gno.land/">Get test GNOT ↗</a>}
         {net?.realm && net.explorer && (
           <a href={net.explorer + "/" + net.realm.replace("gno.land/", "")}>View realm ↗</a>
         )}
@@ -567,9 +598,18 @@ export function Circuit() {
         </p>
       )}
       {recovery && (
-        <button className="button outline" disabled={busy} onClick={() => void action(() => complete(recovery))}>
-          Retry publishing evidence <RefreshCw size={15} />
-        </button>
+        <section className="panel form">
+          <p>Pending evidence for <Link href={`/circuit?id=${recovery.id}`}>{recovery.id}</Link>. Retrying publication will never sign another transaction.</p>
+          {recovery.tx && <code>{recovery.tx}</code>}
+          <div className="actions">
+            <button className="button outline" disabled={busy} onClick={() => void action(() => complete(recovery))}>
+              Retry publishing evidence <RefreshCw size={15} />
+            </button>
+            <button className="button outline" disabled={busy} onClick={() => {
+              if (window.confirm("Have you checked that this transaction failed or that its evidence is already published? This removes your local recovery copy.")) remember(null);
+            }}>Clear local copy</button>
+          </div>
+        </section>
       )}
       {!state && !loadError && (
         <p role="status" className="message">
@@ -582,7 +622,7 @@ export function Circuit() {
           <div role="status">
             <h2 id="realm-notice-title">{state.awaitingApproval ? "Awaiting package approval" : "Realm unavailable"}</h2>
             <p>{state.awaitingApproval
-              ? "The Onyx realm is uploaded. Bounty transactions open when Onyx activates it."
+              ? `The realm on ${net?.chainId} is awaiting activation.`
               : state.realmStatus === "rejected" ? "The deployment was rejected or is no longer eligible for approval."
                 : state.realmStatus === "unavailable" ? "The configured RPC could not verify the realm."
                 : "The escrow realm path or network needs configuration."}</p>
@@ -888,11 +928,14 @@ export function Circuit() {
             {task.verdictHash && (
               <>
                 <h3>
-                  {task.method === "human" ? "Human" : "AI"} verdict ·{" "}
+                  {task.method === "panel" ? "Reviewer panel" : task.method === "quorum" ? "Verifier quorum" :
+                    task.method === "human" ? "Human" : "AI"} verdict ·{" "}
                   {task.status === "SETTLED" ? "Approved" : "Rejected"}
                 </h3>
-                <p>{task.verdict?.summary ?? "The public verdict text is awaiting publication."}</p>
-                {task.verdict && (
+                {task.method === "panel" || task.method === "quorum"
+                  ? <Link href={`/proof/${task.id}`}>Inspect the committed votes and evidence</Link>
+                  : <p>{task.verdict?.summary ?? "The public verdict text is awaiting publication."}</p>}
+                {task.verdict?.clauses && (
                   <ol>
                     {task.verdict.clauses.map((c) => (
                       <li key={c.index}>
@@ -946,7 +989,7 @@ export function Circuit() {
             )}
             {!state.receipts.length && <small>Waiting for the block index.</small>}
             {state.receipts.map((r) => (
-              <div key={r.method}>
+              <div key={r.hash}>
                 <Link scroll={false} href={link("tx", r.hash)}>
                   Explore {r.method} · Block {r.height}
                 </Link>
@@ -965,6 +1008,10 @@ export function Circuit() {
           {!readOnly && task.status === "OPEN" && now < task.deadline && address !== task.poster && !isSealedVerifier && (
             <form className="panel form" onSubmit={submit}>
               <h2>Submit work</h2>
+              {task.participation && task.participation !== "open" && <p>
+                {task.participation === "team" ? "Confirm the payout shares with your team" : "Check your assigned wallet and reservation"} in{" "}
+                <Link href={`/workflows?id=${task.id}`}>Workflow Garage</Link> before signing.
+              </p>}
               <label>
                 Deliverable and evidence
                 <small>This text is public. Include the actual evidence the verifier needs.</small>
@@ -1130,6 +1177,7 @@ export function Circuit() {
               {task.disputeHash && <Digest label="Dispute commitment" value={task.disputeHash} />}
               {task.disputeReason && <p>{task.disputeReason}</p>}
               {task.status === "DISPUTED" && <p>Escrow stays locked during independent review.</p>}
+              {task.status === "PROPOSED" && <p>Escrow stays locked until a verdict is finalized.</p>}
               {!readOnly && task.status === "PROPOSED" && now >= (task.challengeUntil ?? Infinity) && (
                 <button className="button primary" disabled={busy || !address} onClick={() => void action(() =>
                   transact("FinalizeVerdict", [task.id, task.proposedHash!], 0, undefined, t => t.status === "SETTLED" || t.status === "REFUNDED"))}>

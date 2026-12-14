@@ -1,8 +1,9 @@
 import { writeFile } from "node:fs/promises";
-import { addressPattern, idPattern, matchesRubric, matchesSubmission } from "../lib/circuit";
+import { addressPattern, idPattern } from "../lib/circuit";
 import { hashVerdictHex } from "../lib/hash";
 import { quorumPolicy, verifierAssessmentSchema } from "../lib/quorum";
-import { chainTime, getTask, getVerifierQuorum, network } from "../lib/server/chain";
+import { readBoundedJson } from "../lib/server/bounded-json";
+import { checkEvidence, currentAssignment, verifierNetwork } from "../lib/server/verification-policy-vote";
 import { runVerification, verificationPolicy } from "../lib/server/verification-policy";
 import { judgeConfigured } from "../lib/verifier";
 import { criterionKind } from "../lib/v2-evidence";
@@ -18,20 +19,15 @@ async function main() {
   async function read(path: string) {
     const response = await fetch(url.origin + path, { redirect: "error", signal: AbortSignal.timeout(15000) });
     if (!response.ok) throw new Error(`Application returned HTTP ${response.status}.`);
-    return response.json();
+    const body = await readBoundedJson(response, 512_000);
+    if (!body.ok) throw new Error("Invalid application response.");
+    return body.value;
   }
-  const [snapshot, task, quorum, now] = await Promise.all([
-    read("/api/circuit?id=" + id), getTask(id), getVerifierQuorum(id), chainTime(),
+  const net = verifierNetwork(false);
+  const [snapshot, { task }] = await Promise.all([
+    read("/api/circuit?id=" + id), currentAssignment(net, id, wallet),
   ]);
-  const net = network();
-  if (snapshot.network?.realm !== net.realm || snapshot.network?.chainId !== net.chainId)
-    throw new Error("Set RUBRIC_CHAIN_ID, RUBRIC_RPC and RUBRIC_REALM for the exact application realm.");
-  if (task?.status !== "SUBMITTED" || !quorum || quorum.referable || !quorum.members.includes(wallet) ||
-    quorum.votes.some(vote => vote.verifier === wallet) || quorum.voteUntil <= now)
-    throw new Error("This wallet has no current uncast vote for the submission.");
-  const { rubric, submission } = snapshot.task ?? {};
-  if (!matchesRubric(task, rubric) || !matchesSubmission(task, submission))
-    throw new Error("Publish the rubric and submission that match the on-chain commitments first.");
+  const { rubric, submission } = checkEvidence(net, task, snapshot);
   const usesModel = rubric.clauses.some((clause: string) => criterionKind(clause) === "semantic");
   if (usesModel && !judgeConfigured("gemini")) throw new Error("A separately operated Gemini key is required for semantic criteria.");
   const result = await runVerification(rubric, { content: submission, workerAddress: task.worker }, { provider: "gemini" });

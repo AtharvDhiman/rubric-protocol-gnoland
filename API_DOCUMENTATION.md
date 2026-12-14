@@ -43,3 +43,17 @@ The sample uses a format-only ID. The live write returns a task record only when
 `RubricClient.proof(id)` returns the bundle, the commitment checks and the signature checks for its `reviewActivity`. Bundles include up to 20 recent signed hold notes and both parties' signed review requests when present. The signature binds the signer, realm, submission and signing origin. Chain receipts establish the escrow decision. To recover missing public evidence, send `{action:"recover", id, value:bundle.evidence}` with the commitment values that match the configured live realm.
 
 For public GitHub work the submission can include `GitHub pull request: https://github.com/owner/repo/pull/123` on its own line. Use the editable GitHub template to bind the target repository and issue in the sealed rubric. The supported check formats are `GitHub merged pull request: owner/repo`, `GitHub closes issue: owner/repo#123`, `GitHub passing checks: owner/repo` and `GitHub changed file: owner/repo path/to/file`.
+
+## Candidate API boundaries
+
+| Endpoint | Behavior |
+| --- | --- |
+| `GET /api/circuit?funds=1&viewer=…` | Returns balance and current fee in ugnot with chain ID and realm. Signing remains disabled on mainnet. |
+| `POST /api/v2/agents/jobs` | Same-origin authenticated enqueue, claim or execute. Use a 32-character lowercase hex task ID. A scheduled execution needs both job ID and lease token. A ready response contains unsigned SubmitWork arguments. |
+| `POST /api/v2/verifiers` | Sign in for registration, heartbeat, claim, release or vote preparation. A prepared assessment has no on-chain effect. |
+| `POST /api/v2/quorum` | Publishes a report against a matching confirmed vote. Receipt indexing may lag independently. |
+| `POST /api/v2/ai/providers` | Deterministic comparison is public. Other comparisons require signed session, matching origin, consent, configured provider and available quota. |
+| `/api/v2/evidence/manifests` | See [privacy and import rules](docs/EVIDENCE_AVAILABILITY.md). |
+| `POST /api/v2/github/subscriptions` | A subscription belongs to its registering wallet. It confers no GitHub account or repository ownership. |
+
+HTTP 409 can indicate stale state or a conflicting claim. Read the current state before a retry. Prepared arguments, queued jobs and successful HTTP calls alone cannot prove settlement.

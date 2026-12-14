@@ -24,7 +24,11 @@ export class ProviderCircuitBreaker {
   }
 
   allowRequest(providerKey: string): boolean {
-    return this.status(providerKey).state !== "open";
+    const entry = this.states.get(providerKey);
+    if (!entry || entry.state === "closed") return true;
+    if (entry.state === "half-open" || this.status(providerKey).state === "open") return false;
+    entry.state = "half-open";
+    return true;
   }
 
   recordSuccess(providerKey: string): void {

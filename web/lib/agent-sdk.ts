@@ -1,4 +1,5 @@
-import { addressPattern, idPattern, parseSubmission, transactionHash, type CircuitNetwork, type Stats, type TaskView } from "./circuit";
+import { rpcOrigins } from "./server/rpc";
+import { addressPattern, idPattern, matchesRubric, parseRubric, parseSubmission, transactionHash, type CircuitNetwork, type Stats, type TaskView } from "./circuit";
 import { hashSubmissionHex } from "./hash";
 import { parseBundle, verifyBundle, verifyChainReference, verifyReviewActivity, type ProofBundle } from "./proof";
 import { checkJsonCriterion, criterionKind } from "./v2-evidence";
@@ -44,6 +45,7 @@ export class RubricClient {
     options: { timeoutMs?: number; maxRetries?: number } = {},
   ) {
     const url = new URL(origin);
+    if (url.username || url.password) throw new Error("Use a credential-free origin.");
     const loopback = ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname);
     if (url.protocol !== "https:" && !(url.protocol === "http:" && loopback))
       throw new Error("Use HTTPS or the local validator application.");
@@ -121,7 +123,7 @@ export class RubricClient {
     if (!idPattern.test(id)) throw new Error("Invalid bounty ID.");
     const data = await this.request<{ proof: unknown }>("/api/proof?id=" + id);
     const bundle = parseBundle(data.proof);
-    if (!bundle) throw new Error("Unrecognized proof bundle.");
+    if (!bundle || bundle.task.id !== id) throw new Error("Unrecognized proof bundle.");
     return { bundle, checks: verifyBundle(bundle), reviewActivity: verifyReviewActivity(bundle) };
   }
 
@@ -189,7 +191,8 @@ export class RubricClient {
 
   private async prepareBoundedTask(adapter: "json" | "csv" | "literal", id: string, input: string) {
     const { task, ready } = await this.status(id);
-    if (!ready || task?.status !== "OPEN" || !task.rubric?.clauses.length ||
+    if (!ready || task?.id !== id || task.status !== "OPEN" || !task.rubric?.clauses.length ||
+      !matchesRubric(task, parseRubric(task.rubric)) ||
       !task.rubric.clauses.every(clause => criterionKind(clause) === adapter))
       throw new Error(`The bounty does not expose an open ${adapter}-only rubric.`);
     const prepared = prepareAgentSubmission(id, input);
@@ -230,11 +233,15 @@ export class RubricClient {
   async submit(id: string, input: string, wallet: AgentWallet) {
     const { args, content } = prepareAgentSubmission(id, input);
     const { ready, network, task } = await this.status(id);
-    if (!ready || !["dev", "onyx-1"].includes(network.chainId) || task?.status !== "OPEN")
+    if (ready !== true || !["dev", "onyx-1"].includes(network.chainId) || task?.id !== id || task.status !== "OPEN" ||
+      !matchesRubric(task, parseRubric(task.rubric)) || !/^gno\.land\/r\/[a-z0-9][a-z0-9_]*(?:\/[a-z][a-z0-9_]*)+$/.test(network.realm))
       throw new Error("This testnet bounty is unavailable for submission.");
+    rpcOrigins(network.chainId, network.rpc);
     // The wallet adapter must obtain approval or enforce the caller's bounded policy.
     const receipt = await wallet.submit({ network, method: "SubmitWork", args, amount: 0 });
-    return { id, content, hash: args[1], transactionHash: transactionHash(receipt) };
+    const tx = transactionHash(receipt);
+    if (!tx) throw new Error("No valid transaction hash. Check the chain before retrying.");
+    return { id, content, hash: args[1], transactionHash: tx };
   }
 
   getVerifierOverview(wallet?: string) {

@@ -1,8 +1,8 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { addressPattern, parseRubric, toUgnot, type CircuitNetwork, type RealmConfig } from "@/lib/circuit";
-import { callRealm } from "@/lib/adena";
+import { gnot, maxDeposit, parseRubric, toUgnot, type CircuitNetwork, type RealmConfig } from "@/lib/circuit";
+import { callRealm, checkFunds, UnknownTransactionError, validGnoAddress } from "@/lib/adena";
 import { categories, hashRubricHex } from "@/lib/hash";
 import { requestJson } from "@/lib/wallet-web";
 
@@ -33,6 +33,9 @@ export function WorkflowFunding({
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const project = mode === "milestones";
+  const recoveryKey = `rubric.workflow-recovery:${network.chainId}:${network.realm}:${wallet}`;
+  const independent = (account: string) => validGnoAddress(account) &&
+    ![wallet, config.feeRecipient, config.verifier].includes(account);
 
   async function fund(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -43,7 +46,10 @@ export function WorkflowFunding({
     const value = (key: string) => String(fields.get(key) ?? "").trim();
     const id = newId();
     let transaction: string | undefined;
+    let saved = false;
     try {
+      if (localStorage.getItem(recoveryKey))
+        throw new Error("A previous funding request is unresolved. Recover its criteria or check the transaction before clearing the saved copy.");
       const length = project ? count : 1;
       const milestones = Array.from({ length }, (_, i) => {
         const rubric = parseRubric({ title: value(`title-${i}`), category: value("category"), clauses: value(`criteria-${i}`).split("\n") });
@@ -66,7 +72,7 @@ export function WorkflowFunding({
         args = [id, plan, String(fields.has("sequential")), String(fields.has("challenge"))];
       } else if (mode === "quorum") {
         const members = value("verifiers").split(/[,\s]+/).filter(Boolean);
-        if (!quorumAvailable || members.length !== 3 || members.some(member => !addressPattern.test(member)) ||
+        if (!quorumAvailable || members.length !== 3 || members.some(member => !independent(member) || member === config.admin) ||
           new Set(members).size !== 3) throw new Error("Provide three distinct registered verifier wallets.");
         method = "SealWithQuorum";
         args.push(members.join(","), value("threshold"), String(Number(value("window")) * 3600));
@@ -75,7 +81,7 @@ export function WorkflowFunding({
         const members = value("reviewers").split(/[,\s]+/).filter(Boolean);
         const quorum = Number(value("quorum"));
         if (members.length < 3 || members.length > 5 || quorum <= members.length / 2 || quorum > members.length ||
-          !Number.isInteger(quorum) || members.some(member => !addressPattern.test(member)) || new Set(members).size !== members.length)
+          !Number.isInteger(quorum) || members.some(member => !independent(member)) || new Set(members).size !== members.length)
           throw new Error("Choose three to five valid reviewer wallets and a majority quorum.");
         args.push(members.join(","), String(quorum));
       } else {
@@ -86,7 +92,7 @@ export function WorkflowFunding({
         const shares = mode === "team" ? value("shares").split("\n").filter(row => row.trim()).map(row => {
           const [account, amount, extra] = row.trim().split(/\s+/);
           const ugnot = toUgnot(amount ?? "");
-          if (!addressPattern.test(account) || !ugnot || extra) throw new Error("Enter one wallet and GNOT amount per share.");
+          if (!independent(account) || !ugnot || extra) throw new Error("Enter one eligible worker wallet and GNOT amount per share.");
           return { account, ugnot };
         }) : [];
         if (mode === "team" && (shares.length < 2 || shares.length > 5 ||
@@ -96,13 +102,23 @@ export function WorkflowFunding({
         args.push(mode, String(revisions), String(until), revisions ? value("revisionReasons") : "",
           shares.map(part => `${part.account}:${part.ugnot}`).join(","));
       }
-      // Retain recovery material before opening the wallet. A successful tx and failed mirror upload can be retried.
-      localStorage.setItem("rubric.workflow-recovery", JSON.stringify({ id, project, milestones }));
-      transaction = await callRealm(network, wallet, method, args, total);
+      const funds = await checkFunds(network, wallet, total);
+      if (!window.confirm(`Fund ${length} ${length === 1 ? "bounty" : "milestones"} on ${network.chainId}?\n${network.realm}\nEscrow ${gnot(total)} GNOT · Gas reserve ${gnot(funds.fee)} GNOT · Storage cap ${gnot(maxDeposit)} GNOT\nConfirm the final fee in Adena.`))
+        throw new Error("Funding cancelled.");
+      // Only this account and realm can pick up this draft. Never sign again during recovery.
+      localStorage.setItem(recoveryKey, JSON.stringify({ id, project, milestones }));
+      saved = true;
+      setMessage("Review the escrow transaction in Adena.");
+      transaction = await callRealm(network, wallet, method, args, total, funds.fee);
+      localStorage.setItem(recoveryKey, JSON.stringify({ id, project, milestones, transaction }));
+      setMessage(`Checking transaction ${transaction} and publishing the criteria…`);
       for (const entry of milestones)
         await publishCircuit({ action: "rubric", id: entry.id, value: entry.rubric, tx: transaction });
-      onFunded(id, project, "Escrow confirmed and criteria published.");
+      localStorage.removeItem(recoveryKey);
+      setMessage("");
+      onFunded(id, project, `Escrow confirmed and criteria published. Transaction ${transaction}`);
     } catch (error) {
+      if (saved && !transaction && !(error instanceof UnknownTransactionError)) localStorage.removeItem(recoveryKey);
       const issue = error instanceof Error ? error.message : "Funding could not be completed.";
       setMessage(transaction ? `${issue} Transaction ${transaction} was sent for ${id}. Recover the saved criteria before trying to fund again.` : issue);
     } finally {
@@ -114,9 +130,12 @@ export function WorkflowFunding({
     if (busy) return;
     setBusy(true);
     try {
-      const previous = JSON.parse(localStorage.getItem("rubric.workflow-recovery") || "null");
+      const previous = JSON.parse(localStorage.getItem(recoveryKey) || "null");
       if (!previous) throw new Error("No saved funding draft is available on this device.");
-      for (const item of previous.milestones) await publishCircuit({ action: "rubric", id: item.id, value: item.rubric });
+      for (const item of previous.milestones)
+        await publishCircuit({ action: "rubric", id: item.id, value: item.rubric, tx: previous.transaction });
+      localStorage.removeItem(recoveryKey);
+      setMessage("");
       onFunded(previous.id, previous.project, "Recovered criteria matching the confirmed on-chain commitments.");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Could not recover the criteria.");
@@ -169,7 +188,29 @@ export function WorkflowFunding({
       </details>}
       <button type="submit" className="button primary" disabled={busy || config.paused}>{busy ? "Waiting for confirmation…" : "Approve terms and fund in Adena"}</button>
     </form>
-    <button type="button" className="button outline" disabled={busy} onClick={restore}>Recover saved criteria</button>
+    <details>
+      <summary>Recover saved criteria</summary>
+      <p>Restore a confirmed bounty without another signature. Older drafts can be exported for manual recovery on the bounty page.</p>
+      <div className="actions">
+        <button type="button" className="button outline" disabled={busy} onClick={restore}>Publish saved criteria</button>
+        <button type="button" className="button outline" disabled={busy} onClick={() => {
+          const saved = localStorage.getItem(recoveryKey) ?? localStorage.getItem("rubric.workflow-recovery");
+          if (!saved) { setMessage("No saved draft is available on this device."); return; }
+          const link = document.createElement("a");
+          const url = URL.createObjectURL(new Blob([saved], { type: "application/json" }));
+          link.href = url;
+          link.download = "rubric-recovery.json";
+          link.click();
+          window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+        }}>Download backup</button>
+        <button type="button" className="button outline" disabled={busy} onClick={() => {
+          if (window.confirm("Have you confirmed the transaction failed or backed up the criteria? This clears the recovery copy for this wallet and realm.")) {
+            localStorage.removeItem(recoveryKey);
+            setMessage("Local recovery copy cleared.");
+          }
+        }}>Clear local draft</button>
+      </div>
+    </details>
     <p role="status">{message}</p>
   </section>;
 }

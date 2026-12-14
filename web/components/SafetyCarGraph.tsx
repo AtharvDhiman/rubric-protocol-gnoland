@@ -258,7 +258,8 @@ export function SafetyCarGraph() {
           <svg
             className="graph-svg"
             viewBox="0 0 840 460"
-            role="img"
+            role="group"
+            aria-busy={!data && !notice}
             aria-label="Wallet relationship graph showing creators, workers, reviewers, verifiers, and agent transactions"
           >
             <g transform={`translate(${pan.x} ${pan.y}) scale(${zoom})`}>
@@ -274,6 +275,16 @@ export function SafetyCarGraph() {
                       y1={from.y}
                       x2={to.x}
                       y2={to.y}
+                      tabIndex={0}
+                      role="button"
+                      aria-pressed={active}
+                      aria-label={`Inspect ${edge.type} from ${edge.source} to ${edge.target}`}
+                      onKeyDown={event => {
+                        if (event.key !== "Enter" && event.key !== " ") return;
+                        event.preventDefault();
+                        setSelectedEdgeId(edge.id);
+                        setSelectedNodeId(null);
+                      }}
                       stroke={edgeColors[edge.type]}
                       strokeWidth={active ? 3.5 : 1.8}
                       strokeOpacity={active ? 1 : 0.65}
@@ -302,6 +313,7 @@ export function SafetyCarGraph() {
                     }}
                     tabIndex={0}
                     role="button"
+                    aria-pressed={isSelected}
                     aria-label={`Inspect wallet ${node.id}`}
                     onKeyDown={(e) => {
                       if (e.key === "Enter" || e.key === " ") {

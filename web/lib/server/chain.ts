@@ -21,7 +21,8 @@ export function network(): CircuitNetwork {
     chainId,
     rpc: process.env.RUBRIC_RPC ?? (chainId === "gnoland-1" ? mainnetRPC : onyxRPC),
     realm: process.env.RUBRIC_REALM ?? "",
-    explorer: process.env.RUBRIC_EXPLORER ?? (chainId === "gnoland-1" ? "https://gno.land" : "https://onyx.testnets.gno.land"),
+    explorer: process.env.RUBRIC_EXPLORER ?? (chainId === "dev" ? process.env.RUBRIC_RPC ?? "" :
+      chainId === "gnoland-1" ? "https://gno.land" : "https://onyx.testnets.gno.land"),
   };
 }
 
@@ -75,8 +76,16 @@ const render = <T>(key: string, schema: z.ZodType<T>) =>
 export type RealmState = "active" | "pending" | "rejected" | "unavailable" | "misconfigured";
 
 export async function realmStatus(): Promise<RealmState> {
-  const { realm, chainId } = network();
+  const { realm, chainId, explorer, rpc } = network();
   if (!realmPath.test(realm)) return "misconfigured";
+  try {
+    rpcOrigins(chainId, rpc);
+    if (chainId === "dev") rpcOrigins(chainId, explorer);
+    else if (explorer.replace(/\/$/, "") !== (chainId === "gnoland-1" ? "https://gno.land" : "https://onyx.testnets.gno.land"))
+      return "misconfigured";
+  } catch {
+    return "misconfigured";
+  }
   if (chainId === "dev") return await getSettings().then(() => "active", () => "unavailable");
   if (chainId !== "onyx-1" && chainId !== "gnoland-1") return "misconfigured";
   try {

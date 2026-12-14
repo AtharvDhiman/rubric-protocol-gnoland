@@ -5,6 +5,9 @@ import * as z from "zod/v4";
 import {
   ANTHROPIC_MODEL,
   GEMINI_MODEL,
+  JUDGE_TIMEOUT_MS as DEFAULT_TIMEOUT_MS,
+  geminiRefused,
+  withDeadline,
   JudgePayloadSchema,
   stripCodeFence,
   SYSTEM_PROMPT,
@@ -64,7 +67,6 @@ export interface AIProviderAdapter {
   }): Promise<VisionAnalysisResult>;
 }
 
-const DEFAULT_TIMEOUT_MS = Number(process.env.JUDGE_TIMEOUT_MS ?? 45_000);
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
 
 export function assertSafeEndpointUrl(raw: string): URL {
@@ -87,22 +89,6 @@ function summarizeEndpoint(raw: string | undefined, fallback: string): string {
   } catch {
     return "invalid-endpoint";
   }
-}
-
-function withDeadline<T>(promise: Promise<T>, ms: number): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`The provider did not respond within ${ms}ms.`)), ms);
-    promise.then(
-      (value) => {
-        clearTimeout(timer);
-        resolve(value);
-      },
-      (error) => {
-        clearTimeout(timer);
-        reject(error);
-      },
-    );
-  });
 }
 
 function parseJsonResponse(text: string | undefined): JudgeResponse {
@@ -167,6 +153,7 @@ export function createGeminiAdapter(env: Record<string, string | undefined> = pr
         }),
         timeoutMs,
       );
+      if (geminiRefused(response)) return { kind: "refused" };
       return parseJsonResponse(response.text);
     },
     async analyzeImage({ mimeType, base64Data, prompt, timeoutMs = 20_000 }) {
@@ -195,6 +182,7 @@ export function createGeminiAdapter(env: Record<string, string | undefined> = pr
         }),
         timeoutMs,
       );
+      if (geminiRefused(response)) throw new Error("Gemini declined image analysis.");
       const text = response.text;
       if (!text) throw new Error("Gemini vision returned empty output.");
       const parsed = VisionSchema.parse(JSON.parse(stripCodeFence(text)));
@@ -274,7 +262,7 @@ export function createOpenAICompatibleAdapter(
           latencyMs,
           detail: res.ok ? `Endpoint reachable (HTTP ${res.status}).` : `Health probe returned HTTP ${res.status}.`,
         };
-      } catch (err) {
+      } catch {
         return {
           id: "openai-compatible",
           label: "OpenAI-Compatible Endpoint",
@@ -285,7 +273,7 @@ export function createOpenAICompatibleAdapter(
           capabilities: { structuredGeneration: true, semanticAssessment: true, imageAnalysis: false, localExecution: false },
           endpointSummary,
           latencyMs: Date.now() - start,
-          detail: err instanceof Error ? err.message : "Endpoint unreachable.",
+          detail: "Endpoint unreachable.",
         };
       }
     },
@@ -320,9 +308,9 @@ export function createOpenAICompatibleAdapter(
         err.status = res.status;
         throw err;
       }
-      const data = await res.json() as { choices?: { message?: { content?: string; refusal?: string } }[] };
+      const data = await res.json() as { choices?: { finish_reason?: string; message?: { content?: string; refusal?: string } }[] };
       const message = data.choices?.[0]?.message;
-      if (message?.refusal) return { kind: "refused" };
+      if (message?.refusal || data.choices?.[0]?.finish_reason === "content_filter") return { kind: "refused" };
       return parseJsonResponse(message?.content);
     },
   };
@@ -485,7 +473,7 @@ export function createAnthropicAdapter(
         thinking: { type: "adaptive" },
         messages: [{ role: "user", content: req.userMessage }],
         output_config: { format: zodOutputFormat(JudgePayloadSchema), effort: "high" },
-      });
+      }, { timeout: req.timeoutMs ?? DEFAULT_TIMEOUT_MS, maxRetries: 0 });
       if (response.stop_reason === "refusal") return { kind: "refused" };
       if (!response.parsed_output) return { kind: "unusable", reason: "Anthropic response did not match schema." };
       return { kind: "ok", value: response.parsed_output };

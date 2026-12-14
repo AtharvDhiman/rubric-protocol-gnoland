@@ -1,4 +1,6 @@
-export async function readBoundedBytes(request: Request, maxBytes: number) {
+type IncomingBody = Pick<Request, "headers" | "body">;
+
+export async function readBoundedBytes(request: IncomingBody, maxBytes: number) {
   const declared = request.headers.get("content-length");
   if (declared && Number(declared) > maxBytes) return { ok: false, status: 413 } as const;
   const reader = request.body?.getReader();
@@ -30,7 +32,7 @@ export async function readBoundedBytes(request: Request, maxBytes: number) {
   }
 }
 
-export async function readBoundedJson(request: Request, maxBytes: number) {
+export async function readBoundedJson(request: IncomingBody, maxBytes: number) {
   const bytes = await readBoundedBytes(request, maxBytes);
   if (!bytes.ok) return bytes;
   try {

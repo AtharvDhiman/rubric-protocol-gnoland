@@ -65,8 +65,19 @@ async function main() {
 
   const poster = await account("poster"), worker = await account("worker"), reviewer = await account("reviewer");
   const first = await account("first"), second = await account("second"), third = await account("third");
+  const verifier = await account("operator"), fee = await account("fees");
+  await call(admin, "SetLimits", ["50000000", "true"]);
+  await call(admin, "SetOperators", [verifier.address, fee.address]);
   await call(admin, "SetReviewer", [reviewer.address, "true"]);
   for (const member of [first, second, third]) await call(admin, "SetQuorumVerifier", [member.address, "true"]);
+  const checkRoles = (stage: "configured" | "open") => promisify(execFile)(process.execPath, [
+    "--import", "tsx", "scripts/verify-realm.mts", stage, config.admin, verifier.address, fee.address, reviewer.address,
+    first.address, second.address, third.address,
+  ]);
+  await checkRoles("configured");
+  await call(admin, "SetLimits", ["50000000", "false"]);
+  await checkRoles("open");
+  await call(admin, "SetOperators", [config.verifier, config.feeRecipient]);
   const publish = (action: string, id: string, value: unknown, tx: string, address?: string) =>
     json("/api/circuit", { action, id, value, tx, address });
   const quorum = async (id: string) => (await json<{ quorum: VerifierQuorum }>("/api/v2/quorum?id=" + id)).quorum;

@@ -1,15 +1,16 @@
 import * as z from "zod";
-import { addressPattern, hashPattern } from "@/lib/circuit";
+import { addressPattern, idPattern, matchesRubric, maxSubmission, parseSubmission } from "@/lib/circuit";
 import {
   AGENT_CAPABILITIES,
+  logPipeline,
   matchBountyToCapabilities,
   runBoundedAgentPipeline,
 } from "@/lib/agents/pipeline";
 import { readBoundedJson } from "@/lib/server/bounded-json";
-import { scope } from "@/lib/server/chain";
+import { chainTime, getTask, scope } from "@/lib/server/chain";
 import { throttle } from "@/lib/server/request-policy";
 import { currentWalletSession, sessionMutationError } from "@/lib/server/session";
-import { readEvidence, taskPage } from "@/lib/server/storage";
+import { dbFirst, readEvidence, taskPage, withDbTransaction } from "@/lib/server/storage";
 import {
   agentPerformanceMetrics,
   claimAgentJob,
@@ -29,7 +30,7 @@ const capEnum = z.enum(AGENT_CAPABILITIES);
 const postSchema = z.discriminatedUnion("action", [
   z.strictObject({
     action: z.literal("enqueue"),
-    task: z.string().regex(hashPattern),
+    task: z.string().regex(idPattern),
     capability: capEnum,
     priority: z.number().int().min(0).max(10).optional(),
     deadlineMinutes: z.number().int().min(5).max(1440).optional(),
@@ -41,11 +42,11 @@ const postSchema = z.discriminatedUnion("action", [
   }),
   z.strictObject({
     action: z.literal("execute"),
-    task: z.string().regex(hashPattern),
+    task: z.string().regex(idPattern),
     capability: capEnum,
-    evidenceText: z.string().min(1).max(64_000),
-    jobId: z.string().max(64).optional(),
-    leaseToken: z.string().max(64).optional(),
+    evidenceText: z.string().min(1).max(maxSubmission),
+    jobId: z.string().regex(idPattern).optional(),
+    leaseToken: z.uuid().optional(),
   }),
   z.strictObject({
     action: z.literal("recover"),
@@ -63,7 +64,6 @@ export async function GET(request: Request) {
 
   try {
     const key = scope();
-    await recoverStaleAgentJobs(key);
     const [jobs, executions, performance, openPage] = await Promise.all([
       listAgentJobs(key, walletParam || undefined),
       listAgentExecutions(key, walletParam || undefined),
@@ -118,6 +118,16 @@ export async function POST(request: Request) {
       return reply({ recovered });
     }
 
+    if (parsed.data.action === "claim") {
+      await recoverStaleAgentJobs(key);
+      const leased = await claimAgentJob(key, session.wallet, parsed.data.capability);
+      return reply({ claimed: Boolean(leased), job: leased });
+    }
+
+    const [record, now] = await Promise.all([getTask(parsed.data.task), chainTime()]);
+    if (!record || record.id !== parsed.data.task || record.status !== "OPEN" || record.deadline <= now)
+      return reply({ error: "This bounty is unavailable or closed." }, 409);
+    if (record.poster === session.wallet) return reply({ error: "Use a worker wallet for this bounty." }, 403);
     if (parsed.data.action === "enqueue") {
       const deadlineAt = Date.now() + (parsed.data.deadlineMinutes ?? 120) * 60_000;
       const id = await enqueueAgentJob(key, {
@@ -131,19 +141,18 @@ export async function POST(request: Request) {
       return reply({ enqueued: Boolean(id), jobId: id }, 201);
     }
 
-    if (parsed.data.action === "claim") {
-      await recoverStaleAgentJobs(key);
-      const leased = await claimAgentJob(key, session.wallet, parsed.data.capability);
-      return reply({ claimed: Boolean(leased), job: leased });
-    }
-
     // execute
     const { task, capability, evidenceText, jobId, leaseToken } = parsed.data;
-    const open = await taskPage(key, { search: task, limit: 1 });
-    const record = open.tasks.find((t) => t.id === task);
-    if (!record) return reply({ error: "Bounty task not found in local index." }, 404);
+    if (!parseSubmission(evidenceText)) return reply({ error: "Enter work to evaluate." }, 400);
+    if (jobId || leaseToken) {
+      if (!jobId || !leaseToken || !await dbFirst(
+        `SELECT 1 FROM agent_jobs WHERE scope=? AND id=? AND task=? AND agent_wallet=? AND capability=?
+         AND status='running' AND lease_token=? AND lease_until>? AND deadline_at>?`,
+        key, jobId, task, session.wallet, capability, leaseToken, Date.now(), Date.now()))
+        return reply({ error: "Claim this job with the assigned wallet first." }, 409);
+    }
     const rubric = await readEvidence<Rubric>(key, task, "rubric", record.rubricHash);
-    if (!rubric) return reply({ error: "Bounty rubric evidence is unavailable locally." }, 404);
+    if (!rubric || !matchesRubric(record, rubric)) return reply({ error: "Bounty rubric evidence is unavailable locally." }, 404);
 
     const output = await runBoundedAgentPipeline(key, {
       taskId: task,
@@ -152,22 +161,24 @@ export async function POST(request: Request) {
       agentWallet: session.wallet,
       capability,
       jobId: jobId ?? null,
+      persistExecutions: false,
     });
 
-    if (jobId && leaseToken) {
-      await finishAgentJob(
-        key,
-        jobId,
-        leaseToken,
-        output.readyToSubmit ? "completed" : "retry",
-        { pipelineId: output.pipelineId, readyToSubmit: output.readyToSubmit },
-        output.readyToSubmit ? "" : "Pre-submission clause check failed; queued for retry.",
-        Date.now() + 60_000,
-      );
-    }
-
+    const logged = await withDbTransaction(async db => {
+      if (jobId && leaseToken) {
+        const updated = await finishAgentJob(
+          key, jobId, leaseToken, output.readyToSubmit ? "completed" : "retry",
+          { pipelineId: output.pipelineId, readyToSubmit: output.readyToSubmit },
+          output.readyToSubmit ? "" : "Pre-submission checks failed.", Date.now() + 60_000, db.run,
+        );
+        if (!updated) return false;
+      }
+      await logPipeline(key, session.wallet, jobId ?? null, output, db.run);
+      return true;
+    });
+    if (!logged) return reply({ error: "Job lease expired or already completed." }, 409);
     return reply({ pipeline: output });
-  } catch (err) {
-    return reply({ error: err instanceof Error ? err.message : "Agent execution failed." }, 500);
+  } catch {
+    return reply({ error: "Agent execution is temporarily unavailable." }, 503);
   }
 }

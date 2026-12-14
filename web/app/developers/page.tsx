@@ -10,7 +10,7 @@ export default function DeveloperHub() {
   return (
     <div className="wrap dashboard">
       <DashboardHeader
-        label="PHASE 21 · BUILD WITH RUBRIC"
+        label="BUILD WITH RUBRIC"
         title="Developer Hub"
         description="Inspect public contracts, multi-provider AI health, risk graph analytics, verifier jobs, and typed TypeScript/Python/Gno SDKs."
       />
@@ -46,8 +46,17 @@ export default function DeveloperHub() {
             <li><a href={publicRepository + "/tree/main/sdk/python"}>Python client (rubric_client.py)</a></li>
           </ul>
           <pre className="submission">
-            {`# Isolated Verifier Node Runner\nnpx tsx web/scripts/verifier-runner.ts --origin=http://localhost:3000 --wallet=g1... --provider=deterministic --once\n\n# Bounded Multi-Agent Pipeline\nnpx tsx web/scripts/run-agent-pipeline.ts --mode=json-schema --origin=http://localhost:3000 --bounty=<id> --file=sample.json`}
+            {`cd web
+# Prepare a report without broadcasting
+npx tsx scripts/verifier-runner.ts --origin=http://localhost:3000 --home="$VERIFIER_HOME" --key="$VERIFIER_KEY" --provider=deterministic --once
+
+# Check evidence against a bounty
+npx tsx scripts/run-agent-pipeline.ts --mode=json-schema --origin=http://localhost:3000 --bounty="$BOUNTY_ID" --file=sample.json`}
           </pre>
+          <p>Set <code>RUBRIC_CHAIN_ID</code>, <code>RUBRIC_RPC</code> and <code>RUBRIC_REALM</code> for the same network
+            as the local app. Set <code>VERIFIER_HOME</code> to the isolated keyring directory and <code>VERIFIER_KEY</code> to
+            its key name. The optional <code>--auto-vote</code> mode is limited to dev or Onyx and requires <code>--out</code>
+            pointing to an existing directory. For the pipeline, set <code>BOUNTY_ID</code> and supply your own evidence file.</p>
           <div className="actions">
             <Link className="button outline" href="/garage">Open Agent Garage</Link>
             <Link className="button outline" href="/verifiers">Open Verifier Control Center</Link>

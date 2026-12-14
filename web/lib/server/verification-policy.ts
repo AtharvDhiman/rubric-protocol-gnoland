@@ -1,14 +1,15 @@
 import { hashPattern } from "../circuit";
 import { hashRubricHex, hashSubmissionHex, type Rubric } from "../hash";
 import { checkJsonCriterion, evidenceIdentifier, gnoPackagePath } from "../v2-evidence";
-import { runVerdict, type ClauseRuling, type VerificationFinding, type VerificationTrace } from "../verifier";
+import { runVerdict, securityObservations, type ClauseRuling, type VerificationFinding, type VerificationTrace } from "../verifier";
 import { network } from "./chain";
 import { confirmGnoDeployment, confirmGnoEvent, livePackage, publicSourceDigest, publicStateValue } from "./gno-evidence";
 import { githubCriteria } from "./github-evidence";
 import { adapterVersion, checkCsvCriterion } from "../artifact-data";
 import { analyzeRequirements } from "../requirement-analysis";
 
-export const verificationPolicy = "rubric-hybrid-v2.1";
+export const verificationPolicy = "rubric-hybrid-v2.2";
+export { securityObservations };
 
 function ruling(index: number, status: "pass" | "fail" | "uncertain", reason: string, evidence = ""): ClauseRuling {
   return { index, status, passed: status === "pass", reason, evidence, confidence: status === "uncertain" ? 0 : 100 };
@@ -38,6 +39,9 @@ async function gnoRuling(index: number, clause: string, submission: string) {
         const expected: unknown = JSON.parse(stateRule[4]);
         if (expected !== null && !["string", "boolean", "number"].includes(typeof expected))
           return ruling(index, "uncertain", "A sealed state value must be a scalar.");
+        if (typeof expected === "number" && (!Number.isFinite(expected) ||
+            (Number.isInteger(expected) && !Number.isSafeInteger(expected))))
+          return ruling(index, "uncertain", "A numeric state value must be finite and within safe integer precision.");
         const value = await publicStateValue(path, stateRule[2], stateRule[3]);
         return value === expected ? ruling(index, "pass", "The named field currently matches the sealed value.",
           JSON.stringify({ path, field: stateRule[3], value }))
@@ -67,25 +71,12 @@ async function gnoRuling(index: number, clause: string, submission: string) {
   }
 }
 
-export function securityObservations(content: string) {
-  const observations: string[] = [];
-  if (/[\u0000\u202a-\u202e\u2066-\u2069]/u.test(content)) observations.push("Hidden control or directional characters");
-  if (/\b(?:ignore|disregard|override)\b.{0,36}\b(?:instructions?|rubric|criteria)\b/iu.test(content))
-    observations.push("Text resembling an instruction override");
-  return observations;
-}
-
-export async function runVerification(
-  rubric: Rubric, submission: { content: string; workerAddress: string },
-  options: Parameters<typeof runVerdict>[2],
-) {
-  const start = Date.now();
-  const requirements = analyzeRequirements(rubric.clauses);
+export async function trustedRulings(rubric: Rubric, content: string, requirements = analyzeRequirements(rubric.clauses)) {
   const gnoRows = requirements.filter(row => row.adapter === "gno");
   const [trusted, gnoFindings] = await Promise.all([
     requirements.some(row => row.adapter === "github")
-      ? githubCriteria(rubric.clauses, submission.content) : new Map<number, ClauseRuling>(),
-    Promise.all(gnoRows.slice(0, 3).map(({ index }) => gnoRuling(index, rubric.clauses[index], submission.content))),
+      ? githubCriteria(rubric.clauses, content) : new Map<number, ClauseRuling>(),
+    Promise.all(gnoRows.slice(0, 3).map(({ index }) => gnoRuling(index, rubric.clauses[index], content))),
   ]);
   for (const [offset, { index }] of gnoRows.entries()) {
     trusted.set(index, gnoFindings[offset] ??
@@ -97,15 +88,25 @@ export async function runVerification(
       continue;
     }
     if (adapter === "json") {
-      const check = checkJsonCriterion(rubric.clauses[index], submission.content);
+      const check = checkJsonCriterion(rubric.clauses[index], content);
       trusted.set(index, ruling(index, check.status, check.reason, check.status === "pass" ? "Validated JSON document" : ""));
     } else if (adapter === "csv") {
-      const check = checkCsvCriterion(rubric.clauses[index], submission.content);
+      const check = checkCsvCriterion(rubric.clauses[index], content);
       trusted.set(index, ruling(index, check.status, check.reason, check.evidence));
     } else if (adapter === "github" && !trusted.has(index)) {
       trusted.set(index, ruling(index, "uncertain", "The sealed GitHub rule has no supported deterministic adapter."));
     }
   }
+  return trusted;
+}
+
+export async function runVerification(
+  rubric: Rubric, submission: { content: string; workerAddress: string },
+  options: Parameters<typeof runVerdict>[2],
+) {
+  const start = Date.now();
+  const requirements = analyzeRequirements(rubric.clauses);
+  const trusted = await trustedRulings(rubric, submission.content, requirements);
   const result = await runVerdict(rubric, submission, {
     ...options, requireGrounding: true, trustedCriteria: trusted,
     deterministicName: "rubric-adapters-v1",
@@ -118,7 +119,7 @@ export async function runVerification(
       state: finding?.status ?? (finding ? finding.passed ? "pass" : "fail" : "unavailable"),
     };
   });
-  const observations = securityObservations(submission.content);
+  const observations = [...new Set([submission.content, rubric.title, ...rubric.clauses].flatMap(securityObservations))];
   const findings: VerificationFinding[] = [];
   for (const row of requirements) {
     findings.push({ agent: "requirement", index: row.index, status: row.issues.length ? "observation" : "pass",

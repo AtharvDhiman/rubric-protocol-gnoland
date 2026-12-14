@@ -1,10 +1,9 @@
 import { createHash } from "node:crypto";
-import { lookup } from "node:dns/promises";
-import { isIP } from "node:net";
+import { resolvePublicAddresses, readPinned } from "../lib/server/pinned-https";
 import { writeFile } from "node:fs/promises";
 import { chromium } from "playwright";
 import axe from "axe-core";
-import { isPublicIp, validateRemoteHttpsUrl } from "../lib/server/remote-guard";
+import { validateRemoteHttpsUrl } from "../lib/server/remote-guard";
 
 function argFlag(name: string): string | undefined {
   const prefix = `--${name}=`;
@@ -24,45 +23,38 @@ async function run() {
   const screenshotPath = argFlag("screenshot") ?? "";
 
   const url = validateRemoteHttpsUrl(source);
-  const resolved = await lookup(url.hostname, { all: true });
-  if (!resolved.length || !resolved.every((entry) => isPublicIp(entry.address))) {
-    throw new Error("Target hostname resolved to a non-public IP address.");
-  }
+  const [pinned] = await resolvePublicAddresses(url.hostname);
 
   const browser = await chromium.launch({
     channel: process.env.PLAYWRIGHT_CHROMIUM_CHANNEL || "chrome",
     headless: true,
+    args: ["--host-resolver-rules=MAP * ~NOTFOUND", "--disable-quic", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp"],
   });
   try {
     // Ephemeral incognito context with no stored cookies/credentials
-    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const context = await browser.newContext({ serviceWorkers: "block", acceptDownloads: false, viewport: { width: 1280, height: 800 } });
     const page = await context.newPage();
     let requestCount = 0;
-    const blockedRequests: string[] = [];
+    let blockedRequests = 0;
     const consoleErrors: string[] = [];
 
-    await page.route("**/*", async (route) => {
-      const reqUrl = route.request().url();
+    // Fulfil requests ourselves. Chromium must never re-resolve or follow a redirect.
+    await context.routeWebSocket("**/*", socket => socket.close());
+    await context.route("**/*", async route => {
+      const req = route.request();
       requestCount++;
-      if (requestCount > 25) {
-        blockedRequests.push(`budget:${reqUrl}`);
-        return route.abort();
-      }
       try {
-        const parsed = new URL(reqUrl);
-        if (parsed.protocol !== "https:" || isIP(parsed.hostname) !== 0 || /\.(?:local|localhost|internal)$/.test(parsed.hostname)) {
-          blockedRequests.push(reqUrl);
-          return route.abort();
-        }
-        const dns = await lookup(parsed.hostname, { all: true }).catch(() => []);
-        if (!dns.length || !dns.every((e) => isPublicIp(e.address))) {
-          blockedRequests.push(reqUrl);
-          return route.abort();
-        }
-        return route.continue();
+        const parsed = validateRemoteHttpsUrl(req.url());
+        if (requestCount > 25 || req.method() !== "GET" || parsed.origin !== url.origin)
+          throw new Error("Out of scope");
+        const result = await readPinned(parsed, pinned, "browser");
+        await route.fulfill({
+          status: result.code, body: result.data, contentType: result.kind,
+          headers: { "Content-Security-Policy": (result.headers["content-security-policy"] ? result.headers["content-security-policy"] + ", " : "") + "base-uri 'self'; frame-src 'none'; object-src 'none'; form-action 'none'; worker-src 'none'" },
+        });
       } catch {
-        blockedRequests.push(reqUrl);
-        return route.abort();
+        blockedRequests++;
+        await route.abort().catch(() => undefined);
       }
     });
 
@@ -74,6 +66,7 @@ async function run() {
     });
 
     const response = await page.goto(url.href, { waitUntil: "domcontentloaded", timeout: 15_000 });
+    if (new URL(page.url()).origin !== url.origin) throw new Error("Unexpected navigation.");
     const status = response?.status() ?? 0;
     const title = await page.title();
     const visibleText = await page.evaluate(() => (document.body?.innerText ?? "").slice(0, 50_000));
@@ -133,7 +126,7 @@ async function run() {
           findings: [
             { label: "Title", value: title.slice(0, 160) },
             { label: "HTTP status", value: status },
-            { label: "Requests allowed / blocked", value: `${requestCount - blockedRequests.length} / ${blockedRequests.length}` },
+            { label: "Requests allowed / blocked", value: `${requestCount - blockedRequests} / ${blockedRequests}` },
             { label: "Console errors", value: consoleErrors.length },
             { label: "WCAG A/AA violations", value: a11yViolations.length },
             { label: "Desktop / mobile overflow", value: `${desktopOverflow} / ${mobileOverflow}` },
@@ -141,7 +134,7 @@ async function run() {
           ],
           checks,
           limitations: [
-            "Executed in an ephemeral isolated headless Chromium profile with private-network blocking and a 25-request budget.",
+            "Executed in an ephemeral isolated headless Chromium profile with up to 25 same-origin, pinned HTTPS GETs. Redirects, third-party assets, service workers and sockets are blocked. Results can differ from a normal visit.",
           ],
         },
         null,

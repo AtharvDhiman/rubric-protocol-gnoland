@@ -148,7 +148,7 @@ export async function GET(request: Request) {
       if (net.chainId === "gnoland-1") return error("Mainnet is in read-only mode.", 403);
       if (!(await evidenceStorageAvailable()))
         return error("Bounty signing requires a writable evidence database.", 503);
-      return reply(await walletFunds(viewer));
+      return reply({ ...await walletFunds(viewer), chainId: net.chainId, realm: net.realm });
     }
     const [now, config, stats, detail, reviewer, funds] = await Promise.all([
       chainTime(),
@@ -284,7 +284,9 @@ export async function POST(request: Request) {
       for (const check of checks.filter(item=>item.status==="matching")) {
         const kind = check.field === "assessment" || check.field === "proposal" ? "verdict" :
           check.field === "dispute" ? "hold" : check.field;
-        await saveEvidence(key,task.id,kind,check.digest,evidence.data[check.field]);
+        const content = evidence.data[check.field];
+        await saveEvidence(key, task.id, kind, check.digest, kind === "rubric" ? parseRubric(content)
+          : kind === "submission" ? parseSubmission(content) : content);
         if (check.field==="submission" && task.status==="SUBMITTED" && !task.quorumThreshold) await enqueue(key,task.id);
       }
     }

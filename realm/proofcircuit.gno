@@ -25,6 +25,7 @@ const (
 
 // Deployment replaces this constant with the deploying namespace's address.
 const bootstrapAdmin = "g1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsqf5"
+const bootstrapPaused = false
 const packagePath = "gno.land/r/demo/proofcircuit"
 
 var (
@@ -34,7 +35,7 @@ var (
 	reviewers            = make(map[address]bool)
 	quorumRegistry       = make(map[address]*verifierStats)
 	capAmount      int64 = 50000000
-	paused         bool
+	paused               = bootstrapPaused
 
 	tasks                                                                                           = make(map[string]*task)
 	projects                                                                                        = make(map[string]*project)
@@ -387,6 +388,7 @@ func GetWorkflowVersion() string {
 func SealWorkflow(cur realm, id, rubric string, deadline, bounty int64, mode string, maxRevisions int, revisionUntil int64, reasons, shares string) {
 	runtime.AssertOriginCall()
 	poster := cur.Previous().Address()
+	validateNewTask(id, rubric, deadline, bounty)
 	if mode != "open" && mode != "selection" && mode != "invitation" && mode != "team" {
 		panic("invalid participation mode")
 	}
@@ -433,7 +435,8 @@ func SealWorkflow(cur realm, id, rubric string, deadline, bounty int64, mode str
 			panic("shares must equal the exact net payout")
 		}
 	}
-	seal(cur, id, rubric, deadline, bounty, false)
+	requireFunding(cur, bounty)
+	openTask(poster, id, rubric, deadline, bounty, false)
 	tasks[id].workflow = workflow
 	chain.Emit("SealWorkflow", "id", id, "mode", mode)
 }
@@ -585,7 +588,7 @@ func RequestRevision(cur realm, id, submission, reason, detail string) {
 	caller := actor(cur)
 	t := lookup(id)
 	w := t.workflow
-	if w == nil || t.status != "HELD" || caller == verifier || !independentReviewer(caller, t) ||
+	if w == nil || t.status != "HELD" || !independentReviewer(caller, t) ||
 		t.submission != submission || revisionPending(w) || len(w.revisions) >= w.maxRevisions ||
 		time.Now().Unix() >= w.revisionUntil || !validHex(detail, 64) ||
 		(reason != "requirements" && reason != "evidence") || (w.revisionReasons != "both" && w.revisionReasons != reason) {
@@ -617,7 +620,7 @@ func SubmitRevision(cur realm, id, submission string) {
 
 func seal(cur realm, id, rubric string, deadline, bounty int64, challenge bool) {
 	validateNewTask(id, rubric, deadline, bounty)
-	requireFunding(bounty)
+	requireFunding(cur, bounty)
 	openTask(cur.Previous().Address(), id, rubric, deadline, bounty, challenge)
 }
 
@@ -634,12 +637,13 @@ func validateNewTask(id, rubric string, deadline, bounty int64) {
 	}
 }
 
-func requireFunding(bounty int64) {
+func requireFunding(cur realm, bounty int64) {
 	sent := unsafe.OriginSend()
-	if len(sent) != 1 || sent[0].Denom != "ugnot" || sent[0].Amount != bounty {
+	if !cur.Previous().IsUserCall() || len(sent) != 1 || sent[0].Denom != "ugnot" || sent[0].Amount != bounty {
 		panic("attach the exact bounty in ugnot")
 	}
-	if locked > maxInt64-bounty {
+	// Reserve enough counter capacity for either terminal outcome before taking funds.
+	if maxInt64-paid-fees-refunded-locked < bounty {
 		panic("escrow accounting limit")
 	}
 }
@@ -693,7 +697,7 @@ func SealProject(cur realm, id, plan string, sequential, challenge bool) {
 	if total > capAmount {
 		panic("project exceeds bounty cap")
 	}
-	requireFunding(total)
+	requireFunding(cur, total)
 	projects[id] = &project{ids: ids, sequential: sequential, total: total}
 	for index, term := range terms {
 		openTask(poster, term.id, term.rubric, term.deadline, term.bounty, challenge)
@@ -740,7 +744,7 @@ func RecordHold(cur realm, id, submission, reason string) {
 		panic("cannot place a hold")
 	}
 	t.hold, t.status = reason, "HELD"
-	if t.challenge && caller == verifier {
+	if caller == verifier {
 		t.autoHolder = caller
 	}
 	submittedCount--
@@ -755,12 +759,11 @@ func RecordVerdict(cur realm, id, submission, reasoning string, approved bool, c
 	revisionReview := t.workflow != nil && t.workflow.maxRevisions > 0
 	ai := t.quorum == nil && t.status == "SUBMITTED" && !revisionReview && caller == verifier && caller != t.poster && caller != t.worker &&
 		!onTeam(t.workflow, caller)
-	human := t.status == "HELD" && (!revisionReview || caller != verifier &&
-		(!revisionPending(t.workflow) || !approved && time.Now().Unix() >= t.workflow.revisionUntil)) &&
+	human := t.status == "HELD" && (!revisionPending(t.workflow) || !approved && time.Now().Unix() >= t.workflow.revisionUntil) &&
 		independentReviewer(caller, t) && confidence == 100
 	dispute := t.status == "DISPUTED" && t.panel == nil && independentReviewer(caller, t) && confidence == 100
 	if (!ai && !human && !dispute) || t.submission != submission || !validHex(reasoning, 64) ||
-		confidence < 0 || confidence > 100 || time.Now().Unix() >= t.deadline+grace {
+		confidence < 70 || confidence > 100 || time.Now().Unix() >= t.deadline+grace {
 		panic("cannot record verdict")
 	}
 	if ai && t.challenge {
@@ -768,7 +771,7 @@ func RecordVerdict(cur realm, id, submission, reasoning string, approved bool, c
 		if t.panel != nil {
 			window += 2 * panelCommitTime
 		}
-		if confidence < 65 || time.Now().Unix()+window >= t.deadline+grace {
+		if time.Now().Unix()+window >= t.deadline+grace {
 			panic("automatic verdict requires confidence and a full challenge window")
 		}
 		t.proposedHash, t.proposedSigner, t.proposedApproved = reasoning, caller, approved
@@ -824,11 +827,7 @@ func OpenDispute(cur realm, id, proposal, reason string) {
 
 func canReviewPanel(t *task, member address, now int64) bool {
 	return t.status == "DISPUTED" && now < t.deadline+grace &&
-		inPanel(t.panel, member) && eligiblePanelMember(t, member)
-}
-
-func eligiblePanelMember(t *task, member address) bool {
-	return member != feeRecipient && independentReviewer(member, t)
+		inPanel(t.panel, member) && independentReviewer(member, t)
 }
 
 func panelVoteDigest(t *task, reviewer address, approved bool, evidence, nonce string) string {
@@ -870,7 +869,7 @@ func RevealPanelVote(cur realm, id string, approve bool, evidence, nonce string)
 	support := 0
 	for _, member := range t.panel.members {
 		other := t.panel.votes[member]
-		if other != nil && other.evidence != "" && other.approved == approve && eligiblePanelMember(t, member) {
+		if other != nil && other.evidence != "" && other.approved == approve && independentReviewer(member, t) {
 			support++
 		}
 	}
@@ -887,7 +886,7 @@ func panelDecision(t *task, approved bool) string {
 	var votes []string
 	for _, member := range t.panel.members {
 		vote := t.panel.votes[member]
-		if vote != nil && vote.evidence != "" && eligiblePanelMember(t, member) {
+		if vote != nil && vote.evidence != "" && independentReviewer(member, t) {
 			votes = append(votes, "{\"approved\":"+strconv.FormatBool(vote.approved)+
 				",\"evidence\":"+quote(vote.evidence)+",\"reviewer\":"+quote(string(member))+"}")
 		}
@@ -1005,23 +1004,23 @@ func Reclaim(cur realm, id string) {
 		panic("only the poster may reclaim")
 	}
 	unlock := t.deadline
+	if t.status != "OPEN" {
+		unlock += grace
+	}
+	if time.Now().Unix() < unlock {
+		panic("refund window has not opened")
+	}
 	switch t.status {
 	case "OPEN":
 		openCount--
 	case "SUBMITTED":
-		unlock += grace
 		submittedCount--
 	case "HELD":
-		unlock += grace
 		heldCount--
 	case "DISPUTED":
-		unlock += grace
 		disputedCount--
 	default:
 		panic("already closed")
-	}
-	if time.Now().Unix() < unlock {
-		panic("refund window has not opened")
 	}
 	t.status, t.method, t.decidedAt = "REFUNDED", "expiry", time.Now().Unix()
 	locked -= t.bounty
@@ -1066,13 +1065,15 @@ func protocolFee(amount int64) int64 {
 }
 
 func independentHolder(caller address, t *task) bool {
-	return (caller == verifier || reviewers[caller]) && caller != t.poster && caller != t.worker && !onTeam(t.workflow, caller)
+	// A reviewer cannot turn a challenge-enabled bounty into a single-reviewer decision.
+	return (caller == verifier || !t.challenge && reviewers[caller] && caller != feeRecipient) &&
+		caller != t.poster && caller != t.worker && !onTeam(t.workflow, caller)
 }
 
 func independentReviewer(caller address, t *task) bool {
 	return reviewers[caller] && caller != t.poster && caller != t.worker && !onTeam(t.workflow, caller) &&
-		!quorumContains(t.quorum, caller) &&
-		(!t.challenge || caller != verifier && caller != t.proposedSigner && caller != t.autoHolder)
+		!quorumContains(t.quorum, caller) && caller != feeRecipient && caller != verifier &&
+		caller != t.proposedSigner && caller != t.autoHolder
 }
 
 func requireAccount(account, realmAccount address) {
@@ -1165,6 +1166,11 @@ func GetBountyStatus(id string) string {
 func VerifySettlement(id, verdict string) bool {
 	t := tasks[id]
 	return t != nil && t.status == "SETTLED" && validHex(verdict, 64) && t.reasoning == verdict
+}
+
+// VerifyDelivery binds the settlement to the original submitter, including the lead on a team.
+func VerifyDelivery(id, verdict string, submitter address) bool {
+	return VerifySettlement(id, verdict) && tasks[id].worker == submitter
 }
 
 func ReadProofCommitment(id, field string) string {
@@ -1303,12 +1309,6 @@ func Render(path string) string {
 	}
 	if strings.HasPrefix(path, "task/") {
 		return QueryBounty(strings.TrimPrefix(path, "task/"))
-	}
-	if strings.HasPrefix(path, "milestones/") {
-		return QueryMilestones(strings.TrimPrefix(path, "milestones/"))
-	}
-	if strings.HasPrefix(path, "panel/") {
-		return QueryDisputeStatus(strings.TrimPrefix(path, "panel/"))
 	}
 	if strings.HasPrefix(path, "panelverdict/") {
 		t := tasks[strings.TrimPrefix(path, "panelverdict/")]

@@ -1,4 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
+import * as z from "zod";
 import { chainTime, getSettings, getTask, scope, signSettlement } from "./chain";
 import {
   acquireLease,
@@ -21,17 +22,18 @@ import {
 } from "./storage";
 import { recordProviderTelemetry } from "./storage-ops";
 import { capture } from "./receipts";
-import { dailyLimit, matchesRubric, matchesSubmission } from "../circuit";
+import { dailyLimit, hashPattern, idPattern, matchesRubric, matchesSubmission, parseRubric, parseSubmission,
+  type RealmConfig, type Task } from "../circuit";
 import { hashVerdictHex } from "../hash";
 import { reviewHoldHash } from "../review";
 import { keyAddress, signingKey, verifierConfigured } from "./gnokey";
-import { judgeConfigured, judgeProvider } from "../verifier";
+import { applyVerdictGuards, confidenceThreshold, judgeConfigured, judgeProvider, requiresPromptReview, type VerdictResult } from "../verifier";
 import { runVerification, verificationPolicy } from "./verification-policy";
 import { criterionKind } from "../v2-evidence";
 import type { Rubric } from "../hash";
 
 export function authorized(request: Request, secret: string | undefined) {
-  if (!secret || secret.length < 24) return false;
+  if (!secret || secret.trim().length < 24) return false;
   const actual = Buffer.from(request.headers.get("authorization") ?? "");
   const expected = Buffer.from(`Bearer ${secret.trim()}`);
   return actual.length === expected.length && timingSafeEqual(actual, expected);
@@ -42,9 +44,15 @@ export function operator(request: Request) {
 }
 
 export async function verify(id: string) {
+  if (!idPattern.test(id)) return "Invalid bounty identifier.";
   const key = scope();
-  if ((await getTask(id))?.quorumThreshold) return "This bounty uses independent on-chain verifier votes.";
-  await enqueue(key, id);
+  const initial = await getTask(id);
+  if (initial?.status === "SUBMITTED" && initial.id === id && !initial.quorumThreshold) {
+    await enqueue(key, id);
+  } else if (!await jobStatus(key, id)) {
+    return initial?.quorumThreshold ? "This bounty uses independent on-chain verifier votes." :
+      "The submission is not awaiting the verifier.";
+  }
   const lease = await acquireLease(key);
   if (!lease) return "A verifier run is already in progress.";
   try {
@@ -76,9 +84,71 @@ export async function verify(id: string) {
   }
 }
 
+const digest = z.string().regex(hashPattern);
+const binding = [z.string().regex(idPattern), digest, digest] as const;
+const pendingSchema = z.discriminatedUnion("method", [
+  z.strictObject({ method: z.literal("RecordHold"), hash: digest, args: z.tuple(binding), tx: digest.optional() }),
+  z.strictObject({ method: z.literal("RecordVerdict"), hash: digest, tx: digest.optional(),
+    args: z.tuple([...binding, z.enum(["true", "false"]), z.string().regex(/^(?:[7-9]\d|100)$/)]) }),
+]);
+
+function eligibleVerifier(task: Task, verifier: string) {
+  return verifier !== task.poster && verifier !== task.worker && !task.teamShares?.some(share => share.wallet === verifier);
+}
+
+function needsReviewTime(task: Task, config: RealmConfig, now: number) {
+  return task.challenge && (!config.challengeWindow ||
+    now + config.challengeWindow * (task.panelSize ? 2 : 1) + 120 >= task.deadline + config.grace);
+}
+
+function confirmed(task: Task, pending: Settlement) {
+  return task.id === pending.args[0] && task.submissionHash === pending.args[1] &&
+    (pending.method === "RecordHold" ? task.holdHash === pending.hash :
+      task.verdictHash === pending.hash || task.proposedHash === pending.hash);
+}
+
+// A retry is an instruction to verify the saved assessment again, never arbitrary signer input.
+async function validatePending(key: string, task: Task, rubric: Rubric, raw: unknown) {
+  const pending = pendingSchema.parse(raw);
+  if (pending.args[0] !== task.id || pending.args[1] !== task.submissionHash || pending.args[2] !== pending.hash)
+    throw new Error("Invalid saved settlement binding.");
+  let assessmentHash = pending.hash;
+  if (pending.method === "RecordHold") {
+    const reason = await readEvidence<string>(key, task.id, "hold", pending.hash);
+    const reference = typeof reason === "string" && / Assessment SHA-256 ([a-f0-9]{64})$/.exec(reason);
+    if (!reason || !reference || reviewHoldHash(reason) !== pending.hash) throw new Error("Saved referral mismatch.");
+    assessmentHash = reference[1];
+  }
+  const report = await readEvidence<VerdictResult["published"]>(key, task.id, "verdict", assessmentHash);
+  const trace = report?.trace;
+  if (!report || hashVerdictHex(report) !== assessmentHash || !trace || trace.scope !== key ||
+      trace.bounty !== task.id || trace.submissionHash !== task.submissionHash || trace.rubricHash !== task.rubricHash ||
+      report.outcome !== trace.decision || report.clauseCount !== rubric.clauses.length)
+    throw new Error("Saved assessment mismatch.");
+  if (pending.method === "RecordVerdict" && (trace.policy !== verificationPolicy ||
+      (task.revisionLimit ?? 0) > 0 || report.outcome === "needs_manual_review" ||
+      String(report.approved) !== pending.args[3] || String(report.confidence) !== pending.args[4] ||
+      applyVerdictGuards(report, rubric.clauses.length, confidenceThreshold()).outcome !== report.outcome))
+    throw new Error("Saved verdict does not authorize this settlement.");
+  return pending;
+}
+
 async function evaluate(id: string, key: string, renew: () => Promise<boolean>, tries: number) {
     const task = await getTask(id);
+    if (task && task.id !== id) throw new Error("RPC returned a different bounty.");
+    const attempt = await judgeAttempt(key, id);
+    const saved = attempt?.pending ? pendingSchema.parse(JSON.parse(attempt.pending)) : null;
+    if (saved?.tx && (!task || task.status === "SUBMITTED")) {
+      const note = "The signed transaction is awaiting confirmation. No further signature will be issued.";
+      await saveAttempt(key, id, note, Date.now() + 60_000, saved);
+      return note;
+    }
     if (!task || task.status !== "SUBMITTED") {
+      if (task && saved && confirmed(task, saved)) {
+        if (saved.tx) await capture(task, saved.tx).catch(() => false);
+        await clearAttempt(key, id);
+        return "The saved decision was confirmed on Gno.land.";
+      }
       await clearAttempt(key, id);
       return "The submission is no longer awaiting the verifier.";
     }
@@ -92,33 +162,33 @@ async function evaluate(id: string, key: string, renew: () => Promise<boolean>, 
       await clearAttempt(key, id);
       return "The verifier window closed. The poster may reclaim escrow.";
     }
-    const attempt = await judgeAttempt(key, id);
     if (attempt && attempt.retry_at > Date.now()) return attempt.note;
     const [rubric, submission] = await Promise.all([
-      readEvidence<Rubric>(key, id, "rubric", task.rubricHash),
-      readEvidence<string>(key, id, "submission", task.submissionHash),
+      readEvidence(key, id, "rubric", task.rubricHash).then(parseRubric),
+      readEvidence(key, id, "submission", task.submissionHash).then(parseSubmission),
     ]);
     if (!rubric || !submission || !matchesRubric(task, rubric) || !matchesSubmission(task, submission)) {
       const note = "The verifier is waiting for evidence matching both on-chain commitments.";
-      await saveAttempt(key, id, note, Date.now() + 60_000);
+      await saveAttempt(key, id, note, Date.now() + 60_000, saved ?? undefined);
       return note;
     }
-    if (!verifierConfigured() || config.verifier === task.poster || config.verifier === task.worker) {
+    if (!verifierConfigured() || !eligibleVerifier(task, config.verifier)) {
       const note = "This submission is waiting for an independent verifier wallet.";
-      await saveAttempt(key, id, note, Date.now() + 300_000);
+      await saveAttempt(key, id, note, Date.now() + 300_000, saved ?? undefined);
       return note;
     }
     const signer = await signingKey();
     if (!signer || (await keyAddress(signer)) !== config.verifier) {
       const note = "The configured verifier wallet is not authorized by the realm.";
-      await saveAttempt(key, id, note, Date.now() + 60_000);
+      await saveAttempt(key, id, note, Date.now() + 60_000, saved ?? undefined);
       return note;
     }
-    let pending: Settlement;
-    if (attempt?.pending) {
-      pending = JSON.parse(attempt.pending);
+    let decision: Settlement;
+    if (saved) {
+      decision = saved;
     } else {
-      const needsModel = rubric.clauses.some(clause => criterionKind(clause) === "semantic");
+      const needsModel = rubric.clauses.some(clause => criterionKind(clause) === "semantic") &&
+        !requiresPromptReview(rubric, submission);
       if (needsModel && (!judgeConfigured() || !(await consumeDailyQuota(key, dailyLimit)))) {
         const note = "The verifier is unavailable. The submission remains in escrow.";
         await saveAttempt(key, id, note, Date.now() + 900_000);
@@ -137,6 +207,8 @@ async function evaluate(id: string, key: string, renew: () => Promise<boolean>, 
         throw error;
       });
       if (result.published.trace) {
+        result.published.trace.scope = key;
+        result.published.trace.bounty = id;
         const [repeated, pair] = await Promise.all([
           otherSubmissionCount(key, task.id, task.submissionHash).catch(() => 0),
           pairSettlementCount(key, task.id, task.poster, task.worker).catch(() => 0),
@@ -170,10 +242,9 @@ async function evaluate(id: string, key: string, renew: () => Promise<boolean>, 
         await saveAttempt(key, id, note, Date.now() + 900_000);
         return note;
       }
-      const needsTime = task.challenge && config.challengeWindow &&
-        now + config.challengeWindow * (task.panelSize ? 2 : 1) + 120 >= task.deadline + config.grace;
+      const needsTime = needsReviewTime(task, config, await chainTime());
       if (result.outcome === "needs_manual_review" || needsTime || (task.revisionLimit ?? 0) > 0 ||
-        (task.challenge && result.confidence < 65)) {
+        result.confidence < confidenceThreshold()) {
         const digest = hashVerdictHex(result.published);
         const reason = (result.heldReason ?? (needsTime ? "There is insufficient time for a full challenge window." :
           "The verifier referred this submission for human review.")).slice(0,450)
@@ -181,40 +252,57 @@ async function evaluate(id: string, key: string, renew: () => Promise<boolean>, 
         const hash = reviewHoldHash(reason);
         await saveEvidence(key,id,"verdict",digest,result.published);
         await saveEvidence(key, id, "hold", hash, reason);
-        pending = { hash, method: "RecordHold", args: [id, task.submissionHash, hash] };
+        decision = { hash, method: "RecordHold", args: [id, task.submissionHash, hash] };
       } else {
         const hash = hashVerdictHex(result.published);
         await saveEvidence(key, id, "verdict", hash, result.published);
-        pending = {
+        decision = {
           hash,
           method: "RecordVerdict",
           args: [id, task.submissionHash, hash, String(result.approved), String(result.confidence)],
         };
       }
-      await saveAttempt(key, id, "The verification decision is waiting for confirmation on Gno.land.", 0, pending);
+      await saveAttempt(key, id, "The verification decision is waiting for confirmation on Gno.land.", 0, decision);
     }
+    let pending = await validatePending(key, task, rubric, decision);
     // Re-read the commitment and submission state before a first broadcast or retry.
-    const current = await getTask(id);
-    if (current && [current.verdictHash, current.holdHash, current.proposedHash].includes(pending.hash)) {
+    const [current, settings, timestamp] = await Promise.all([getTask(id), getSettings(), chainTime()]);
+    if (!current || current.id !== id || current.rubricHash !== task.rubricHash || current.worker !== task.worker ||
+        current.poster !== task.poster || current.submissionHash !== task.submissionHash || current.quorumThreshold ||
+        settings.verifier !== config.verifier || !eligibleVerifier(current, settings.verifier) || scope() !== key)
+      throw new Error("Verifier configuration or task changed during assessment.");
+    if (confirmed(current, pending)) {
+      if (pending.tx) await capture(current, pending.tx).catch(() => false);
       await clearAttempt(key, id);
       return "The saved decision was already confirmed on Gno.land.";
     }
-    if (!current || current.status !== "SUBMITTED" || current.submissionHash !== task.submissionHash) {
+    if (current.status !== "SUBMITTED" || timestamp >= current.deadline + settings.grace) {
       await clearAttempt(key, id);
       return "The task changed before settlement. Reconciled with Gno.land.";
     }
-    if (!await renew()) throw new Error("Verifier ownership expired before signing.");
-    try {
-      const hash = await signSettlement(config.verifier, pending);
-      // Index lag must never trigger a duplicate settlement.
-      await getTask(id)
-        .then((t) => t && capture(t, hash))
-        .catch(() => null);
-    } catch {
-      const note = "The verification decision is saved. A Gno.land confirmation is still pending.";
-      await saveAttempt(key, id, note, Date.now() + 60_000, pending);
-      return note;
+    const note = "The verification decision is saved. A Gno.land confirmation is still pending.";
+    if (!pending.tx) {
+      if (pending.method === "RecordVerdict" && needsReviewTime(current, settings, timestamp)) {
+        const reason = "There is insufficient time for a full challenge window. Assessment SHA-256 " + pending.hash;
+        const hash = reviewHoldHash(reason);
+        await saveEvidence(key, id, "hold", hash, reason);
+        pending = await validatePending(key, current, rubric, { method: "RecordHold", hash, args: [id, current.submissionHash, hash] });
+        await saveAttempt(key, id, note, 0, pending);
+      }
+      if (!await renew()) throw new Error("Verifier ownership expired before signing.");
+      try {
+        pending.tx = await signSettlement(config.verifier, pending);
+      } catch {
+        await saveAttempt(key, id, note, Date.now() + 60_000, pending);
+        return note;
+      }
     }
+    // A successful broadcast can precede the RPC state update. Store the transaction
+    // before querying again so a delayed index never results in another signature.
+    await saveAttempt(key, id, note, Date.now() + 60_000, pending);
+    const settled = await getTask(id).catch(() => null);
+    if (!settled || settled.rubricHash !== task.rubricHash || !confirmed(settled, pending)) return note;
+    await capture(settled, pending.tx).catch(() => false);
     await clearAttempt(key, id);
     return "The verification decision is confirmed on Gno.land.";
 }

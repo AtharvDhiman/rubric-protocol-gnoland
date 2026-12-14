@@ -11,15 +11,16 @@
  * keys, and ideally distinct model/verification providers.
  */
 import { writeFile } from "node:fs/promises";
-import { transactionHash } from "../lib/circuit";
-import { hashVerdictHex, type Rubric } from "../lib/hash";
+import { join } from "node:path";
+import { transactionHash, type CircuitNetwork } from "../lib/circuit";
+import { hashVerdictHex } from "../lib/hash";
 import { evaluateWithAdapter } from "../lib/ai/orchestrator";
 import { getProviderRegistry, type AIProviderId } from "../lib/ai/providers";
 import { quorumPolicy, verifierAssessmentSchema } from "../lib/quorum";
-import { githubCriteria } from "../lib/server/github-evidence";
+import { readBoundedJson } from "../lib/server/bounded-json";
 import { keyAddress, runKey, type KeyNames } from "../lib/server/gnokey";
-import { verificationPolicy } from "../lib/server/verification-policy";
-import { criterionKind } from "../lib/v2-evidence";
+import { trustedRulings, verificationPolicy } from "../lib/server/verification-policy";
+import { assignmentPage, checkEvidence, checkNetwork, currentAssignment, verifierNetwork, type Assignment } from "../lib/server/verification-policy-vote";
 
 function argValue(flag: string, fallback = ""): string {
   const prefix = `--${flag}=`;
@@ -31,14 +32,19 @@ function hasFlag(flag: string): boolean {
   return process.argv.includes(`--${flag}`);
 }
 
-async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
+async function fetchJson(url: string, init?: RequestInit) {
   const res = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(15_000), ...init });
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error((body as { error?: string }).error || `HTTP ${res.status}`);
-  return body as T;
+  if (!res.ok) throw new Error(`Application returned HTTP ${res.status}.`);
+  const body = await readBoundedJson(res, 512_000);
+  if (!body.ok) throw new Error("Invalid application response.");
+  return body.value;
 }
 
+// Avoid judging the same uncast vote on every poll. Retry operational failures after cooldown.
+const observed = new Map<string, number>();
+
 async function processCycle(config: {
+  net: CircuitNetwork;
   origin: string;
   key: KeyNames;
   wallet: string;
@@ -47,19 +53,25 @@ async function processCycle(config: {
   autoVote: boolean;
   outputDir: string;
 }) {
-  const jobsResp = await fetchJson<{
-    version: string | null;
-    network: { chainId: string; rpc: string; realm: string };
-    jobs?: { id: string; submission: string; rubric: string; voteUntil: number }[];
-  }>(`${config.origin}/api/v2/quorum?wallet=${config.wallet}&jobs=1`);
-
-  if (!jobsResp.version) {
-    console.log(JSON.stringify({ verifier: config.wallet, status: "unsupported-realm", chainId: jobsResp.network.chainId }));
-    return 0;
-  }
-
-  const jobs = jobsResp.jobs ?? [];
-  if (!jobs.length) {
+  const { net } = config;
+  const jobs = new Map<string, Assignment>();
+  const cursors = new Set<string>();
+  let cursor = "";
+  do {
+    if (cursors.has(cursor) || cursors.size >= 16) throw new Error("Invalid or excessive assignment pagination.");
+    cursors.add(cursor);
+    const page = assignmentPage.parse(await fetchJson(
+      `${config.origin}/api/v2/quorum?wallet=${config.wallet}&jobs=1${cursor ? "&cursor=" + cursor : ""}`,
+    ));
+    checkNetwork(net, page.network);
+    if (!page.version) {
+      console.log(JSON.stringify({ verifier: config.wallet, status: "unsupported-realm", chainId: net.chainId }));
+      return 0;
+    }
+    for (const job of page.jobs ?? []) jobs.set(job.id, job);
+    cursor = page.nextCursor ?? "";
+  } while (cursor);
+  if (!jobs.size) {
     console.log(JSON.stringify({ verifier: config.wallet, status: "idle", pendingJobs: 0 }));
     return 0;
   }
@@ -68,41 +80,31 @@ async function processCycle(config: {
   const registry = getProviderRegistry();
   const adapter = registry[config.provider];
 
-  for (const job of jobs) {
-    const detail = await fetchJson<{
-      task: {
-        id: string;
-        poster: string;
-        worker: string;
-        rubricHash: string;
-        submissionHash: string;
-        rubric: Rubric | null;
-        submission: string | null;
-      } | null;
-    }>(`${config.origin}/api/circuit?id=${job.id}`);
-
-    const task = detail.task;
-    if (!task || !task.rubric || !task.submission) {
-      console.warn(JSON.stringify({ verifier: config.wallet, bounty: job.id, status: "skipped", reason: "Evidence unpublished." }));
-      continue;
-    }
-    if (task.poster === config.wallet || task.worker === config.wallet) {
-      console.warn(JSON.stringify({ verifier: config.wallet, bounty: job.id, status: "rejected", reason: "Interested party conflict." }));
+  for (const [id, until] of observed) if (until <= Date.now()) observed.delete(id);
+  for (const job of jobs.values()) {
+    const identity = job.id + ":" + job.submission;
+    if (observed.has(identity)) continue;
+    let task, evidence;
+    try {
+      ({ task } = await currentAssignment(net, job.id, config.wallet, job));
+      evidence = checkEvidence(net, task, await fetchJson(`${config.origin}/api/circuit?id=${job.id}`));
+    } catch {
+      console.warn(JSON.stringify({ verifier: config.wallet, bounty: job.id, status: "skipped", reason: "Unconfirmed assignment or evidence." }));
       continue;
     }
 
-    const trusted = task.rubric.clauses.some((c) => criterionKind(c) === "github")
-      ? await githubCriteria(task.rubric.clauses, task.submission)
-      : undefined;
+    const { rubric, submission } = evidence;
+    const trusted = await trustedRulings(rubric, submission);
 
     const evaluation = await evaluateWithAdapter(
       adapter,
-      task.rubric,
-      { content: task.submission, workerAddress: task.worker },
+      rubric,
+      { content: submission, workerAddress: task.worker },
       { trustedCriteria: trusted, useCache: false },
     );
 
-    if (evaluation.outcome === "needs_manual_review" || evaluation.confidence < 70) {
+    observed.set(identity, evaluation.status === "answered" ? job.voteUntil * 1000 : Date.now() + 900_000);
+    if (evaluation.status !== "answered" || evaluation.outcome === "needs_manual_review" || evaluation.confidence < 70) {
       console.log(
         JSON.stringify({
           verifier: config.wallet,
@@ -118,8 +120,8 @@ async function processCycle(config: {
     const assessment = verifierAssessmentSchema.parse({
       policy: quorumPolicy,
       evaluationPolicy: verificationPolicy,
-      chainId: jobsResp.network.chainId,
-      realm: jobsResp.network.realm,
+      chainId: net.chainId,
+      realm: net.realm,
       bounty: task.id,
       rubric: task.rubricHash,
       submission: task.submissionHash,
@@ -128,16 +130,17 @@ async function processCycle(config: {
       confidence: evaluation.confidence,
       evaluatedAt: new Date().toISOString(),
       model: evaluation.model,
-      clauses: evaluation.clauses.map(({ index, passed, reason, evidence }) => ({ index, passed, reason, evidence })),
+      clauses: evaluation.clauses.map(({ index, passed, reason, evidence }) => ({ index, passed, reason, evidence }))
+        .sort((a, b) => a.index - b.index),
     });
 
     const digest = hashVerdictHex(assessment);
     const args = [task.id, task.submissionHash, digest, String(assessment.approved), String(assessment.confidence)];
 
     if (config.outputDir) {
-      const file = `${config.outputDir}/vote-${task.id}-${config.wallet.slice(0, 10)}.json`;
+      const file = join(config.outputDir, `vote-${task.id}-${digest}.json`);
       await writeFile(file, JSON.stringify({ assessment, method: "CastVerifierVote", args }, null, 2) + "\n", {
-        mode: 0o600,
+        mode: 0o600, flag: "wx",
       });
     }
 
@@ -147,6 +150,7 @@ async function processCycle(config: {
       continue;
     }
 
+    const { rpc } = await currentAssignment(net, job.id, config.wallet, job);
     const output = await runKey(
       config.key,
       [
@@ -156,11 +160,11 @@ async function processCycle(config: {
         config.key.home,
         "-insecure-password-stdin",
         "-chainid",
-        jobsResp.network.chainId,
+        net.chainId,
         "-remote",
-        jobsResp.network.rpc,
+        rpc,
         "-pkgpath",
-        jobsResp.network.realm,
+        net.realm,
         "-func",
         "CastVerifierVote",
         "-gas-wanted",
@@ -177,11 +181,14 @@ async function processCycle(config: {
     const tx = transactionHash(output.match(/^TX HASH:\s+(\S+)/m)?.[1]);
     if (!tx || !/^OK!$/m.test(output)) throw new Error("Failed to broadcast CastVerifierVote.");
 
-    const published = await fetchJson<{ digest: string; receiptIndexed?: boolean }>(`${config.origin}/api/v2/quorum`, {
+    console.log(JSON.stringify({ status: "broadcast", tx, digest }));
+    const published = await fetchJson(`${config.origin}/api/v2/quorum`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", origin: config.origin },
       body: JSON.stringify({ assessment, tx }),
     });
+    if (!published || typeof published !== "object" || !("digest" in published) || published.digest !== digest)
+      throw new Error("Published evidence digest did not match the saved assessment.");
     console.log(
       JSON.stringify({
         verifier: config.wallet,
@@ -192,7 +199,7 @@ async function processCycle(config: {
         approved: assessment.approved,
         confidence: assessment.confidence,
         tx,
-        receiptIndexed: published.receiptIndexed,
+        receiptIndexed: "receiptIndexed" in published && published.receiptIndexed === true,
       }),
     );
     processed++;
@@ -213,12 +220,13 @@ async function main() {
   const pollMs = Math.max(2000, Number(argValue("poll-ms", "15000")) || 15000);
   const outputDir = argValue("out", "");
 
-  if (!home || !keyName || (autoVote && !password)) {
-    throw new Error("Usage: tsx scripts/verifier-runner.ts --origin=<url> --home=<dir> --key=<name> [--provider=deterministic|gemini|ollama|openai-compatible] [--auto-vote] [--once]");
+  if (!home || !keyName || (autoVote && (!password || !outputDir)) || !Object.hasOwn(getProviderRegistry(), provider)) {
+    throw new Error("Usage: tsx scripts/verifier-runner.ts --origin=<url> --home=<dir> --key=<name> [--provider=deterministic|gemini|ollama|openai-compatible] [--auto-vote --out=<dir>] [--once]");
   }
 
+  const net = verifierNetwork(autoVote);
   const url = new URL(origin);
-  if (url.protocol !== "https:" && !(url.protocol === "http:" && ["127.0.0.1", "localhost"].includes(url.hostname))) {
+  if (url.origin !== origin || (url.protocol !== "https:" && !(url.protocol === "http:" && ["127.0.0.1", "localhost"].includes(url.hostname)))) {
     throw new Error("Origin must be HTTPS or loopback HTTP.");
   }
 
@@ -227,7 +235,7 @@ async function main() {
   if (!wallet) throw new Error(`Wallet key ${keyName} not found in ${home}.`);
 
   do {
-    await processCycle({ origin: url.origin, key, wallet, password, provider, autoVote, outputDir });
+    await processCycle({ origin: url.origin, net, key, wallet, password, provider, autoVote, outputDir });
     if (!once) await new Promise((r) => setTimeout(r, pollMs));
   } while (!once);
 }

@@ -251,7 +251,8 @@ async function connect(): Promise<Database> {
       types: { getTypeParser: (oid, format) => (oid === 20 ? Number : types.getTypeParser(oid, format)) },
     });
     pool.on("error", () => console.error("Evidence database connection closed."));
-    const migration = schema.replaceAll("INTEGER", "BIGINT").replaceAll(" STRICT", "");
+    const migration = schema.replaceAll("INTEGER", "BIGINT").replaceAll(" STRICT", "") +
+      " ALTER TABLE evidence_manifests ADD COLUMN IF NOT EXISTS owner_wallet TEXT;";
     try {
       await pool.query(`BEGIN; SELECT pg_advisory_xact_lock(6571361901); ${migration} COMMIT;`);
     } catch (error) {
@@ -297,13 +298,25 @@ async function connect(): Promise<Database> {
   if (file !== ":memory:") mkdirSync(dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
   db.exec(`PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; ${schema}`);
+  // Older private rows have no trustworthy owner. Never assign them to the first reader.
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    if (!db.prepare("SELECT 1 FROM pragma_table_info('evidence_manifests') WHERE name='owner_wallet'").get())
+      db.exec("ALTER TABLE evidence_manifests ADD COLUMN owner_wallet TEXT");
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
   let sqliteTxQueue: Promise<unknown> = Promise.resolve();
   return {
     dialect: "sqlite",
     async run(sql: string, ...args: Value[]) {
+      await sqliteTxQueue;
       return Number(db.prepare(sql).run(...args).changes);
     },
     async rows<T>(sql: string, ...args: Value[]) {
+      await sqliteTxQueue;
       return db.prepare(sql).all(...args) as T[];
     },
     transaction<T>(fn: (tx: Pick<Database, "run" | "rows">) => Promise<T>) {
@@ -511,8 +524,8 @@ export async function pairSettlementCount(scope: string, currentId: string, post
   return row?.count ?? 0;
 }
 
-export async function saveEvidence(scope: string, task: string, kind: RecordKind, hash: string, body: unknown) {
-  return run(
+export async function saveEvidence(scope: string, task: string, kind: RecordKind, hash: string, body: unknown, execute = run) {
+  return execute(
     "INSERT INTO evidence VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
     scope,
     task,

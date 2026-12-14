@@ -35,6 +35,12 @@ jobs:
       - name: Install browser test dependencies
         run: npx playwright install --with-deps chrome firefox
       - name: Verify the production build in Chrome and Firefox
+        env:
+          RUBRIC_CHAIN_ID: dev
+          RUBRIC_RPC: http://127.0.0.1:26758
+          RUBRIC_REALM: gno.land/r/demo/proofcircuit
+          WALLET_WEB_TEST_URL: http://127.0.0.1:3100
+          PLAYWRIGHT_CHROMIUM_CHANNEL: chrome
         run: |
           npm run start -- --hostname 127.0.0.1 --port 3100 > "$RUNNER_TEMP/rubric-server.log" 2>&1 &
           server=$!
@@ -44,6 +50,8 @@ jobs:
             exit 1
           fi
           npm run test:browser
+          npx tsx scripts/test-wallet-web.mts
+          node scripts/browser-v2-smoke.mjs
           ARTIFACT_BROWSER_URL=http://127.0.0.1:3100 npx tsx scripts/test-artifact-browser.mts
       - name: Install checksum-pinned Gno validator and wallet tools
         working-directory: .
@@ -64,6 +72,13 @@ jobs:
           chmod +x gno gnokey gnoland
           printf '%s\n' "$tools" >> "$GITHUB_PATH"
           printf 'GNOROOT=%s/gno-1.8.1\n' "$tools" >> "$GITHUB_ENV"
+      - name: Validate consumer, formatting and public deployment guards
+        working-directory: .
+        run: |
+          bash scripts/test-native-consumer.sh
+          gno fmt -diff -imports=false realm examples/native-consumer > "$RUNNER_TEMP/format.diff"
+          if test -s "$RUNNER_TEMP/format.diff"; then cat "$RUNNER_TEMP/format.diff"; exit 1; fi
+          node --test scripts/mainnet-preflight.test.mjs
       - name: Run signed local-validator workflows
         working-directory: .
         run: bash scripts/test-quorum-stack.sh

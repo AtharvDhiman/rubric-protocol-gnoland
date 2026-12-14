@@ -2,11 +2,13 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { callRealm, connectWallet } from "@/lib/adena";
+import { callRealm, UnknownTransactionError } from "@/lib/adena";
 import type { CircuitNetwork } from "@/lib/circuit";
-import { categories } from "@/lib/hash";
-import { requestJson } from "@/lib/wallet-web";
+import { categories, hashVerdictHex } from "@/lib/hash";
+import { verifierAssessmentSchema, type VerifierAssessment, type VerifierQuorum } from "@/lib/quorum";
+import { requestJson, useWalletWebSession } from "@/lib/wallet-web";
 import { QuorumProgressViz } from "./Visualizations";
+import { WalletWebButton } from "./WalletWebButton";
 
 type VerifierEntry = {
   wallet: string;
@@ -49,6 +51,7 @@ type Assignment = {
   voteUntil: number;
   referable: boolean;
   votesCast: number;
+  votes: VerifierQuorum["votes"];
 };
 
 type Overview = {
@@ -56,29 +59,35 @@ type Overview = {
   network: CircuitNetwork;
   verifiers: VerifierEntry[];
   pendingAssignments: Assignment[];
-  jobs: {
-    task: string;
-    verifier: string;
-    status: string;
-    tries: number;
-    lease_token?: string | null;
-  }[];
 };
 
 type PreparedVote = {
-  assessment: unknown;
+  assessment: VerifierAssessment;
   digest: string;
-  method: "CastVerifierVote";
-  args: [string, string, string, string, string];
+  tx?: string;
+  sent?: boolean;
 };
 
 export function VerifierControlCenter() {
+  const session = useWalletWebSession();
+  return <VerifierPanel key={session.wallet ?? "public"} session={session} />;
+}
+
+function VerifierPanel({ session }: { session: ReturnType<typeof useWalletWebSession> }) {
+  const { wallet } = session;
   const [data, setData] = useState<Overview | null>(null);
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [claims, setClaims] = useState<Record<string, { token: string; tries: number }>>({});
   const [prepared, setPrepared] = useState<Record<string, PreparedVote>>({});
   const [consent, setConsent] = useState(false);
+  const writable = Boolean(wallet && !session.busy && data && data.network.chainId !== "gnoland-1" &&
+    data.network.chainId === session.network?.chainId && data.network.realm === session.network.realm);
+
+  function eligible(a: Assignment) {
+    return writable && wallet && a.members.includes(wallet) && !a.referable &&
+      !a.votes.some(v => v.verifier === wallet) && !prepared[a.taskId]?.sent;
+  }
 
   async function refresh() {
     try {
@@ -103,7 +112,7 @@ export function VerifierControlCenter() {
 
   async function register(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy) return;
+    if (busy || !writable) return;
     const form = new FormData(event.currentTarget);
     const name = String(form.get("name") ?? "").trim();
     const caps = String(form.get("capabilities") ?? "")
@@ -114,8 +123,9 @@ export function VerifierControlCenter() {
     const providerMode = String(form.get("providerMode") ?? "gemini");
     const operatorNote = String(form.get("operatorNote") ?? "").trim();
     const available = form.get("available") === "on";
-    if (!name || !caps.length || !selectedCats.length) {
-      setNotice("Provide a verifier name, at least one capability, and one category.");
+    if (name.length < 2 || !caps.length || caps.length > 12 || caps.some(c => c.length > 60) ||
+      !selectedCats.length || selectedCats.length > 4) {
+      setNotice("Provide a name, 1–12 capabilities of up to 60 characters each and 1–4 categories.");
       return;
     }
     setBusy(true);
@@ -142,7 +152,7 @@ export function VerifierControlCenter() {
   }
 
   async function claimJob(taskId: string) {
-    if (busy) return;
+    if (busy || !writable) return;
     setBusy(true);
     setNotice("");
     try {
@@ -150,7 +160,7 @@ export function VerifierControlCenter() {
         payload: { action: "claim", taskId },
       });
       setClaims((prev) => ({ ...prev, [taskId]: res.claim }));
-      setNotice(`Job claimed cleanly for bounty ${taskId.slice(0, 12)}…`);
+      setNotice(`Job claimed for bounty ${taskId.slice(0, 12)}…`);
       await refresh();
     } catch (err) {
       setNotice(err instanceof Error ? err.message : "Could not claim job.");
@@ -159,8 +169,26 @@ export function VerifierControlCenter() {
     }
   }
 
-  async function prepareVote(taskId: string) {
-    if (busy) return;
+  async function releaseJob(taskId: string) {
+    if (busy || !writable || !claims[taskId]) return;
+    setBusy(true);
+    try {
+      await requestJson("/api/v2/verifiers", {
+        payload: { action: "release", taskId, token: claims[taskId].token },
+      });
+      setNotice("Job lease released.");
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Unable to release this lease.");
+    } finally {
+      setClaims(prev => { const next = { ...prev }; delete next[taskId]; return next; });
+      setBusy(false);
+      await refresh();
+    }
+  }
+
+  async function prepareVote(assignment: Assignment) {
+    if (busy || !data || !eligible(assignment)) return;
+    const { taskId } = assignment;
     setBusy(true);
     setNotice("");
     try {
@@ -173,8 +201,13 @@ export function VerifierControlCenter() {
           consent,
         },
       });
-      setPrepared((prev) => ({ ...prev, [taskId]: res }));
-      setNotice(`Signed vote payload prepared (digest ${res.digest.slice(0, 12)}…). Broadcast with Adena below.`);
+      const parsed = verifierAssessmentSchema.safeParse(res.assessment);
+      if (!parsed.success || parsed.data.bounty !== taskId || parsed.data.verifier !== wallet ||
+        parsed.data.chainId !== data.network.chainId || parsed.data.realm !== data.network.realm ||
+        parsed.data.rubric !== assignment.rubricHash || parsed.data.submission !== assignment.submissionHash ||
+        hashVerdictHex(parsed.data) !== res.digest) throw new Error("The report failed its wallet, network or evidence checks.");
+      setPrepared((prev) => ({ ...prev, [taskId]: { assessment: parsed.data, digest: res.digest } }));
+      setNotice("Unsigned vote prepared. Review the assessment before signing with Adena.");
     } catch (err) {
       setNotice(err instanceof Error ? err.message : "Vote preparation failed.");
     } finally {
@@ -182,31 +215,66 @@ export function VerifierControlCenter() {
     }
   }
 
-  async function broadcastVote(taskId: string) {
-    if (!data || !prepared[taskId] || busy) return;
+  async function publishReport(vote: PreparedVote) {
+    const { assessment, tx } = vote;
+    const result = await requestJson<{ digest: string; receiptIndexed: boolean }>("/api/v2/quorum", {
+      payload: { assessment, tx },
+    });
+    if (result.digest !== vote.digest) throw new Error("Published digest mismatch. Check the public proof.");
+    setNotice(result.receiptIndexed
+      ? "Confirmed vote, transaction receipt and assessment published."
+      : "Assessment matches a confirmed vote. The receipt is still awaiting indexing.");
+    setPrepared(prev => { const next = { ...prev }; delete next[assessment.bounty]; return next; });
+    await refresh();
+  }
+
+  async function broadcastVote(assignment: Assignment) {
+    const { taskId } = assignment;
+    const vote = prepared[taskId];
+    if (!data || !wallet || !vote || busy || !eligible(assignment)) return;
+    const { assessment, digest } = vote;
     setBusy(true);
-    setNotice("");
+    setNotice("Check the verifier vote in Adena.");
     try {
-      const caller = await connectWallet(data.network);
-      const tx = await callRealm(data.network, caller, prepared[taskId].method, prepared[taskId].args, 0);
-      setNotice(`Vote transaction broadcast submitted: ${JSON.stringify(tx).slice(0, 100)}`);
-      await refresh();
+      if (assessment.chainId !== data.network.chainId || assessment.realm !== data.network.realm ||
+        assessment.submission !== assignment.submissionHash || assessment.rubric !== assignment.rubricHash ||
+        assessment.verifier !== wallet) throw new Error("The assignment changed. Prepare the vote again.");
+      // Only the reviewed assessment determines the call. Ignore server-supplied methods and argument arrays.
+      const tx = await callRealm(data.network, wallet, "CastVerifierVote", [
+        taskId, assessment.submission, digest, String(assessment.approved), String(assessment.confidence),
+      ]);
+      const sent = { ...vote, sent: true, tx };
+      setPrepared(prev => ({ ...prev, [taskId]: sent }));
+      setNotice("Checking the vote against the chain before publishing the assessment…");
+      await publishReport(sent);
     } catch (err) {
+      if (err instanceof UnknownTransactionError)
+        setPrepared(prev => ({ ...prev, [taskId]: { ...vote, sent: true } }));
       setNotice(err instanceof Error ? err.message : "Adena wallet vote failed.");
     } finally {
       setBusy(false);
     }
   }
 
+  async function retryReport(vote: PreparedVote) {
+    if (busy || !vote.sent) return;
+    setBusy(true);
+    try {
+      await publishReport(vote);
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Unable to publish this assessment.");
+    } finally { setBusy(false); }
+  }
+
   async function recoverTimeouts() {
-    if (busy) return;
+    if (busy || !writable) return;
     setBusy(true);
     setNotice("");
     try {
-      const res = await requestJson<{ recovered: number }>("/api/v2/verifiers", {
+      const res = await requestJson<{ recoveredLeases: number }>("/api/v2/verifiers", {
         payload: { action: "recover-timeouts" },
       });
-      setNotice(`Recovered ${res.recovered} expired verifier job lease(s).`);
+      setNotice(`Recovered ${res.recoveredLeases} expired verifier job lease(s).`);
       await refresh();
     } catch (err) {
       setNotice(err instanceof Error ? err.message : "Timeout recovery requires wallet sign-in.");
@@ -222,22 +290,22 @@ export function VerifierControlCenter() {
           <div className="badge-row">
             <span className="pill lime">Network: {data?.network.chainId ?? "loading"}</span>
             <span className={`pill ${data?.version ? "lime" : "warn"}`}>
-              Quorum Contract: {data?.version ? `Active (${data.version})` : "Legacy realm (local V24 required for quorum txns)"}
+              {!data ? "Checking quorum support…" : data.version ? `Quorum active (${data.version})` : "Legacy realm · quorum voting unavailable"}
             </span>
           </div>
           <div className="actions">
+            <WalletWebButton session={session} />
             <button type="button" className="button outline" onClick={() => void refresh()} disabled={busy}>
               Refresh telemetry
             </button>
-            <button type="button" className="button outline" onClick={() => void recoverTimeouts()} disabled={busy}>
+            <button type="button" className="button outline" onClick={() => void recoverTimeouts()} disabled={busy || !writable}>
               Recover stale leases
             </button>
           </div>
         </div>
         <p className="muted" style={{ marginTop: 10 }}>
-          Trust model boundary: Quorum threshold safety requires independently operated verifier nodes. Controlling
-          multiple wallets under a single operator key does not establish operational independence. Run isolated verifier
-          runners via <code>npx tsx scripts/verifier-runner.ts</code>.
+          Each verifier should be operated independently. Sign in with Adena to manage a profile and claim assigned jobs.
+          See the <Link href="/developers">Developer Hub</Link> to run an isolated verifier.
         </p>
         {notice && (
           <p className="message" role="status">
@@ -257,7 +325,7 @@ export function VerifierControlCenter() {
           <div className="form-row">
             <label>
               Verifier node name
-              <input name="name" placeholder="e.g. Steward Verifier Alpha" maxLength={60} required />
+              <input name="name" placeholder="e.g. Steward Verifier Alpha" minLength={2} maxLength={60} required />
             </label>
             <label>
               AI / evaluation backend
@@ -296,7 +364,7 @@ export function VerifierControlCenter() {
               maxLength={240}
             />
           </label>
-          <button className="button primary" disabled={busy}>
+          <button className="button primary" disabled={busy || !writable}>
             {busy ? "Saving…" : "Register / Update Verifier"}
           </button>
         </form>
@@ -307,7 +375,7 @@ export function VerifierControlCenter() {
           <h2>Active Quorum Assignments</h2>
           <label className="check-inline">
             <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
-            Consent to external AI inference for semantic clauses
+            Send semantic criteria and evidence to Gemini for this assessment
           </label>
         </div>
         {data?.pendingAssignments.length ? (
@@ -319,40 +387,41 @@ export function VerifierControlCenter() {
                     Bounty <Link href={`/proof/${a.taskId}`}>{a.taskId.slice(0, 14)}…</Link>
                   </strong>
                   <span className="pill">
-                    Votes: {a.votesCast}/{a.threshold} {a.referable ? "· Timeout referable" : ""}
+                    Votes cast {a.votesCast}/{a.members.length} {a.referable ? "· Eligible for referral" : ""}
                   </span>
                 </div>
                 <QuorumProgressViz
                   verifiers={a.members}
                   threshold={a.threshold}
-                  votes={[]}
+                  votes={a.votes.map(v => ({ verifier: v.verifier, verdict: v.approved ? "Approved" : "Rejected" }))}
                   challengeWindowLabel={`Vote until ${new Date(a.voteUntil * 1000).toLocaleString()}`}
                 />
+                {prepared[a.taskId] && !prepared[a.taskId].sent && <VoteReport vote={prepared[a.taskId]} />}
                 <div className="actions">
                   <button
                     type="button"
                     className="button outline"
-                    disabled={busy || a.referable}
-                    onClick={() => void claimJob(a.taskId)}
+                    disabled={busy || !eligible(a)}
+                    onClick={() => void (claims[a.taskId] ? releaseJob(a.taskId) : claimJob(a.taskId))}
                   >
-                    Claim job lease
+                    {claims[a.taskId] ? "Release lease" : "Claim job lease"}
                   </button>
                   <button
                     type="button"
                     className="button outline"
-                    disabled={busy || a.referable}
-                    onClick={() => void prepareVote(a.taskId)}
+                    disabled={busy || !eligible(a)}
+                    onClick={() => void prepareVote(a)}
                   >
                     Generate report &amp; prepare vote
                   </button>
-                  {prepared[a.taskId] && (
+                  {prepared[a.taskId] && !prepared[a.taskId].sent && (
                     <button
                       type="button"
                       className="button primary"
-                      disabled={busy}
-                      onClick={() => void broadcastVote(a.taskId)}
+                      disabled={busy || !eligible(a)}
+                      onClick={() => void broadcastVote(a)}
                     >
-                      Sign &amp; Publish CastVerifierVote (Adena)
+                      Sign vote &amp; publish report
                     </button>
                   )}
                 </div>
@@ -370,6 +439,16 @@ export function VerifierControlCenter() {
 
       <section className="panel">
         <h2>Verifier Network Roster &amp; Telemetry</h2>
+        {Object.values(prepared).filter(vote => vote.sent).map(vote =>
+          <section className="viz-card" key={vote.digest}>
+            <h3>Report awaiting confirmation</h3>
+            <p>Keep a copy until the vote is visible on-chain. Retry publication without signing again.</p>
+            {vote.tx && <code>{vote.tx}</code>}
+            <VoteReport vote={vote} />
+            <button type="button" disabled={busy} className="button outline" onClick={() => void retryReport(vote)}>
+              Retry report publication
+            </button>
+          </section>)}
         {data?.verifiers.length ? (
           <div className="table-wrap">
             <table className="data-table">
@@ -414,7 +493,7 @@ export function VerifierControlCenter() {
                         v.evidenceRefs.slice(0, 3).map((ref) => (
                           <div key={ref.bountyId + ref.txHash}>
                             <Link href={`/proof/${ref.bountyId}`}>{ref.bountyId.slice(0, 8)}…</Link> (
-                            {ref.approved ? "approve" : "reject"})
+                            {ref.approved === null ? "report unavailable" : ref.approved ? "approve" : "reject"})
                           </div>
                         ))
                       ) : (
@@ -432,4 +511,18 @@ export function VerifierControlCenter() {
       </section>
     </div>
   );
+}
+
+function VoteReport({ vote }: { vote: PreparedVote }) {
+  const { assessment, digest } = vote;
+  return <div className="form">
+    <strong>{assessment.approved ? "Approve" : "Reject"} · {assessment.confidence}% confidence</strong>
+    <code>{digest}</code>
+    <ol>{assessment.clauses.map(clause =>
+      <li key={clause.index}>{clause.passed ? "Pass" : "Fail"} · {clause.reason}</li>)}</ol>
+    <details>
+      <summary>Assessment for <code>{assessment.bounty}</code></summary>
+      <pre className="submission">{JSON.stringify(assessment, null, 2)}</pre>
+    </details>
+  </div>;
 }

@@ -2,9 +2,9 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { callRealm, connectWallet } from "@/lib/adena";
+import { callRealm, connectWallet, validGnoAddress } from "@/lib/adena";
 import {
-  addressPattern, gnot, hashPattern, idPattern, parseSubmission, type CircuitNetwork, type RealmConfig, type Task,
+  gnot, hashPattern, idPattern, parseSubmission, type CircuitNetwork, type RealmConfig, type Task,
 } from "@/lib/circuit";
 import { hashSubmissionHex, hashVerdictHex, sha256Bytes, toHex } from "@/lib/hash";
 import { verifierAssessmentSchema, type VerifierQuorum } from "@/lib/quorum";
@@ -71,14 +71,16 @@ export function BountyWorkflows({ initialId }: { initialId: string }) {
 
   async function execute(method: string, args: string[], evidence?: string) {
     if (!state || !task || !address) throw new Error("Connect Adena and load a bounty first.");
+    setNotice(`Review ${method} on ${state.network.chainId} in Adena.`);
     const tx = await callRealm(state.network, address, method, [task.id, ...args]);
+    setNotice(`Transaction ${tx} sent. Check the updated bounty state before signing again.`);
     if (method === "SubmitRevision" || method === "RevealPanelVote") {
       try {
         await publishCircuit(method === "SubmitRevision"
           ? { action: "submission", id: task.id, value: evidence, tx }
           : { action: "receipt", id: task.id, tx });
       } catch {
-        if (method === "SubmitRevision") setNotice(`Transaction ${tx} sent. If confirmation succeeded, use evidence republication below.`);
+        setNotice(`Transaction ${tx} sent. Check the chain for confirmation before retrying publication.`);
       }
     } else if (evidence) {
       try {
@@ -99,7 +101,8 @@ export function BountyWorkflows({ initialId }: { initialId: string }) {
       if (type === "assign") {
         const wallet = String(data.get("wallet")).trim();
         const until = Math.floor(Date.parse(String(data.get("until"))) / 1000);
-        if (!addressPattern.test(wallet) || !Number.isSafeInteger(until) || until > task.deadline)
+        if (!validGnoAddress(wallet) || wallet === task.poster || wallet === state?.config?.verifier ||
+          !Number.isSafeInteger(until) || until <= now || until > task.deadline)
           throw new Error("Use a valid wallet and reserve it until a time within the submission window.");
         return execute("AssignWorker", [wallet, String(until)]);
       }
@@ -173,7 +176,8 @@ export function BountyWorkflows({ initialId }: { initialId: string }) {
   const reserved = Boolean(workflow?.reservedUntil && workflow.reservedUntil > now);
   const pending = workflow?.revisions.at(-1)?.after === "";
   const quorum = state?.quorum;
-  const independent = Boolean(state?.reviewer && task && state.config?.verifier !== address && !quorum?.members.includes(address) &&
+  const independent = Boolean(live && state?.reviewer && task && state.config?.verifier !== address &&
+    state.config?.feeRecipient !== address && task.proposedSigner !== address && !quorum?.members.includes(address) &&
     task.poster !== address && task.worker !== address && !workflow?.shares.some(part => part.wallet === address));
   const member = panel?.members.find(part => part.wallet === address);
 
@@ -182,7 +186,11 @@ export function BountyWorkflows({ initialId }: { initialId: string }) {
     const raw = String(new FormData(event.currentTarget).get("assessment") ?? "");
     if (!task || !state || !quorum) return;
     void run(async () => {
-      const assessment = verifierAssessmentSchema.parse(JSON.parse(raw));
+      let input: unknown;
+      try { input = JSON.parse(raw); } catch { throw new Error("Enter a valid JSON report."); }
+      const parsed = verifierAssessmentSchema.safeParse(input);
+      if (!parsed.success) throw new Error("Paste the assessment object from the verifier report.");
+      const assessment = parsed.data;
       if (assessment.bounty !== task.id || assessment.realm !== state.network.realm ||
         assessment.chainId !== state.network.chainId || assessment.rubric !== task.rubricHash ||
         assessment.submission !== task.submissionHash) throw new Error("This assessment is for a different submission.");
@@ -195,6 +203,7 @@ export function BountyWorkflows({ initialId }: { initialId: string }) {
       }
       try {
         await requestJson("/api/v2/quorum", { payload: { assessment, tx } });
+        setNotice("The report matches the on-chain vote and has been published.");
       } catch (error) {
         if (!tx) throw error;
         setNotice(`Vote transaction ${tx} was sent. Recheck chain state and publish the same report after confirmation.`);
@@ -210,9 +219,10 @@ export function BountyWorkflows({ initialId }: { initialId: string }) {
         const account = await connectWallet(state.network);
         setAddress(account);
         await refresh(opened.id, opened.project, account);
-      })}>{address ? "Adena connected" : "Connect Adena"}</button>}
+      })}>{address ? `Reconnect ${address.slice(0, 9)}…${address.slice(-4)}` : "Connect Adena"}</button>}
     </DashboardHeader>
-    <p role="status">{notice}</p>
+    {state && <p className="muted">{state.network.chainId} · {state.network.realm || "No realm configured"}{state.network.chainId === "gnoland-1" && " · Read only"}</p>}
+    <p role="status">{notice || (!state ? "Checking the configured workflow realm…" : "")}</p>
     {state && !state.version && <section className="panel form">
       <h2>Workflows require the versioned realm</h2>
       <p>The configured {state.network.chainId} realm supports the standard bounty flow.</p>
@@ -309,7 +319,7 @@ export function BountyWorkflows({ initialId }: { initialId: string }) {
                 !(reserved && workflow.selected === app.wallet) && <button className="button outline" type="button"
                   onClick={() => void run(() => execute("CloseApplication", [app.wallet]))} disabled={busy}>{poster ? "Reject" : "Withdraw"}</button>}
             </li>)}</ul>}
-            {open && address && workflow.mode === "selection" && !poster && !workflow.applications.some(app => app.wallet === address) &&
+            {open && address && workflow.mode === "selection" && !poster && address !== state.config?.verifier && !workflow.applications.some(app => app.wallet === address) &&
               <form className="form" onSubmit={e => submit(e, "apply")}>
                 <label>Public proposal and relevant skills<textarea name="text" maxLength={1400} required /></label>
                 <button className="button primary" disabled={busy}>Apply with Adena</button>

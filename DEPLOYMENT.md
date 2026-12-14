@@ -1,72 +1,152 @@
 # Deployment and recovery
 
-The production Vercel project tracks `main` with project root `web`, the Next.js preset and Node 26.x. Local development requires Node 22.19 or later. The Vercel build uses a hash-pinned Linux gnokey artifact. The Windows workspace runs Gno tooling under WSL. The application and worker use the existing Neon Free database.
+The [hosted app](https://rubric-protocol-gnoland.vercel.app/) serves the original Onyx realm. Public deployments are immutable. Keep its RPC, evidence database scope, first block and proof URLs available. Run the commands below in Bash from the checkout root. Each code block has a separate gate. No public simulation, upload or role change was performed during this review.
 
 ## Configuration
 
-Use [web/.env.example](web/.env.example) as the reference. Set `RUBRIC_CHAIN_ID` to `onyx-1`. The app accepts its official RPC and the configured Cumulo mirror. Set `RUBRIC_REALM` and `RUBRIC_FIRST_BLOCK` to the existing package and its source upload block. Set `RUBRIC_ORIGIN` to the production host for Adena signing. Link Neon Production to supply `DATABASE_URL` and configure the Gemini, dedicated Onyx verifier, operator and cron secrets in Vercel. The admin key stays out of Vercel.
-
-Vercel Hobby allows a daily cron. The immediate submission trigger uses the durable queue, and authenticated hourly GitHub recovery provides additional processing within GitHub Actions quota. A GitHub schedule is best effort and may be delayed. Each invocation has a bounded runtime, and workers skip inactive realms. `npm run monitor -- --watch` can run on a trusted operator machine if faster recovery is needed. Use an authenticated invocation to retry dead-letter items only after resolving the cause.
-
-The hourly recovery can make a second index call when more than 120 blocks remain after a pass. Each Onyx pass has a default ceiling of 1,800 blocks and a 42-second scan budget. Actual progress depends on RPC latency and the density of transactions. Check the observed lag in Telemetry after activation.
-
-## Onyx approval
-
-An authorized package approver enabled the Onyx realm uploaded in block 1,801,428. The current production Vercel project uses this realm with a dedicated testnet verifier. The [deployment receipt](https://gno.rpc.testnet.cumulo.me/tx?hash=0x8746ED4139B7348681F0C3D37069A46CEEE0A50168E78CFECE5A88BB2BFF41D1) and [public payout proof](https://rubric-protocol-gnoland.vercel.app/proof/c9290d29d5304349a18bd709e74a9262) identify the active package. Verify the admin, verifier and fee recipient in the realm configuration before testing a newer package.
-
-To prepare the separate v2 path, set the local keyring path if needed and run:
+Use Node 22.19 or newer, npm with [the committed lockfile](web/package-lock.json), Bash, curl, awk, GNU sed and Gno v1.8.1. See [tool hashes and installation](.github/workflows/verify.yml), [network list](https://docs.gno.land/resources/gnoland-networks/) and [gnokey commands](https://docs.gno.land/users/interact-with-gnokey/). The first two exports use the existing WSL installation. On another machine point them at the matching sources and binaries.
 
 ```bash
-export RUBRIC_ONYX_VERSION=v2
-rpc=https://rpc.onyx.testnets.gno.land
-deployer=g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda
-bash scripts/deploy-realm.sh onyx-1 "$rpc" circuit-deploy "$deployer" --check
-bash scripts/deploy-realm.sh onyx-1 "$rpc" circuit-deploy "$deployer" --simulate
+export GNOROOT="$HOME/gno-1.8.1"
+export PATH="$HOME/rubric-circuit-tools:$HOME/node-v22.19.0-linux-x64/bin:$PATH"
+gnokey version
+node --version
+(cd web && npm ci && npm run lint && npm run typecheck && npm run test:coverage && npm run build)
+node --test scripts/mainnet-preflight.test.mjs
+(cd realm && gno lint . && gno test -v .)
+bash scripts/test-native-consumer.sh
+bash scripts/test-quorum-stack.sh
 ```
 
-After successful simulation with the owner's Onyx key, use `--broadcast` for that exact candidate path. Check GPAS and query the new package before running separate-role testnet exercises. Use its own app configuration if a browser is needed. Production continues to serve the existing Onyx realm path.
+The last command creates a temporary local dev chain, disposable accounts and an isolated SQLite database, simulates and signs a versioned upload, tests the paused bootstrap, roles and settlement workflows, then removes the validator data. Keep public secrets out of that shell. Check [the release checklist](docs/FINAL_RELEASE_CHECKLIST.md) before handling a public key.
 
 ## Mainnet deployment checklist
 
-Deploy the current checked-in realm candidate with the same wallet that uploaded Rubric on Onyx. The candidate includes escrow accounting and independent-review fixes added after the Onyx upload. Use Gno v1.8.1, Node 22.19 or newer, and the official mainnet RPC. The resulting package path is permanent on mainnet. [Official deployment guide](https://docs.gno.land/builders/getting-started/#4-deploy-your-package)
+### 1. Check the existing encrypted key and balance
 
-Run the read-only preflight from the repository root. It lints a temporary package with the mainnet namespace and bootstrap admin, verifies the network, and reads package availability, the wallet balance and the gas price. It can run before the grant arrives.
-
-```bash
-rpc=https://rpc.gno.land
-deployer=g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda
-realm=gno.land/r/$deployer/proofcircuit
-key=circuit-deploy
-
-bash scripts/deploy-realm.sh gnoland-1 "$rpc" "$key" "$deployer" --check
-```
-
-Once the grant is credited, use the local keyring that contains the deployer key. Leave `RUBRIC_DEPLOY_KEY_HOME` unset if the key is in the default gnokey keyring. Run the simulation and review the estimate. The final V2 candidate used 51,886,085 gas units on a local validator. The script requests 60 million gas units and its default budget reserves up to 10 GNOT for storage plus 0.06 GNOT for gas. For a smaller grant, set `RUBRIC_MAINNET_MAX_DEPOSIT_UGNOT` to an affordable cap and verify it by simulation. If the network gas floor rises, set `RUBRIC_MAINNET_GAS_FEE_UGNOT` to the reviewed fee, up to 0.2 GNOT.
+Use the same public address as the Onyx namespace. Keep a verified backup of the encrypted keyring offline. Enter any required unlock phrase directly at the local gnokey prompt. Keep deployer credentials out of Vercel, terminals with transcripts, Git and chat. Close other processes holding the keyring.
 
 ```bash
 export RUBRIC_DEPLOY_KEY_HOME="$HOME/rubric-proof-keys"
-bash scripts/deploy-realm.sh gnoland-1 "$rpc" "$key" "$deployer" --simulate
+deployer=g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda
+key=circuit-deploy
+chain=gnoland-1
+rpc=https://rpc.gno.land
+realm="gno.land/r/$deployer/proofcircuit"
+upload=(bash scripts/deploy-realm.sh "$chain" "$rpc" "$key" "$deployer")
+"${upload[@]}" --check
 ```
 
-After the simulation succeeds and the fee and durable deposit are approved by the operator, run the explicit broadcast command. Keep the deployer key and its password in the local keyring.
+This is read-only. It lints the exact staged package, matches the local public key to the namespace, checks the synced chain, queries `vm/qpkgmeta_json`, `bank/balances` and `auth/gasprice`. Both public networks default to this mode. Exit 2 means a gate blocked deployment. A tool, transport or unexpected RPC response can produce exit 1. Stop on any nonzero exit.
+
+The default upload reserves 85,000,000 gas, a 100,000 ugnot fee and up to 10,000,000 ugnot of storage. That is a **10.1 GNOT upload budget** before separate role calls, operation and verification. An isolated v24 upload measured 9,879,000 ugnot of storage. Prices, addresses, package length and network limits may change the estimate. The live floor at one check was 85,000 ugnot. The script bounds `RUBRIC_MAINNET_GAS_FEE_UGNOT` to 200,000 and `RUBRIC_MAINNET_MAX_DEPOSIT_UGNOT` to 10,000,000. Never reduce a cap below the simulated requirement. Maintain a separate reserve for activation calls. Stop if sponsored funds cannot cover the total.
+
+### 2. Simulate and authorize the upload
+
+After funding, repeat step 1. With an authorized owner present, simulate locally signed delivery on the exact target.
 
 ```bash
-bash scripts/deploy-realm.sh gnoland-1 "$rpc" "$key" "$deployer" --broadcast
+"${upload[@]}" --simulate
 ```
 
-Save the transaction hash and confirmed upload block. Then check the exact package on the [mainnet approval status page](https://gpas.gno.land/) and query the live realm configuration when approval completes.
+`-simulate only` should show height zero and no broadcast hash. Confirm the exact namespace, source revision, account, gas and storage. Re-run checks if any change. Only after explicit mainnet spending authorization, use the following single broadcast. It simulates again with `-simulate test`.
+
+```bash
+"${upload[@]}" --broadcast
+```
+
+Retain the real output securely, including block, hash, storage and fee. Never repeat a timed-out upload blindly. If an RPC returns a base64 transaction hash, convert it to 32-byte hex before querying `/tx?hash=0x…`. Verify the response has no transaction error and the package metadata matches.
+
+### 3. Confirm activation and the initial pause
 
 ```bash
 gnokey query -remote "$rpc" -data "$realm" vm/qpkgmeta_json
 gnokey query -remote "$rpc" -data "$realm:config" vm/qrender
+gnokey query -remote "$rpc" -data "$realm:stats" vm/qrender
+export RUBRIC_CHAIN_ID="$chain" RUBRIC_RPC="$rpc" RUBRIC_REALM="$realm"
+unset RUBRIC_EXPLORER
+verify_realm() { (cd web && npx tsx scripts/verify-realm.mts "$@"); }
+verify_realm bootstrap "$deployer"
 ```
 
-Verify the admin and initial operator addresses, and open `https://gno.land/r/$deployer/proofcircuit` in Gnoweb. Add the verified Gnoweb URL and package path to DoraHacks. The hosted Rubric app currently serves Onyx. To inspect an approved mainnet realm from a separate instance, configure `RUBRIC_CHAIN_ID=gnoland-1`, `RUBRIC_RPC=https://rpc.gno.land`, the exact realm and first block. Mainnet inspection is read-only. A production mainnet verifier and application write rollout require separate authorization.
+Wait for a live, callable package. An inert package has no usable escrow. Check [mainnet status](https://gpas.gno.land/) or [Onyx status](https://gpas.onyx.testnets.gno.land/) on the correct network. Stop if rejected. The bootstrap check verifies the admin, initial verifier and fee recipient, pause, zero activity, 2% fee, seven-day grace and workflow and quorum interface versions. The deployment script sets `bootstrapPaused` to true for public uploads. The checked-in development fixture starts open.
+
+### 4. Initialize separate roles while paused
+
+Prepare the verifier, fee recipient and reviewer addresses out of band. Confirm custody and role separation. The verifier must be able to pay its own call fees. An audited operating process is required for any mainnet verification. This build disables mainnet server and wallet signing. These examples use the native client. Every broadcast requires its own explicit authorization.
+
+```bash
+read -r -p "Verifier public address " verifier
+read -r -p "Fee recipient public address " fee
+read -r -p "Reviewer public address " reviewer
+admin_call() {
+  local mode="$1" method="$2" value
+  shift 2
+  case "$mode" in only|test) ;; *) return 2 ;; esac
+  case "$method" in SetOperators|SetReviewer|SetQuorumVerifier|SetLimits) ;; *) return 2 ;; esac
+  local -a args=()
+  for value in "$@"; do args+=(-args "$value"); done
+  gnokey maketx call -home "$RUBRIC_DEPLOY_KEY_HOME" -chainid "$chain" -remote "$rpc" \
+    -pkgpath "$realm" -func "$method" "${args[@]}" -gas-wanted 20000000 \
+    -gas-fee 25000ugnot -max-deposit 5000000ugnot -simulate "$mode" "$key"
+}
+admin_call only SetOperators "$verifier" "$fee"
+```
+
+Review the simulation and live gas floor for each action. `test` means **broadcast after simulation**. Verify each receipt before the next command.
+
+```bash
+admin_call test SetOperators "$verifier" "$fee"
+admin_call only SetReviewer "$reviewer" true
+admin_call test SetReviewer "$reviewer" true
+verify_realm configured "$deployer" "$verifier" "$fee" "$reviewer"
+```
+
+For quorum, enable three independently controlled addresses separately with `admin_call only SetQuorumVerifier "$member" true`, then the authorized `admin_call test SetQuorumVerifier "$member" true` for each. Append the three public addresses to both `configured` and `open` checks. The registry must be active. A signed web profile alone grants no contract role. The signed validator exercise tests all three registrations.
+
+### 5. Open only after operational review
+
+Confirm a functioning independent verifier, reviewer access, public evidence recovery, adequate balances and the reviewed maximum per task. The sample limit is 0.1 GNOT. Keep the realm paused while any gate remains unmet.
+
+```bash
+admin_call only SetLimits 100000 false
+admin_call test SetLimits 100000 false
+verify_realm open "$deployer" "$verifier" "$fee" "$reviewer"
+gnokey query -remote "$rpc" -data "$realm:config" vm/qrender
+```
+
+Verify `maxBounty=100000` separately. Record deployment and role receipts, deployed revision and Gnoweb URL. Confirm the interface and public content through Gnoweb. A successful web build cannot establish package activation.
+
+## Onyx approval
+
+For a separately authorized testnet candidate, set the key variables from step 1 and replace the network, namespace and command array together.
+
+```bash
+export RUBRIC_ONYX_VERSION=v24
+chain=onyx-1
+rpc=https://rpc.onyx.testnets.gno.land
+realm="gno.land/r/$deployer/proofcircuit/$RUBRIC_ONYX_VERSION"
+upload=(bash scripts/deploy-realm.sh "$chain" "$rpc" "$key" "$deployer")
+"${upload[@]}" --check
+```
+
+Steps 2–5 use these shell variables. Keep Onyx in a separate shell. The existing unversioned deployment must remain intact. Once callable, use a separate app instance for the candidate and keep the original public proof URL unchanged.
+
+## Frontend and production deployment
+
+Use [the server environment template](web/.env.example). Hosting requires the exact HTTPS `RUBRIC_ORIGIN`, explicit network, trusted RPC, matching explorer and realm, first upload block and durable `DATABASE_URL` or `POSTGRES_URL`. A new SQLite file initializes automatically outside Vercel. PostgreSQL runs additive migrations on first connection under a transaction lock. Back up before deployment. A production build checks environment shape and blocks public secret variables. Only an Onyx instance may use a dedicated testnet verifier. Keep all admin keys out of hosting.
+
+For mainnet observation use a **separate read-only instance**, `gnoland-1`, `https://rpc.gno.land`, `https://gno.land` and the verified package path. Preserve the existing Onyx project configuration and links. For an authorized web release review the Git diff and deployment target, push the reviewed code to the existing Git-linked Vercel project's production branch `main` with root `web` and build command `npm run build`. Verify the deployed commit ID matches the reviewed revision. This review did not push, change production variables or deploy.
+
+```bash
+curl -fsS --max-time 20 https://rubric-protocol-gnoland.vercel.app/api/circuit/health
+(cd web && npx tsx scripts/test-hosted-release.mts --read-only)
+```
+
+The hosted check targets the original Onyx application. Confirm the desired chain and realm at `/api/circuit/health` and look for connected database, active realm and callable status. Reopen the existing proof. For an authorized test transaction use separate creator and worker accounts, a deterministic criterion such as `Contains exact text: READY FOR RELEASE`, then publish matching work. Confirm funding, submission and settlement separately. For 100,000 ugnot expect 98,000 net and 2,000 protocol fee, excluding transaction fees. Save the proof, compare RPC receipts, signer addresses, balances, chain ID and evidence commitments, then verify the exported bundle offline. A proposal alone is pending. Real mainnet movements require separate approval.
 
 ## Backups and rollback
 
-Export a proof bundle before clearing local state. Use an encrypted, non-public `pg_dump --format=custom` backup from the direct Neon endpoint for operational recovery. Test restoration into a separate database before switching the production connection. Restore evidence may also be republished through the app after matching live commitments. The app never points at temporary storage on Vercel.
+Back up a direct Postgres connection with `pg_dump --format=custom` to encrypted non-public storage. Restore to a new isolated database and verify prior proofs and note signatures before switching. Keep the original escrow and historical scopes. On a faulty release roll back the web deployment to the last verified revision. Preserve additive columns and never delete a realm as a web rollback.
 
-The local backup drill used a scratch PostgreSQL database and verified that all three test review records survived a custom-format dump and restore. Exported review messages contain wallet signatures for independent checking. The evidence recovery endpoint restores commitment-matched rubric, submission, hold and verdict evidence. Review history is restored by restoring the database.
-
-If a web release breaks a flow, promote the last verified production deployment in Vercel. Existing additive tables can remain in place. Check the live health and package state after rollback. Never restore or redeploy a stateful realm as part of a web rollback.
+For unexpected behavior stop workers and use the authorized administrator to simulate and then broadcast `SetLimits` with the current cap and `true`. Verify the pause. This prevents new escrow, while existing decisions and reclaim rights remain live. Preserve hashes and investigate before any retry. A missing key, wrong signer, stale RPC, failed simulation or insufficient balance is a stop condition. Re-read the latest chain state before retrying. A path already occupied requires inspection, never a blind overwrite.

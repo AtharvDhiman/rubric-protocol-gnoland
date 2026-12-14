@@ -33,7 +33,7 @@ export default function Podium() {
   return (
     <div className="wrap dashboard">
       <DashboardHeader
-        label="PHASE 14 · TRANSPARENT REPUTATION"
+        label="TRANSPARENT REPUTATION"
         title="Podium"
         description="Ranked using logarithmic counterparty diversity and qualifying payout depth (volume alone cannot buy top placement)."
       />

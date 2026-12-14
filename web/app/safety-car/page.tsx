@@ -10,7 +10,7 @@ export default function SafetyCarPage() {
   return (
     <div className="wrap dashboard">
       <DashboardHeader
-        label="PHASE 6 & 7 · SAFETY CAR"
+        label="SAFETY CAR"
         title="Wallet Graph & Risk Analysis"
         description="Inspect confirmed Gno wallet relationships, connected components, reciprocal/circular flows, and explainable advisory anomalies."
       />

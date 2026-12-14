@@ -1,5 +1,7 @@
 # RUBRIC PROTOCOL — FINAL ENGINEERING REPORT
 
+> Historical snapshot. See [current validation](TEST_REPORT.md) and [deployment procedure](DEPLOYMENT.md) for the current measurements, flags and authorization gates. Public uploads now default to read-only checks and start paused.
+
 ## 1. Initial Repository Baseline
 - **Repository**: `https://github.com/AtharvDhiman/rubric-protocol-gnoland` (audited starting commit `5f3cb99d3b8c39c2a77644fdf8175c41696b64c5`)
 - **Production URL**: `https://rubric-protocol-gnoland.vercel.app/`
@@ -49,7 +51,7 @@
 - **ONNX Production Decision**: **Not deployed (`onnxExportDeployed: false`)**. Public Onyx lacks sufficient real-world labeled fraud corpus to train a generalizable production classifier; explainable graph analytics + MAD/IQR statistical checks remain authoritative and advisory.
 
 ## 8. Contract Changes
-- `realm/proofcircuit.gno` required zero breaking protocol changes and already implements all 20 workflow primitives (`Seal`, `SealWithChallenge`, `SealWorkflowBounty`, `SealQuorumBounty`, `SealMilestoneProject`, applications, assignments, reservations, revisions, team splits, panels, commit-reveal voting, verifier quorum, challenges, disputes, cancellations, expiry reclaims).
+- `realm/proofcircuit.gno` required zero breaking protocol changes and already implements all 20 workflow primitives (`Seal`, `SealWithChallenge`, `SealWorkflow`, `SealWithQuorum`, `SealProject`, applications, assignments, reservations, revisions, team splits, panels, commit-reveal voting, verifier quorum, challenges, disputes, cancellations, expiry reclaims).
 - `examples/native-consumer/contract.gno` extended with `VerifyDeveloperBounty`, `RecordVerifiedAgentWork`, and `EligibleCommunityReward` alongside `contract_test.gno`.
 
 ## 9. Security Findings & Fixed Vulnerabilities

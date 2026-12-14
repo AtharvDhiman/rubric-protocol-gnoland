@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT="${RUBRIC_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
-GNOROOT="${GNOROOT:-/home/ayush/gno-1.8.1}"
+: "${GNOROOT:?Set GNOROOT to the Gno v1.8.1 source directory}"
 GNO_BIN="${GNO_BIN:-gno}"
 
 TMP="$(mktemp -d)"

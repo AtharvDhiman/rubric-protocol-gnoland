@@ -1,5 +1,7 @@
 # Rubric Protocol final completion tracker
 
+> Historical snapshot. See [current validation](TEST_REPORT.md) and [deployment procedure](DEPLOYMENT.md) for the current measurements, flags and authorization gates. Public uploads now default to read-only checks and start paused.
+
 Started 14 December 2026 (IST), baseline `eed325f`. The scope now covers software development, isolated local Gno testing and compatible app releases.
 
 ## Eligibility and protected deployments

@@ -31,6 +31,7 @@ export default function Demo() {
   const [scenario, setScenario] = useState("approval");
   const [liveState, setLiveState] = useState("");
   const [liveBusy, setLiveBusy] = useState(false);
+  const [canFund, setCanFund] = useState(false);
   function selectScenario(value: string) {
     setScenario(value);
     setStep(0);
@@ -48,7 +49,9 @@ export default function Demo() {
     setWork(examples[value] ?? example);
   }
   async function checkLive() {
+    if (liveBusy) return;
     setLiveBusy(true);
+    setCanFund(false);
     try {
       const response = await fetch("/api/circuit/health", {
         cache: "no-store",
@@ -56,11 +59,17 @@ export default function Demo() {
       });
       const health = await response.json();
       if (!response.ok) throw new Error("Live infrastructure status could not be fetched.");
+      if (health.network === "gnoland-1") {
+        setLiveState("Mainnet is read-only. Use simulation mode to practice a full bounty.");
+        return;
+      }
+      if (!["onyx-1", "dev"].includes(health.network)) throw new Error("Unsupported network.");
+      setCanFund(Boolean(health.callable && health.database === "connected"));
       setLiveState(
         health.callable && health.database === "connected"
-          ? `${health.network} is callable. Continue in the live circuit to use Adena.`
+          ? `${health.network === "dev" ? "Local development network" : "Onyx testnet"} · ${health.network}. Use Adena in the live circuit.`
           : health.awaitingApproval
-            ? "The Onyx realm is awaiting package approval."
+            ? `The ${health.network} realm is awaiting package approval.`
             : "The live circuit is currently unavailable.",
       );
     } catch {
@@ -117,6 +126,7 @@ export default function Demo() {
           className="button outline"
           onClick={() => {
             setAmount("1");
+            setMode("simulation");
             selectScenario("approval");
           }}
         >
@@ -135,6 +145,7 @@ export default function Demo() {
         <button
           className="button outline"
           aria-pressed={mode === "live"}
+          disabled={liveBusy && mode === "live"}
           onClick={() => {
             setMode("live");
             void checkLive();
@@ -150,10 +161,10 @@ export default function Demo() {
             Fund a bounty with test GNOT in Adena. Connect a second test wallet to submit work. Follow the confirmed
             transactions in Proof Explorer.
           </p>
-          <p role="status">{liveBusy ? "Checking Onyx and the evidence database…" : liveState}</p>
+          <p role="status">{liveBusy ? "Checking the network and evidence database…" : liveState}</p>
           <div className="actions">
-            <Link href="/circuit?view=create" className="button primary">
-              Open the live circuit
+            <Link href={canFund ? "/circuit?view=create" : "/circuit"} className="button primary">
+              {canFund ? "Open the live circuit" : "Browse the circuit"}
             </Link>
             <Link href={onyxPayoutPath} className="button outline">
               Verify the confirmed Onyx payout
@@ -176,7 +187,7 @@ export default function Demo() {
               <option value="github">GitHub evidence walkthrough</option>
             </select>
           </label>
-          <p className="demo-mode-note">Uses sample GNOT and local checks. No wallet needed.</p>
+          <p className="demo-mode-note">Practice uses sample GNOT and local checks. No wallet, network transaction or payout is involved.</p>
           <ol className="demo-progress" aria-label="Practice progress">
             {steps.map((label, index) => (
               <li

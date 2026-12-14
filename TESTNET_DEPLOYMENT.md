@@ -1,5 +1,7 @@
 # Testnet deployment
 
+> Historical snapshot. See [current validation](TEST_REPORT.md) and [deployment procedure](DEPLOYMENT.md) for the current measurements, flags and authorization gates. Public uploads now default to read-only checks and start paused.
+
 ## Verified deployment
 
 The production deployment uses Onyx `onyx-1` and the existing [Proof Circuit realm](https://onyx.testnets.gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit). [The public Adena payout certificate](https://rubric-protocol-gnoland.vercel.app/proof/c9290d29d5304349a18bd709e74a9262) records 0.100 GNOT funded, 0.098 GNOT paid to the worker and 0.002 GNOT in protocol fees. Its receipt reference remains associated with the original realm.

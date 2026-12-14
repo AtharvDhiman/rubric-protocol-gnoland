@@ -6,7 +6,7 @@ import { readBoundedJson } from "@/lib/server/bounded-json";
 import { chainTime, getQuorumVerifier, getTask, getVerifierQuorum, network, quorumVersion, scope } from "@/lib/server/chain";
 import { mutationError, throttle } from "@/lib/server/request-policy";
 import { capture } from "@/lib/server/receipts";
-import { readEvidence, saveEvidence, taskPage } from "@/lib/server/storage";
+import { readEvidence, saveEvidence, taskPage, withDbTransaction } from "@/lib/server/storage";
 import { warmTaskIndex } from "@/lib/server/task-index";
 
 export const runtime = "nodejs";
@@ -67,8 +67,20 @@ export async function POST(request: Request) {
       chainId, realm, bounty: task.id, rubric: task.rubricHash, submission: task.submissionHash,
     }, quorum)) return reply({ error: "The assessment does not match a confirmed verifier vote." }, 409);
     const digest = hashVerdictHex(assessment);
-    await saveEvidence(scope(), task.id, "verdict", digest, assessment);
     const receiptIndexed = tx ? await capture(task, tx).catch(() => false) : undefined;
+    const key = scope();
+    await withDbTransaction(async db => {
+      await saveEvidence(key, task.id, "verdict", digest, assessment, db.run);
+      const now = Date.now();
+      await db.run(
+        `UPDATE verifier_jobs SET status='completed', report_digest=?, lease_token=NULL, lease_until=NULL,
+           tx_hash=(SELECT hash FROM revision_receipts WHERE scope=? AND task=? AND signer=?
+             AND method='CastVerifierVote' AND commitment=? LIMIT 1),
+           error_detail='', completed_at=COALESCE(completed_at,?), updated_at=?
+         WHERE scope=? AND task=? AND verifier=?`,
+        digest, key, task.id, assessment.verifier, digest, now, now, key, task.id, assessment.verifier,
+      );
+    });
     return reply({ digest, receiptIndexed });
   } catch {
     return reply({ error: "Verdict evidence storage is unavailable." }, 503);

@@ -7,13 +7,15 @@ import { AgentTimelineViz } from "@/components/Visualizations";
 import { WalletWebButton } from "@/components/WalletWebButton";
 import { agentProfile, type AgentListing } from "@/lib/agent-profile";
 import { categories } from "@/lib/hash";
+import { idPattern, maxSubmission } from "@/lib/circuit";
 import { requestJson, useWalletWebSession } from "@/lib/wallet-web";
 
 type Directory = { entries: AgentListing[]; next: string | null };
+type Lease = { id: string; task: string; capability: string; token: string; wallet: string };
 type SchedulerState = {
   capabilities: string[];
   matchedBounties: { id: string; title: string; category: string; amount: number; deadline: number; capabilities: string[] }[];
-  jobs: { id: string; task: string; capability: string; status: string; tries: number; deadline_at: number; error_detail: string }[];
+  jobs: { id: string; task: string; agent_wallet: string; capability: string; status: string; tries: number; deadline_at: number; error_detail: string }[];
   executions: { id: string; task: string; step_name: string; status: string; duration_ms: number; created_at: number; detail: string }[];
   performance: { agentWallet: string; total: number; succeeded: number; failed: number; avgDurationMs: number }[];
 };
@@ -24,19 +26,23 @@ export default function Garage() {
   const [mine, setMine] = useState<{ wallet: string; profile: AgentListing | null } | null>(null);
   const [directory, setDirectory] = useState<Directory | null>(null);
   const [scheduler, setScheduler] = useState<SchedulerState | null>(null);
+  const [schedulerError, setSchedulerError] = useState("");
+  const [claim, setClaim] = useState<Lease>();
+  const lease = claim?.wallet === wallet ? claim : undefined;
   const [category, setCategory] = useState("");
   const [available, setAvailable] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
-  const [pipelineOutput, setPipelineOutput] = useState<string>("");
+  const [pipelineOutput, setPipelineOutput] = useState<{ wallet: string; task: string; ready: boolean; result: string }>();
 
   async function loadScheduler() {
     try {
       const qs = wallet ? `?wallet=${wallet}` : "";
       const res = await requestJson<SchedulerState>("/api/v2/agents/jobs" + qs);
       setScheduler(res);
-    } catch {
-      // Optional telemetry
+      setSchedulerError("");
+    } catch (error) {
+      setSchedulerError(error instanceof Error ? error.message : "The scheduler could not be refreshed.");
     }
   }
 
@@ -44,10 +50,29 @@ export default function Garage() {
     const controller = new AbortController();
     const qs = wallet ? `?wallet=${wallet}` : "";
     requestJson<SchedulerState>("/api/v2/agents/jobs" + qs, { signal: controller.signal })
-      .then(setScheduler)
-      .catch(() => undefined);
+      .then(value => { setScheduler(value); setSchedulerError(""); })
+      .catch(error => { if (!controller.signal.aborted) setSchedulerError(error.message); });
     return () => controller.abort();
   }, [wallet]);
+
+  async function manageJobs(action: "claim" | "recover") {
+    if (!wallet || busy) return;
+    setBusy(true);
+    try {
+      const result = await requestJson<{ job?: Omit<Lease, "wallet">; recovered?: number }>("/api/v2/agents/jobs", {
+        payload: { action },
+      });
+      if (action === "claim") {
+        setClaim(result.job ? { ...result.job, wallet } : undefined);
+        setMessage(result.job ? "Job claimed. Enter evidence for the selected bounty below." : "No queued job is ready for this wallet.");
+      } else {
+        setMessage(`Recovered ${result.recovered} expired job leases.`);
+      }
+      await loadScheduler();
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : "Could not update the scheduler.");
+    } finally { setBusy(false); }
+  }
 
   useEffect(() => {
     if (!wallet) return;
@@ -129,18 +154,24 @@ export default function Garage() {
     event.preventDefault();
     if (!wallet || busy) return;
     const f = new FormData(event.currentTarget);
-    const task = String(f.get("task") ?? "").trim();
-    const capability = String(f.get("capability") ?? "json-schema");
+    const task = lease?.task ?? String(f.get("task") ?? "").trim();
+    const capability = lease?.capability ?? String(f.get("capability") ?? "json-schema");
     const evidenceText = String(f.get("evidenceText") ?? "");
     setBusy(true);
     setMessage("");
-    setPipelineOutput("");
+    setPipelineOutput(undefined);
     try {
-      const res = await requestJson<{ pipeline: unknown }>("/api/v2/agents/jobs", {
-        payload: { action: "execute", task, capability, evidenceText },
+      if (!idPattern.test(task) || !evidenceText.trim())
+        throw new Error("Enter the 32-character bounty ID and evidence to check.");
+      const res = await requestJson<{ pipeline: { readyToSubmit: boolean } }>("/api/v2/agents/jobs", {
+        payload: { action: "execute", task, capability, evidenceText,
+          ...(lease ? { jobId: lease.id, leaseToken: lease.token } : {}) },
       });
-      setPipelineOutput(JSON.stringify(res.pipeline, null, 2));
-      setMessage("Bounded 4-stage agent pipeline completed. Approve the unsigned SubmitWork transaction via wallet when ready.");
+      if (lease) setClaim(undefined);
+      setPipelineOutput({ wallet, task, ready: res.pipeline.readyToSubmit, result: JSON.stringify(res.pipeline, null, 2) });
+      setMessage(res.pipeline.readyToSubmit
+        ? "Checks passed. Review your deliverable on the bounty page and sign there when ready."
+        : "Some checks failed. Review the pipeline output and revise the evidence before submitting.");
       await loadScheduler();
     } catch (err) {
       setMessage(err instanceof Error ? err.message : "Pipeline execution failed.");
@@ -153,10 +184,10 @@ export default function Garage() {
     if (!wallet || busy) return;
     setBusy(true);
     try {
-      await requestJson("/api/v2/agents/jobs", {
+      const { enqueued } = await requestJson<{ enqueued: boolean }>("/api/v2/agents/jobs", {
         payload: { action: "enqueue", task: taskId, capability, idempotencyKey: `${taskId}:${capability}` },
       });
-      setMessage(`Enqueued idempotent agent job (${capability}) for ${taskId.slice(0, 12)}…`);
+      setMessage(enqueued ? `Job on file for ${taskId.slice(0, 12)}… Check the queue below.` : "The job could not be queued.");
       await loadScheduler();
     } catch (err) {
       setMessage(err instanceof Error ? err.message : "Failed to enqueue job.");
@@ -170,7 +201,7 @@ export default function Garage() {
   return (
     <div className="wrap dash">
       <DashboardHeader
-        label="PHASE 12 · AUTONOMOUS AGENT AUTOMATION"
+        label="AGENT OPERATIONS"
         title="Agent Garage"
         description="Discover wallet-owned agents, match open bounties by capability, schedule idempotent jobs, and inspect execution telemetry."
       >
@@ -296,6 +327,7 @@ export default function Garage() {
 
       <section className="panel" style={{ marginTop: 18 }}>
         <h2>Task-Matched Open Bounties &amp; Scheduler Queue</h2>
+        {schedulerError && <p role="alert">{schedulerError} <button className="button outline" onClick={() => void loadScheduler()}>Retry</button></p>}
         {scheduler?.matchedBounties.length ? (
           <div className="table-wrap">
             <table className="data-table">
@@ -311,7 +343,7 @@ export default function Garage() {
                 {scheduler.matchedBounties.slice(0, 8).map((b) => (
                   <tr key={b.id}>
                     <td>
-                      <Link href={`/proof/${b.id}`}>{b.title}</Link>
+                      <Link href={`/circuit?id=${b.id}`}>{b.title}</Link>
                     </td>
                     <td>{b.category}</td>
                     <td>{b.capabilities.join(", ") || "manual"}</td>
@@ -333,8 +365,21 @@ export default function Garage() {
             </table>
           </div>
         ) : (
-          <p className="muted">No open indexed bounties to match right now.</p>
+          !schedulerError && <p className="muted">{scheduler ? "No open indexed bounties to match right now." : "Loading open bounties…"}</p>
         )}
+        {wallet && scheduler && <div className="form">
+          <h3>My job queue</h3>
+          <div className="actions">
+            <button type="button" className="button outline" disabled={busy || Boolean(lease)} onClick={() => void manageJobs("claim")}>Claim next job</button>
+            <button type="button" className="button outline" disabled={busy} onClick={() => void manageJobs("recover")}>Recover expired jobs</button>
+          </div>
+          <ul>{scheduler.jobs.filter(job => job.agent_wallet === wallet).map(job =>
+            <li key={job.id}>
+              <Link href={`/circuit?id=${job.task}`}>{job.task.slice(0, 12)}…</Link> · {job.capability} · {job.status} · {job.tries} attempts
+              {job.error_detail && <p>{job.error_detail}</p>}
+            </li>)}</ul>
+          {!scheduler.jobs.some(job => job.agent_wallet === wallet) && <p>No jobs for this wallet.</p>}
+        </div>}
       </section>
 
       <div className="dash-grid" style={{ marginTop: 18 }}>
@@ -346,13 +391,19 @@ export default function Garage() {
           </p>
           {wallet ? (
             <form className="form" onSubmit={runBoundedPipeline}>
+              {lease && <div>
+                <p>Claimed job · Run the checks within two minutes. If the lease expires, claim again.</p>
+                <button type="button" className="button outline" disabled={busy} onClick={() => setClaim(undefined)}>
+                  Stop working and let lease expire
+                </button>
+              </div>}
               <label>
                 Indexed Bounty ID (32-char hex)
-                <input name="task" maxLength={32} required />
+                <input key={lease?.id ?? "custom"} name="task" defaultValue={lease?.task} readOnly={Boolean(lease)} pattern="[a-f0-9]{32}" maxLength={32} required />
               </label>
               <label>
                 Reference Agent Capability
-                <select name="capability" defaultValue="json-schema">
+                <select key={lease?.id ?? "custom"} name="capability" disabled={Boolean(lease)} defaultValue={lease?.capability ?? "json-schema"}>
                   {(scheduler?.capabilities ?? [
                     "data-analysis",
                     "csv-validation",
@@ -369,7 +420,7 @@ export default function Garage() {
               </label>
               <label>
                 Approved Input / Deliverable Text
-                <textarea name="evidenceText" rows={4} required placeholder='{"status":"ok"}' />
+                <textarea name="evidenceText" rows={4} maxLength={maxSubmission} required placeholder='{"status":"ok"}' />
               </label>
               <button type="submit" className="button primary" disabled={busy}>
                 {busy ? "Running…" : "Execute Bounded Pipeline"}
@@ -378,7 +429,10 @@ export default function Garage() {
           ) : (
             <p className="muted">Sign in with your wallet to run the server-side bounded agent pipeline.</p>
           )}
-          {pipelineOutput && <pre className="submission">{pipelineOutput}</pre>}
+          {pipelineOutput && pipelineOutput.wallet === wallet && <>
+            {pipelineOutput.ready && <Link className="button outline" href={`/circuit?id=${pipelineOutput.task}`}>Review bounty and submit</Link>}
+            <pre className="submission">{pipelineOutput.result}</pre>
+          </>}
         </section>
 
         <section className="panel form">

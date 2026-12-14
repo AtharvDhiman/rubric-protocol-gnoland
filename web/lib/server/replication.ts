@@ -1,9 +1,12 @@
 import { createHash } from "node:crypto";
 import * as z from "zod";
-import { hashPattern } from "../circuit";
-import { stableStringify } from "../hash";
-import { getTask } from "./chain";
-import { saveEvidence } from "./storage";
+import { readBoundedBytes, readBoundedJson } from "./bounded-json";
+import { type Task, hashPattern, idPattern, parseRubric, parseSubmission } from "../circuit";
+import { hashRubricHex, hashSubmissionHex, hashVerdictHex, stableStringify } from "../hash";
+import { getTask, getVerifierQuorum, getWorkflow, network } from "./chain";
+import { challengeHash, reviewHoldHash } from "../review";
+import { holdAssessmentDigest } from "../proof";
+import { saveEvidence, withDbTransaction } from "./storage";
 import {
   listAllTaskEvidence,
   listEvidenceManifests,
@@ -53,12 +56,14 @@ export class IpfsStorageAdapter implements ExternalStorageAdapter {
     const copy = Uint8Array.from(payload);
     form.append("file", new Blob([copy], { type: "application/json" }), `${expectedSha256}.json`);
     const res = await fetch(`${this.apiBase}/api/v0/add?pin=true`, {
-      method: "POST",
+      method: "POST", redirect: "error",
       body: form,
       signal: AbortSignal.timeout(8000),
     });
     if (!res.ok) throw new Error(`IPFS upload failed (${res.status}).`);
-    const json = z.object({ Hash: z.string().regex(cidPattern) }).parse(await res.json());
+    const read = await readBoundedJson(res, 16_384);
+    if (!read.ok) throw new Error("IPFS returned invalid metadata.");
+    const json = z.object({ Hash: z.string().regex(cidPattern) }).parse(read.value);
     const verified = await this.verifyPublic(`ipfs://${json.Hash}`, expectedSha256);
     if (!verified.ok) throw new Error("IPFS readback digest verification failed.");
     return { externalRef: `ipfs://${json.Hash}`, verifiedSha256: expectedSha256 };
@@ -69,11 +74,13 @@ export class IpfsStorageAdapter implements ExternalStorageAdapter {
     const cid = externalRef.replace(/^ipfs:\/\//, "");
     if (!cidPattern.test(cid)) return { ok: false, verifiedAt: Date.now() };
     const res = await fetch(`${this.apiBase}/api/v0/cat?arg=${encodeURIComponent(cid)}`, {
-      method: "POST",
+      method: "POST", redirect: "error",
       signal: AbortSignal.timeout(8000),
     });
     if (!res.ok) return { ok: false, verifiedAt: Date.now() };
-    const buf = new Uint8Array(await res.arrayBuffer());
+    const read = await readBoundedBytes(res, 64_000);
+    if (!read.ok) return { ok: false, verifiedAt: Date.now() };
+    const buf = read.value;
     const digest = createHash("sha256").update(buf).digest("hex");
     return { ok: digest === expectedSha256, verifiedAt: Date.now() };
   }
@@ -110,18 +117,62 @@ export const archiveSchema = z.strictObject({
 
 export type PortableArchive = z.infer<typeof archiveSchema>;
 
+// Never export a staged or superseded assessment as confirmed evidence.
+async function committedEntries(
+  taskId: string, entries: PortableArchive["entries"], knownTask?: Task,
+) {
+  if (!entries.length) return [];
+  if (!idPattern.test(taskId)) throw new Error("Invalid bounty identifier.");
+  const task = knownTask ?? await getTask(taskId);
+  if (!task || task.id !== taskId) throw new Error("Unknown bounty.");
+  const [workflow, quorum] = await Promise.all([
+    entries.some(e => e.kind === "workflow" || (e.kind === "submission" && e.hash !== task.submissionHash))
+      ? getWorkflow(taskId) : null,
+    task.quorumThreshold ? getVerifierQuorum(taskId) : null,
+  ]);
+  const work = new Set([task.submissionHash, ...(workflow?.revisions.flatMap(r => [r.before, r.after]) ?? [])]);
+  const details = new Set([...(workflow?.applications.map(a => a.proposal) ?? []),
+    ...(workflow?.revisions.map(r => r.detail) ?? [])]);
+  const hold = entries.find(e => e.kind === "hold" && e.hash === task.holdHash)?.body;
+  const verdicts = new Set([task.verdictHash, task.proposedHash, holdAssessmentDigest(hold, task.holdHash),
+    ...(quorum?.votes.map(v => v.evidence) ?? [])]);
+  const net = network();
+  return entries.filter(item => {
+    const { kind, hash, body } = item;
+    if (kind === "rubric") {
+      const rubric = parseRubric(body);
+      if (rubric && hash === task.rubricHash && hashRubricHex(rubric) === hash) {
+        item.body = rubric;
+        return true;
+      }
+    } else if (kind === "workflow" || kind === "submission") {
+      const content = parseSubmission(body);
+      if (content && (kind === "submission" ? work : details).has(hash) && hashSubmissionHex(content) === hash) {
+        item.body = content;
+        return true;
+      }
+    } else if (kind === "hold" && typeof body === "string") {
+      if (hash === task.holdHash && reviewHoldHash(body) === hash) return true;
+      if (hash === task.disputeHash && task.proposedHash &&
+          challengeHash(net.chainId, net.realm, taskId, task.proposedHash, body) === hash) return true;
+    } else if (kind === "verdict" && body && typeof body === "object" &&
+        verdicts.has(hash) && hashVerdictHex(body) === hash) return true;
+    return false;
+  });
+}
+
 /** Build a deterministic, SHA-256 verified portable archive for backup and recovery. */
 export async function buildPortableEvidenceArchive(
   scope: string,
   taskId: string,
-  options: { publicOnly?: boolean } = {},
+  options: { publicOnly?: boolean; viewer?: string; task?: Task } = {},
 ): Promise<PortableArchive> {
   const [rawEntries, rawManifests] = await Promise.all([
-    listAllTaskEvidence(scope, taskId),
-    listEvidenceManifests(scope, taskId),
+    options.publicOnly ? [] : listAllTaskEvidence(scope, taskId),
+    listEvidenceManifests(scope, taskId, options.publicOnly ? undefined : options.viewer),
   ]);
 
-  const entries = options.publicOnly
+  const candidates = options.publicOnly
     ? []
     : rawEntries.map((row) => ({
         kind: row.kind as "rubric" | "submission" | "verdict" | "hold" | "workflow",
@@ -129,6 +180,7 @@ export async function buildPortableEvidenceArchive(
         body: JSON.parse(row.body) as unknown,
       }));
 
+  const entries = await committedEntries(taskId, candidates, options.task);
   const manifests = rawManifests
     .filter((m) => (!options.publicOnly ? true : m.privacy === "public"))
     .map((m) => ({
@@ -151,7 +203,7 @@ export async function buildPortableEvidenceArchive(
 }
 
 /** Verify a portable archive's canonical digest and restore missing records without altering existing proofs. */
-export async function verifyAndImportEvidenceArchive(scope: string, raw: unknown) {
+export async function verifyAndImportEvidenceArchive(scope: string, raw: unknown, ownerWallet?: string) {
   const archive = archiveSchema.parse(raw);
   const recomputed = createHash("sha256")
     .update(
@@ -167,35 +219,30 @@ export async function verifyAndImportEvidenceArchive(scope: string, raw: unknown
     throw new Error("Portable archive SHA-256 integrity verification failed.");
   }
 
-  let restoredEntries = 0;
-  let restoredManifests = 0;
-  for (const entry of archive.entries) {
-    restoredEntries += await saveEvidence(scope, archive.taskId, entry.kind, entry.hash, entry.body);
-  }
-  for (const m of archive.manifests) {
-    await saveEvidenceManifest(scope, {
-      task: archive.taskId,
-      evidenceId: m.evidenceId,
-      kind: m.kind,
-      sha256: m.sha256,
-      evidenceType: m.evidenceType,
-      source: m.source,
-      adapterVersion: m.adapterVersion,
-      verificationPolicy: m.verificationPolicy,
-      privacy: m.privacy,
-      availability: m.externalRef ? "replicated" : "database",
-      body: m.body,
-      externalRef: m.externalRef,
-      lastVerifiedAt: Date.now(),
-    });
-    restoredManifests++;
-  }
-  return {
-    verified: true,
-    archiveDigest: archive.archiveDigest,
-    restoredEntries,
-    restoredManifests,
-  };
+  // A digest supplied alongside an archive only detects accidental damage.
+  // Bind every record to the current network before opening a transaction.
+  const { taskId, entries, manifests } = archive;
+  if (taskId.startsWith("github:")) throw new Error("Refresh repository snapshots via GitHub.");
+  if ((await committedEntries(taskId, entries)).length !== entries.length)
+    throw new Error("Evidence does not match a confirmed commitment.");
+  return withDbTransaction(async tx => {
+    let restoredEntries = 0;
+    let restoredManifests = 0;
+    for (const entry of entries) {
+      restoredEntries += await saveEvidence(scope, taskId, entry.kind, entry.hash, entry.body, tx.run);
+    }
+    for (const m of manifests) {
+      if (m.body === undefined || Buffer.byteLength(JSON.stringify(m.body)) > 64_000)
+        throw new Error("Invalid manifest size.");
+      restoredManifests += await saveEvidenceManifest(scope, {
+        task: taskId, evidenceId: m.evidenceId, kind: m.kind, sha256: m.sha256,
+        evidenceType: m.evidenceType, source: m.source, adapterVersion: m.adapterVersion,
+        verificationPolicy: m.verificationPolicy, privacy: m.privacy, ownerWallet,
+        availability: "database", body: m.body,
+      }, tx.run);
+    }
+    return { verified: true, archiveDigest: archive.archiveDigest, restoredEntries, restoredManifests };
+  });
 }
 
 /** Summarize on-chain commitments, database records, and external replication availability for a task. */
@@ -203,11 +250,12 @@ export async function inspectEvidenceAvailability(
   scope: string,
   taskId: string,
   adapter: ExternalStorageAdapter = new IpfsStorageAdapter(),
+  viewer?: string,
 ) {
   const [chainTask, dbEntries, manifests] = await Promise.all([
-    hashPattern.test(taskId) ? getTask(taskId).catch(() => null) : Promise.resolve(null),
+    idPattern.test(taskId) ? getTask(taskId).catch(() => null) : Promise.resolve(null),
     listAllTaskEvidence(scope, taskId),
-    listEvidenceManifests(scope, taskId),
+    listEvidenceManifests(scope, taskId, viewer),
   ]);
 
   const missing: string[] = [];

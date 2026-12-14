@@ -1,6 +1,7 @@
 import { addressPattern, type Receipt, type Task } from "../circuit";
 import { getQuorumVerifier, getTask, getVerifierQuorum, network, quorumVersion, scope } from "./chain";
-import { dbRows, readEvidence, taskPage } from "./storage";
+import type { VerifierQuorum } from "../quorum";
+import { dbRows, taskPage } from "./storage";
 import {
   listVerifierJobs,
   listVerifierProfiles,
@@ -55,8 +56,11 @@ export async function buildVerifierNetworkOverview(targetWallet?: string) {
   await warmTaskIndex().catch(() => undefined);
   const [quorumTasksPage, voteReceipts, submitReceipts] = await Promise.all([
     taskPage(key, { quorumOnly: true, limit: 60 }).catch(() => ({ tasks: [] as Task[] })),
-    dbRows<Receipt>(
-      "SELECT task, method, hash, height, time, signer, commitment FROM revision_receipts WHERE scope=? AND method='CastVerifierVote' ORDER BY time DESC LIMIT 200",
+    dbRows<Receipt & { report: string | null }>(
+      `SELECT r.task, r.method, r.hash, r.height, r.time, r.signer, r.commitment, e.body AS report
+       FROM revision_receipts r LEFT JOIN evidence e
+       ON e.scope=r.scope AND e.task=r.task AND e.kind='verdict' AND e.hash=r.commitment
+       WHERE r.scope=? AND r.method='CastVerifierVote' ORDER BY r.time DESC LIMIT 200`,
       key,
     ),
     dbRows<Receipt>(
@@ -84,6 +88,7 @@ export async function buildVerifierNetworkOverview(targetWallet?: string) {
     voteUntil: number;
     referable: boolean;
     votesCast: number;
+    votes: VerifierQuorum["votes"];
   }[] = [];
 
   if (version) {
@@ -110,6 +115,7 @@ export async function buildVerifierNetworkOverview(targetWallet?: string) {
           voteUntil: quorum.voteUntil,
           referable: quorum.referable,
           votesCast: quorum.votes.length,
+          votes: quorum.votes,
         });
       }
     }
@@ -132,12 +138,7 @@ export async function buildVerifierNetworkOverview(targetWallet?: string) {
 
       for (const vote of myVotes.slice(0, 25)) {
         const task = tasksById.get(vote.task);
-        const assessment = await readEvidence<{ approved?: boolean; confidence?: number }>(
-          key,
-          vote.task,
-          "verdict",
-          vote.commitment,
-        ).catch(() => null);
+        const assessment = vote.report ? JSON.parse(vote.report) : null;
         const approved = typeof assessment?.approved === "boolean" ? assessment.approved : null;
         const confidence = typeof assessment?.confidence === "number" ? assessment.confidence : null;
         const submittedAt = submitTimeByTask.get(vote.task);
@@ -168,7 +169,7 @@ export async function buildVerifierNetworkOverview(targetWallet?: string) {
       }
 
       const pendingJobs = pendingAssignments.filter(
-        (a) => a.members.includes(wallet) && !a.referable && !myVotes.some((v) => v.task === a.taskId),
+        (a) => a.members.includes(wallet) && !a.referable && !a.votes.some((v) => v.verifier === wallet),
       ).length;
       const claimedJobs = myJobs.filter((j) => j.status === "claimed").length;
 

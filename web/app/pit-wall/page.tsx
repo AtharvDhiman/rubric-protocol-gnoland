@@ -95,6 +95,7 @@ export default function PitWall() {
   const [telemetry, setTelemetry] = useState<TelemetryRow[]>([]);
   const [freeTierNote, setFreeTierNote] = useState("");
   const [selectedProviders, setSelectedProviders] = useState<string[]>(["deterministic"]);
+  const usesModel = selectedProviders.some(id => id !== "deterministic");
   const [consent, setConsent] = useState(false);
   const [comparison, setComparison] = useState<ComparisonReport | null>(null);
   const [message, setMessage] = useState("");
@@ -167,8 +168,16 @@ export default function PitWall() {
     const clausesRaw = String(form.get("clauses") ?? "").trim();
     const submission = String(form.get("submission") ?? "").trim();
 
-    if (!selectedProviders.length) {
-      setMessage("Select at least one AI or deterministic provider.");
+    if (!selectedProviders.length || selectedProviders.length > 4) {
+      setMessage("Choose between one and four providers.");
+      return;
+    }
+    if (usesModel && (!session.wallet || !consent)) {
+      setMessage("Sign in with Adena and consent before sending evidence to a model.");
+      return;
+    }
+    if (!bountyId && (!clausesRaw || !submission)) {
+      setMessage("Enter a bounty ID or provide both criteria and sample evidence.");
       return;
     }
     setBusy(true);
@@ -215,7 +224,7 @@ export default function PitWall() {
   return (
     <div className="wrap dash">
       <DashboardHeader
-        label="PHASE 5 · MULTI-PROVIDER AI & VERIFIER OPERATIONS"
+        label="MULTI-PROVIDER AI & VERIFIER OPERATIONS"
         title="Pit Wall"
         description="Inspect multi-agent verification traces, compare independent AI providers, and monitor circuit breakers."
       >
@@ -345,8 +354,8 @@ export default function PitWall() {
         <section className="panel form">
           <h2>Model Comparison Lab</h2>
           <p className="muted">
-            Compare deterministic rules against independent providers. Disagreements automatically escalate to human
-            review, and same-provider runs are clearly distinguished from independent multi-provider corroboration.
+            Compare up to four providers. Deterministic checks run without a wallet. Model comparisons require
+            sign-in and consent. These results are advisory and cannot release escrow.
           </p>
           <form className="form" onSubmit={compareModels}>
             <div className="badge-row">
@@ -363,7 +372,7 @@ export default function PitWall() {
             </div>
             <label>
               Optional Bounty ID (leave empty for custom criterion test)
-              <input name="bountyId" maxLength={32} placeholder="32-char hex ID" />
+              <input name="bountyId" pattern="[a-f0-9]{32}" maxLength={32} placeholder="32-char hex ID" />
             </label>
             <label>
               Custom Rubric Title
@@ -381,6 +390,7 @@ export default function PitWall() {
               Sample Submission Evidence
               <textarea
                 name="submission"
+                maxLength={16000}
                 rows={4}
                 defaultValue={'{"status":"verified","version":2}'}
               />
@@ -389,7 +399,8 @@ export default function PitWall() {
               <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
               Explicit user consent to evaluate with selected LLM providers
             </label>
-            <button type="submit" className="button primary" disabled={busy}>
+            {usesModel && !session.wallet && <p role="status">Sign in with Adena at the top of this page to use models.</p>}
+            <button type="submit" className="button primary" disabled={busy || (usesModel && (!session.wallet || !consent))}>
               {busy ? "Evaluating…" : "Run Multi-Provider Comparison"}
             </button>
           </form>

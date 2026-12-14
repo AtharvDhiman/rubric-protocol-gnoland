@@ -1,13 +1,34 @@
 """Read-only Rubric client with offline digests and direct Gno RPC checks."""
 
+from __future__ import annotations
+
 import base64
 import hashlib
 import json
+import math
 import re
+import time
 import unicodedata
-from urllib.error import HTTPError
+from http.client import IncompleteRead
+from typing import Any, TypedDict
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, build_opener
+
+
+class ChainChecks(TypedDict):
+    block: int
+    state_matches: bool
+    terminal_state: bool
+    evidence_matches: bool
+
+
+class UnsignedSubmission(TypedDict):
+    content: str
+    args: list[str]
+
+
+_CATEGORIES = ("Labeling", "Code", "Content", "Verification")
 
 
 class _NoRedirect(HTTPRedirectHandler):
@@ -22,38 +43,52 @@ class RubricClientError(RuntimeError):
 
 
 class RubricClient:
-    def __init__(self, origin, timeout=12, max_retries=2):
+    def __init__(self, origin: str, timeout: float = 12, max_retries: int = 2):
+        if not isinstance(origin, str) or re.search(r"[\s\x00-\x1f\x7f\\?#]", origin):
+            raise ValueError("Invalid origin.")
         parts = urlsplit(origin)
         loopback = parts.hostname in ("127.0.0.1", "localhost", "::1")
-        if (not parts.hostname or parts.username or parts.password or parts.query or parts.fragment
+        if (not parts.hostname or parts.username is not None or parts.port == 0 or parts.netloc.endswith(":")
                 or parts.path not in ("", "/")
                 or not (parts.scheme == "https" or (parts.scheme == "http" and loopback))):
             raise ValueError("Use an HTTPS application origin or a loopback development origin.")
+        if type(timeout) not in (float, int) or not math.isfinite(timeout) or timeout <= 0:
+            raise ValueError("Use a finite positive timeout.")
         self.origin = origin.rstrip("/")
         self.timeout = timeout
         self.max_retries = max(0, min(3, int(max_retries)))
         self._opener = build_opener(_NoRedirect())
 
-    def _read(self, path, params):
+    def _read(self, path: str, params: dict[str, str]) -> dict[str, Any]:
         query = ("?" + urlencode(params)) if params else ""
         url = self.origin + path + query
-        last_error = None
         for attempt in range(self.max_retries + 1):
             try:
                 with self._opener.open(url, timeout=self.timeout) as response:
                     payload = response.read(300001)
                 if len(payload) > 300000:
                     raise ValueError("Response is larger than the proof limit.")
-                return json.loads(payload)
+                parsed = json.loads(payload)
+                if not isinstance(parsed, dict):
+                    raise ValueError("Expected a JSON response object.")
+                return parsed
             except HTTPError as exc:
-                last_error = exc
-                if exc.code in (429, 502, 503, 504) and attempt < self.max_retries:
-                    continue
-                raise RubricClientError(f"HTTP {exc.code}: {exc.reason}", status=exc.code) from exc
-        raise RubricClientError("Rubric read request failed.") from last_error
+                exc.close()
+                if exc.code not in (429, 502, 503, 504) or attempt == self.max_retries:
+                    raise RubricClientError(f"HTTP {exc.code}: {exc.reason}", status=exc.code) from exc
+            except (URLError, TimeoutError, ConnectionError, IncompleteRead) as exc:
+                if attempt == self.max_retries:
+                    raise RubricClientError("Rubric read request failed.") from exc
+            time.sleep(0.15 * 2 ** attempt)
+        raise RubricClientError("Rubric read request failed.")
 
-    def bounties(self, status="OPEN", category=None, q=None, sort=None):
+    def bounties(self, status: str | None = "OPEN", category: str | None = None, q: str | None = None,
+                 sort: str | None = None, *, cursor: str | None = None) -> dict[str, Any]:
         params = {}
+        if sort and (sort not in ("reward", "deadline") or cursor is not None):
+            raise ValueError("Choose reward or deadline sorting without a cursor.")
+        if cursor is not None:
+            params["cursor"] = _bounty_id(cursor)
         if status:
             params["status"] = status
         if category:
@@ -64,75 +99,78 @@ class RubricClient:
             params["sort"] = sort
         return self._read("/api/circuit", params)
 
-    def bounty(self, bounty_id):
-        return self._read("/api/circuit", {"id": _bounty_id(bounty_id)})["task"]
+    def bounty(self, bounty_id: str) -> dict[str, Any] | None:
+        task = self._read("/api/circuit", {"id": _bounty_id(bounty_id)})["task"]
+        if task is not None and task["id"] != bounty_id:
+            raise RubricClientError("Server returned a different bounty.")
+        return task
 
-    def proof(self, bounty_id):
-        return self._read("/api/proof", {"id": _bounty_id(bounty_id)})["proof"]
+    def proof(self, bounty_id: str) -> dict[str, Any]:
+        return self._proof_record(bounty_id, "proof")
 
-    def chain_reference(self, bounty_id):
-        return self._read("/api/proof", {"id": _bounty_id(bounty_id), "verify": "1"})["reference"]
+    def chain_reference(self, bounty_id: str) -> dict[str, Any]:
+        return self._proof_record(bounty_id, "reference")
 
-    def passport(self, wallet):
-        if not re.fullmatch(r"g1[023456789acdefghjklmnpqrstuvwxyz]{38}", wallet):
-            raise ValueError("Invalid Gno wallet address.")
-        return self._read("/api/v2/passport", {"wallet": wallet})["passport"]
+    def _proof_record(self, bounty_id: str, kind: str) -> dict[str, Any]:
+        params = {"id": _bounty_id(bounty_id)}
+        if kind == "reference":
+            params["verify"] = "1"
+        record = self._read("/api/proof", params)[kind]
+        if record["task"]["id"] != bounty_id:
+            raise RubricClientError("Server returned a different bounty.")
+        return record
 
-    def workflow(self, bounty_id):
+    def passport(self, wallet: str) -> dict[str, Any]:
+        return self._read("/api/v2/passport", {"wallet": _wallet(wallet)})["passport"]
+
+    def workflow(self, bounty_id: str) -> dict[str, Any] | None:
         return self._read("/api/v2/workflows", {"id": _bounty_id(bounty_id)}).get("workflow")
 
-    def milestones(self, project_id):
+    def milestones(self, project_id: str) -> dict[str, Any] | None:
         return self._read("/api/v2/workflows", {"project": _bounty_id(project_id)}).get("project")
 
-    def podium(self, category=None):
-        if category is not None and category not in ("Labeling", "Code", "Content", "Verification"):
+    def podium(self, category: str | None = None) -> dict[str, Any]:
+        if category is not None and category not in _CATEGORIES:
             raise ValueError("Invalid category.")
         return self._read("/api/v2/podium", {"category": category} if category else {})
 
-    def stats(self):
+    def stats(self) -> dict[str, Any] | None:
         return self._read("/api/circuit", {"view": "stats"})["stats"]
 
-    def quorum(self, bounty_id):
+    def quorum(self, bounty_id: str) -> dict[str, Any]:
         return self._read("/api/v2/quorum", {"id": _bounty_id(bounty_id)})
 
-    def verifier_jobs(self, wallet):
-        if not re.fullmatch(r"g1[023456789acdefghjklmnpqrstuvwxyz]{38}", wallet):
-            raise ValueError("Invalid Gno wallet address.")
-        return self._read("/api/v2/quorum", {"wallet": wallet, "jobs": "1"})
+    def verifier_jobs(self, wallet: str, *, cursor: str | None = None) -> dict[str, Any]:
+        params = {"wallet": _wallet(wallet), "jobs": "1"}
+        if cursor is not None:
+            params["cursor"] = _bounty_id(cursor)
+        return self._read("/api/v2/quorum", params)
 
-    def verifier_overview(self, wallet=None):
-        params = {}
-        if wallet is not None:
-            if not re.fullmatch(r"g1[023456789acdefghjklmnpqrstuvwxyz]{38}", wallet):
-                raise ValueError("Invalid Gno wallet address.")
-            params["wallet"] = wallet
+    def verifier_overview(self, wallet: str | None = None) -> dict[str, Any]:
+        params = {"wallet": _wallet(wallet)} if wallet is not None else {}
         return self._read("/api/v2/verifiers", params)
 
-    def agent_jobs(self, wallet=None):
-        params = {}
-        if wallet is not None:
-            if not re.fullmatch(r"g1[023456789acdefghjklmnpqrstuvwxyz]{38}", wallet):
-                raise ValueError("Invalid Gno wallet address.")
-            params["wallet"] = wallet
+    def agent_jobs(self, wallet: str | None = None) -> dict[str, Any]:
+        params = {"wallet": _wallet(wallet)} if wallet is not None else {}
         return self._read("/api/v2/agents/jobs", params)
 
-    def risk_analysis(self, wallet=None):
-        params = {}
-        if wallet is not None:
-            if not re.fullmatch(r"g1[023456789acdefghjklmnpqrstuvwxyz]{38}", wallet):
-                raise ValueError("Invalid Gno wallet address.")
-            params["wallet"] = wallet
+    def risk_analysis(self, wallet: str | None = None) -> dict[str, Any]:
+        params = {"wallet": _wallet(wallet)} if wallet is not None else {}
         return self._read("/api/v2/risk", params)
 
-    def evidence_availability(self, task_id):
-        if not task_id or len(task_id) > 64:
+    def evidence_availability(self, task_id: str) -> dict[str, Any]:
+        if not isinstance(task_id, str) or not task_id.strip() or _js_length(task_id.strip()) > 64:
             raise ValueError("Invalid task ID.")
-        return self._read("/api/v2/evidence/manifests", {"task": task_id})
+        return self._read("/api/v2/evidence/manifests", {"task": task_id.strip()})
 
-    def provider_health(self):
+    def provider_health(self) -> dict[str, Any]:
         return self._read("/api/v2/ai/providers", {})
 
-    def telemetry(self, days=7, category=None):
+    def telemetry(self, days: int = 7, category: str | None = None) -> dict[str, Any]:
+        if str(days) not in ("1", "7", "30", "90"):
+            raise ValueError("Unsupported telemetry range.")
+        if category is not None and category not in _CATEGORIES:
+            raise ValueError("Invalid category.")
         params = {"days": str(days)}
         if category:
             params["category"] = category
@@ -140,16 +178,27 @@ class RubricClient:
 
 
 def _bounty_id(value):
-    if not re.fullmatch(r"[a-f0-9]{32}", value):
+    if not isinstance(value, str) or not re.fullmatch(r"[a-f0-9]{32}", value) or value == "0" * 32:
         raise ValueError("Invalid bounty ID.")
     return value
 
 
-_JS_SPACES = re.compile(r"[\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]+")
+def _wallet(value):
+    if not isinstance(value, str) or not re.fullmatch(r"g1[023456789acdefghjklmnpqrstuvwxyz]{38}", value):
+        raise ValueError("Invalid Gno wallet address.")
+    return value
+
+
+def _js_length(value):
+    return len(value.encode("utf-16-le")) // 2
+
+
+_JS_SPACES = "\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
+_SPACE_RUN = re.compile("[" + _JS_SPACES + "]+")
 
 
 def _rubric_text(value):
-    return _JS_SPACES.sub(" ", unicodedata.normalize("NFC", value)).strip(" ")
+    return _SPACE_RUN.sub(" ", unicodedata.normalize("NFC", value)).strip(" ")
 
 
 def _sha256(value, *, sorted_keys=False):
@@ -157,7 +206,7 @@ def _sha256(value, *, sorted_keys=False):
     return hashlib.sha256(canonical.encode()).hexdigest()
 
 
-def rubric_hash(rubric):
+def rubric_hash(rubric: dict[str, Any]) -> str:
     """Return the legacy V1 or category-bound V2 criteria commitment."""
     canonical = {"v": 2, "category": rubric["category"]} if "category" in rubric else {"v": 1}
     canonical["title"] = _rubric_text(rubric["title"])
@@ -165,46 +214,97 @@ def rubric_hash(rubric):
     return _sha256(canonical)
 
 
-def submission_hash(submission):
-    """Return the digest for normalized UTF-8 work evidence."""
+def _submission_text(submission):
     content = unicodedata.normalize("NFC", submission).replace("\r\n", "\n").replace("\r", "\n")
-    edges = re.compile(r"^(?:" + _JS_SPACES.pattern + r")|(?:" + _JS_SPACES.pattern + r")$")
-    return _sha256({"v": 1, "submission": edges.sub("", content)})
+    return content.strip(_JS_SPACES)
 
 
-def verify_evidence(bundle):
+def submission_hash(submission: str) -> str:
+    """Return the digest for normalized UTF-8 work evidence."""
+    return _sha256({"v": 1, "submission": _submission_text(submission)})
+
+
+def prepare_agent_submission(bounty_id: str, submission: str) -> UnsignedSubmission:
+    """Build the same unsigned SubmitWork arguments as the TypeScript client."""
+    _bounty_id(bounty_id)
+    if not isinstance(submission, str) or _js_length(submission) > 16000:
+        raise ValueError("Provide a submission up to 16,000 UTF-16 code units.")
+    content = _submission_text(submission)
+    if not content:
+        raise ValueError("Provide a nonempty submission.")
+    return {"content": content, "args": [bounty_id, submission_hash(content)]}
+
+
+def verify_evidence(bundle: dict[str, Any]) -> dict[str, bool | None]:
     """Check criteria and work locally. Use a fresh trusted chain reference for settlement."""
-    if bundle.get("version") != 1:
+    if type(bundle.get("version")) is not int or bundle["version"] != 1:
         raise ValueError("Unsupported bundle format.")
     task, evidence = bundle["task"], bundle["evidence"]
     rubric = evidence.get("rubric")
     submission = evidence.get("submission")
-    result = {"rubric": None, "submission": None}
+    result: dict[str, bool | None] = {"rubric": None, "submission": None}
     if rubric is not None:
-        result["rubric"] = rubric_hash(rubric) == task["rubricHash"]
+        clauses = rubric.get("clauses") if isinstance(rubric, dict) else None
+        valid = (isinstance(clauses, list) and 1 <= len(clauses) <= 8
+                 and isinstance(rubric.get("title"), str) and _js_length(rubric["title"]) <= 2000
+                 and 1 <= _js_length(_rubric_text(rubric["title"])) <= 120
+                 and ("category" not in rubric or rubric["category"] in _CATEGORIES)
+                 and all(isinstance(c, str) and _js_length(c) <= 2000 and _js_length(_rubric_text(c)) <= 280
+                         for c in clauses) and any(map(_rubric_text, clauses)))
+        result["rubric"] = valid and rubric_hash(rubric) == task["rubricHash"]
     if submission is not None:
-        result["submission"] = submission_hash(submission) == task["submissionHash"]
+        result["submission"] = (isinstance(submission, str) and _js_length(submission) <= 16000
+                                and bool(_submission_text(submission)) and submission_hash(submission) == task["submissionHash"])
     return result
 
 
-def verify_quorum(bundle):
-    """Check a V1 quorum transcript and supplied reports against bundle commitments."""
+def verify_quorum(bundle: dict[str, Any]) -> bool:
+    """Check the transcript and supplied reports. Missing reports need separate recovery."""
+    try:
+        return _verify_quorum(bundle)
+    except (TypeError, ValueError, KeyError, AttributeError):
+        return False
+
+
+def _verify_quorum(bundle):
+    if type(bundle.get("version")) is not int or bundle["version"] != 1:
+        return False
     task = bundle["task"]
     threshold = task.get("quorumThreshold")
     quorum = bundle.get("quorum")
     reports = bundle.get("quorumAssessments", [])
-    if threshold is None:
-        return quorum is None and not reports
-    if not isinstance(quorum, dict) or threshold not in (2, 3) or quorum.get("threshold") != threshold:
+    if not isinstance(reports, list) or len(reports) > 3:
         return False
-    members, votes = quorum.get("members", []), quorum.get("votes", [])
+    if threshold is None:
+        return quorum is None and not reports and task.get("method") != "quorum"
+    if (type(threshold) is not int or threshold not in (2, 3) or type(quorum["threshold"]) is not int
+            or quorum["threshold"] != threshold or type(quorum["referable"]) is not bool
+            or type(quorum["voteUntil"]) is not int or quorum["voteUntil"] < 0
+            or type(quorum["challengeSeconds"]) is not int or not 21600 <= quorum["challengeSeconds"] <= 172800):
+        return False
+    members, votes = quorum["members"], quorum["votes"]
+    if (not isinstance(members, list) or len(members) != 3 or len(set(map(_wallet, members))) != 3
+            or not isinstance(votes, list) or len(votes) > 3):
+        return False
+    if any(set(v) != {"approved", "confidence", "evidence", "verifier"} or type(v["approved"]) is not bool
+           or type(v["confidence"]) is not int or not 70 <= v["confidence"] <= 100
+           or not re.fullmatch(r"[0-9a-f]{64}", v["evidence"]) for v in votes):
+        return False
     actors = [vote["verifier"] for vote in votes]
-    if len(members) != 3 or len(set(members)) != 3 or len(set(actors)) != len(actors) or set(actors) - set(members):
+    if (len(set(actors)) != len(actors) or set(actors) - set(members)
+            or len({r["verifier"] for r in reports}) != len(reports)):
         return False
     network = bundle["network"]
     binding = {"policy": "rubric-quorum-v1", "chainId": network["chainId"], "realm": network["realm"],
-               "bounty": task["id"], "rubric": task["rubricHash"], "submission": task["submissionHash"]}
+               "bounty": _bounty_id(task["id"]), "rubric": task["rubricHash"], "submission": task["submissionHash"]}
     for report in reports:
+        clauses = report["clauses"]
+        if (not isinstance(clauses, list) or not 1 <= len(clauses) <= 8
+                or any(type(c["index"]) is not int or c["index"] != i or type(c["passed"]) is not bool
+                       or not isinstance(c["reason"], str) or not c["reason"] for i, c in enumerate(clauses))
+                or report["approved"] is not all(c["passed"] for c in clauses)
+                or type(report["confidence"]) is not int):
+            return False
         if any(report.get(key) != value for key, value in binding.items()) or not any(
             vote["evidence"] == _sha256(report, sorted_keys=True) and
             all(vote[key] == report.get(key) for key in ("verifier", "approved", "confidence"))
@@ -213,27 +313,64 @@ def verify_quorum(bundle):
             return False
     proposal = bundle["evidence"].get("proposal")
     if not task.get("proposedHash"):
-        return proposal is None
+        return proposal is None and not any(sum(v["approved"] is outcome for v in votes) >= threshold
+                                            for outcome in (True, False))
     approved = task.get("proposedApproved")
     transcript = {"id": task["id"], "policy": binding["policy"], "realm": binding["realm"], "rubric": binding["rubric"],
                   "submission": binding["submission"], "approved": approved, "threshold": threshold, "votes": votes}
-    return (proposal == transcript and sum(vote["approved"] is approved for vote in votes) >= threshold
+    return (type(approved) is bool and _sha256(proposal, sorted_keys=True) == task["proposedHash"]
+            and sum(vote["approved"] is approved for vote in votes) >= threshold
             and _sha256(transcript, sorted_keys=True) == task["proposedHash"])
 
 
-def verify_chain_state(bundle, trusted_rpc):
+def _evidence_matches(bundle):
+    task, evidence, network = bundle["task"], bundle["evidence"], bundle["network"]
+    checks = verify_evidence(bundle)
+    if any(checks[field] is not (True if task[field + "Hash"] else None) for field in checks):
+        return False
+    hold = evidence.get("hold")
+    if hold is not None and not isinstance(hold, str):
+        return False
+    if (_sha256({"v": 1, "hold": hold}, sorted_keys=True) if hold is not None else "") != task["holdHash"]:
+        return False
+    assessment = re.search(r" Assessment SHA-256 ([0-9a-f]{64})\Z", hold or "")
+    for field, commitment in (("verdict", task["verdictHash"]), ("proposal", task.get("proposedHash", "")),
+                              ("assessment", assessment[1] if assessment else "")):
+        value = evidence.get(field)
+        if value is not None and not isinstance(value, dict):
+            return False
+        if (_sha256(value, sorted_keys=True) if value is not None else "") != commitment:
+            return False
+    reason = evidence.get("dispute")
+    if reason is None:
+        return not task.get("disputeHash")
+    if not isinstance(reason, str) or not task.get("proposedHash"):
+        return False
+    challenge = {"domain": "rubric/challenge", "v": 1, "chainId": network["chainId"], "realm": network["realm"],
+                 "id": task["id"], "proposal": task["proposedHash"], "reason": reason}
+    return _sha256(challenge, sorted_keys=True) == task.get("disputeHash")
+
+
+def verify_chain_state(bundle: dict[str, Any], trusted_rpc: str, *, trusted_realm: str | None = None) -> ChainChecks:
     """Compare a bundle with a trusted RPC selected by the caller.
 
-    This checks realm state and commitments. Use the application receipt reference
-    or check the transactions separately to establish transaction provenance.
+    Set trusted_realm to an independently confirmed deployment for untrusted
+    exports. Without a pin this checks only the realm named in the bundle.
+    Block is the observed head before queries. RPC reads may span blocks.
+    This checks state and evidence, excluding receipts and review signatures.
+    Use Proof Explorer for the latter.
     """
-    if bundle.get("version") != 1:
+    if type(bundle.get("version")) is not int or bundle["version"] != 1:
         raise ValueError("Unsupported bundle format.")
     rpc = RubricClient(trusted_rpc)
     network, task = bundle["network"], bundle["task"]
     realm = network["realm"]
-    if not re.fullmatch(r"gno\.land/r/[a-z0-9][a-z0-9_]*(?:/[a-z][a-z0-9_]*)+", realm):
+    if not isinstance(realm, str) or len(realm) > 250 or not re.fullmatch(
+            r"gno\.land/r/[a-z0-9][a-z0-9_]*(?:/[a-z][a-z0-9_]*)+", realm):
         raise ValueError("Invalid Gno realm.")
+    if trusted_realm is not None and realm != trusted_realm:
+        raise ValueError("Proof is for a different realm.")
+    bounty = _bounty_id(task["id"])
     status = rpc._read("/status", {})["result"]
     sync = status["sync_info"]
     if status["node_info"]["network"] != network["chainId"] or sync["catching_up"] is not False:
@@ -250,26 +387,30 @@ def verify_chain_state(bundle, trusted_rpc):
             raise ValueError("Realm query failed.")
         return json.loads(base64.b64decode(envelope.get("Data") or envelope["data"], validate=True))
 
-    bounty = _bounty_id(task["id"])
     current = render("task/" + bounty)
-    # RPC may include new fields omitted by older proof exports. Compare every
-    # field in the archive and explicitly require the financial commitments.
-    required = {"id", "amount", "poster", "worker", "rubricHash", "submissionHash", "verdictHash", "status", "method"}
-    matches = bool(current is not None and required.issubset(task)
-                   and all(current.get(key) == value for key, value in task.items()))
-    if matches and task.get("quorumThreshold"):
-        expected = bundle.get("quorum") or {}
-        observed = render("quorum/" + bounty) or {}
-        matches = all(expected.get(key) == observed.get(key)
-                      for key in ("members", "threshold", "votes", "voteUntil", "challengeSeconds"))
-    checks = verify_evidence(bundle)
-    evidence_matches = all(value is not False for value in checks.values()) and all(
-        not task[key] or checks[entry] is True for key, entry in (("rubricHash", "rubric"), ("submissionHash", "submission"))
-    )
-    evidence = bundle["evidence"]
-    if task.get("verdictHash"):
-        evidence_matches = (evidence_matches and isinstance(evidence.get("verdict"), dict)
-                            and _sha256(evidence["verdict"], sorted_keys=True) == task["verdictHash"])
+    # Comparing only keys supplied by the exporter hides team splits, deadlines
+    # and signer data. Compare both directions, distinguishing booleans from ints.
+    required = {"id", "amount", "poster", "worker", "signer", "rubricHash", "submissionHash", "holdHash",
+                "verdictHash", "status", "method", "deadline", "decidedAt", "confidence"}
+    fee = bundle.get("feeBps")
+    matches = (isinstance(current, dict) and required.issubset(task)
+               and _sha256(current, sorted_keys=True) == _sha256(task, sorted_keys=True)
+               and type(fee) is int and 0 <= fee <= 10000 and render("config")["feeBps"] == fee)
+    if matches and (current.get("participation") or "workflow" in bundle):
+        expected, observed = bundle.get("workflow"), render("workflow/" + bounty)
+        matches = (isinstance(expected, dict) and isinstance(observed, dict)
+                   and _sha256(expected, sorted_keys=True) == _sha256(observed, sorted_keys=True))
+    if matches and (current.get("quorumThreshold") or "quorum" in bundle):
+        expected, observed = bundle.get("quorum"), render("quorum/" + bounty)
+        # 'referable' can change as time passes, independently of votes.
+        matches = (isinstance(expected, dict) and isinstance(observed, dict)
+                   and _sha256(dict(expected, referable=False), sorted_keys=True)
+                   == _sha256(dict(observed, referable=False), sorted_keys=True))
     finalized = matches and current["status"] in ("SETTLED", "REFUNDED")
+    try:
+        evidence_matches = (matches and _evidence_matches(bundle) and verify_quorum(bundle)
+                            and len(bundle.get("quorumAssessments", [])) == len(bundle.get("quorum", {}).get("votes", [])))
+    except (TypeError, ValueError, KeyError, AttributeError):
+        evidence_matches = False
     return {"block": height, "state_matches": matches, "terminal_state": finalized,
-            "evidence_matches": evidence_matches and verify_quorum(bundle)}
+            "evidence_matches": evidence_matches}
