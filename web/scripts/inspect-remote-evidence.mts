@@ -1,87 +1,183 @@
 import { createHash } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { request } from "node:https";
+import { isIP } from "node:net";
 import { readJsonPointer } from "../lib/artifact-data";
+import { isPublicIp, publicIpv4, publicIpv6, validateRemoteHttpsUrl } from "../lib/server/remote-guard";
 
-const maxBytes = 200000;
-const blocked = [
-  [0, 0, 0, 0, 8], [10, 0, 0, 0, 8], [100, 64, 0, 0, 10], [127, 0, 0, 0, 8], [169, 254, 0, 0, 16],
-  [172, 16, 0, 0, 12], [192, 0, 0, 0, 24], [192, 0, 2, 0, 24], [192, 88, 99, 0, 24], [192, 168, 0, 0, 16],
-  [198, 18, 0, 0, 15], [198, 51, 100, 0, 24], [203, 0, 113, 0, 24], [224, 0, 0, 0, 3],
-];
+export { isPublicIp, publicIpv4, publicIpv6, validateRemoteHttpsUrl };
 
-const ipNumber = (parts: number[]) => parts.reduce((sum, part) => ((sum << 8) | part) >>> 0, 0);
-function publicAddress(address: string) {
-  const parts = address.split(".").map(Number);
-  if (parts.length !== 4 || parts.some(part => !Number.isInteger(part) || part < 0 || part > 255)) return false;
-  const value = ipNumber(parts);
-  return !blocked.some(([a, b, c, d, bits]) => value >>> (32 - bits) === ipNumber([a, b, c, d]) >>> (32 - bits));
-}
+const maxBytes = 200_000;
 
-async function inspect() {
-  const [source, mode = "website", check = ""] = process.argv.slice(2);
-  if (!source || !["website", "json"].includes(mode) || check.length > 240 || source.length > 2048)
-    throw new Error("Usage: inspect-remote-evidence <https-url> <website|json> [required text or JSON pointer]");
-  const url = new URL(source);
-  if (url.protocol !== "https:" || url.port || url.username || url.password || url.hash || url.search ||
-    !/^[a-z0-9]+(?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9]+(?:[a-z0-9-]*[a-z0-9])?)+\.[a-z]{2,63}$|^[a-z0-9-]+\.[a-z]{2,63}$/.test(url.hostname) ||
-    /\.(?:local|localhost|internal|invalid|test|example|home|lan)$/.test(url.hostname))
-    throw new Error("Choose a public DNS hostname and a credential-free HTTPS URL without a query.");
-  const addresses = await Promise.race([
-    lookup(url.hostname, { family: 4, all: true }).then(entries => [...new Set(entries.map(entry => entry.address))]),
+async function resolvePublicAddresses(hostname: string) {
+  const entries = await Promise.race([
+    lookup(hostname, { all: true }),
     new Promise<never>((_, reject) => {
       const timer = setTimeout(() => reject(new Error("DNS resolution timed out.")), 2500);
       timer.unref();
     }),
   ]);
-  if (!addresses.length || addresses.length > 16 || !addresses.every(publicAddress))
-    throw new Error("The public hostname did not resolve exclusively to supported public IPv4 addresses.");
+  const ips = [...new Set(entries.map((entry) => entry.address))];
+  if (!ips.length || ips.length > 16 || !ips.every(isPublicIp)) {
+    throw new Error("The public hostname did not resolve exclusively to supported public IP addresses.");
+  }
+  return ips.map((address) => ({ address, family: isIP(address) as 4 | 6 }));
+}
 
-  const response = await new Promise<{ code: number; kind: string; data: Buffer; csp: boolean; noSniff: boolean }>((resolve, reject) => {
-    // Connect directly to the checked address. TLS verifies the requested hostname and the URL keeps that HTTP Host.
-    const http = request(url, {
-      family: 4, maxHeaderSize: 8192, agent: false,
-      lookup: (_hostname, _options, callback) => callback(null, addresses[0], 4),
-      headers: { Accept: mode === "json" ? "application/json" : "text/html, text/plain", "Accept-Encoding": "identity" },
-      signal: AbortSignal.timeout(6000),
-    }, res => {
-      const code = res.statusCode ?? 0;
-      const kind = String(res.headers["content-type"] ?? "").split(";")[0].trim().toLowerCase();
-      const valid = mode === "json" ? kind === "application/json" || /^application\/[a-z0-9.+-]+\+json$/.test(kind)
-        : ["text/html", "text/plain"].includes(kind);
-      if (code < 200 || code >= 300 || !valid || (res.headers["content-encoding"] && res.headers["content-encoding"] !== "identity") ||
-        Number(res.headers["content-length"] ?? 0) > maxBytes) {
-        res.destroy();
-        reject(new Error("Expected a direct 2xx response with the requested MIME type and supported size."));
-        return;
-      }
-      const chunks: Buffer[] = [];
-      let size = 0;
-      res.on("data", (chunk: Buffer) => {
-        size += chunk.length;
-        if (size > maxBytes) res.destroy(new Error("Response exceeded the size limit."));
-        else chunks.push(chunk);
-      });
-      res.once("error", reject);
-      res.once("end", () => resolve({ code, kind, data: Buffer.concat(chunks), csp: Boolean(res.headers["content-security-policy"]),
-        noSniff: res.headers["x-content-type-options"] === "nosniff" }));
-    });
+function argFlag(name: string): string | undefined {
+  const prefix = `--${name}=`;
+  const hit = process.argv.find((a) => a.startsWith(prefix));
+  return hit ? hit.slice(prefix.length) : undefined;
+}
+
+async function inspect() {
+  const positional = process.argv.slice(2).filter((a) => !a.startsWith("--"));
+  const source = positional[0] ?? argFlag("url") ?? "";
+  const mode = argFlag("mode") ?? positional[1] ?? "website";
+  const check = argFlag("pointer") ?? argFlag("text") ?? positional[2] ?? "";
+  if (!source || !["website", "json", "rest-api"].includes(mode) || check.length > 240) {
+    throw new Error(
+      "Usage: inspect-remote-evidence <https-url> [--mode=website|json|rest-api] [--pointer=/path | --text=phrase] [--status=200] [--header=key:val] [--expect=val]",
+    );
+  }
+  const expectedStatus = Number(argFlag("status") ?? 0);
+  const requiredHeader = argFlag("header");
+  const jsonExpect = argFlag("json-expect") ?? argFlag("expect");
+
+  const url = validateRemoteHttpsUrl(source);
+  const resolved = await resolvePublicAddresses(url.hostname);
+  const pinned = resolved[0];
+
+  const response = await new Promise<{
+    code: number;
+    kind: string;
+    data: Buffer;
+    headers: Record<string, string | string[] | undefined>;
+  }>((resolve, reject) => {
+    const http = request(
+      url,
+      {
+        family: pinned.family,
+        maxHeaderSize: 8192,
+        agent: false,
+        rejectUnauthorized: true,
+        lookup: (_hostname, _options, callback) => callback(null, pinned.address, pinned.family),
+        headers: {
+          Accept: mode === "website" ? "text/html, text/plain" : "application/json",
+          "Accept-Encoding": "identity",
+          "User-Agent": "Rubric-Remote-Inspector/2",
+        },
+        signal: AbortSignal.timeout(6000),
+      },
+      (res) => {
+        const code = res.statusCode ?? 0;
+        if (code >= 300 && code < 400) {
+          res.destroy();
+          reject(new Error("Redirects are refused to prevent SSRF bypass."));
+          return;
+        }
+        const kind = String(res.headers["content-type"] ?? "")
+          .split(";")[0]
+          .trim()
+          .toLowerCase();
+        const isJson = kind === "application/json" || /^application\/[a-z0-9.+-]+\+json$/.test(kind);
+        const valid = mode === "website" ? ["text/html", "text/plain"].includes(kind) : isJson;
+        const expectedOk = expectedStatus ? code === expectedStatus : code >= 200 && code < 300;
+        if (
+          !expectedOk ||
+          !valid ||
+          (res.headers["content-encoding"] && res.headers["content-encoding"] !== "identity") ||
+          Number(res.headers["content-length"] ?? 0) > maxBytes
+        ) {
+          res.destroy();
+          reject(new Error(`Unexpected response status (${code}) or MIME (${kind}).`));
+          return;
+        }
+        const chunks: Buffer[] = [];
+        let size = 0;
+        res.on("data", (chunk: Buffer) => {
+          size += chunk.length;
+          if (size > maxBytes) res.destroy(new Error("Response exceeded the 200 KB size limit."));
+          else chunks.push(chunk);
+        });
+        res.once("error", reject);
+        res.once("end", () =>
+          resolve({ code, kind, data: Buffer.concat(chunks), headers: res.headers }),
+        );
+      },
+    );
     http.once("error", reject);
     http.end();
   });
+
   const text = new TextDecoder("utf-8", { fatal: true }).decode(response.data);
-  const body = mode === "json" ? JSON.parse(text) : undefined;
+  const body = mode === "website" ? undefined : JSON.parse(text);
   const digest = createHash("sha256").update(response.data).digest("hex");
-  console.log(JSON.stringify({
-    version: 1, source: url.href, type: mode, capturedAt: new Date().toISOString(), evidenceId: digest, sha256: digest,
-    adapter: "rubric-isolated-https/1", availability: "observed", privacy: "public-url",
-    findings: { status: response.code, mime: response.kind, bytes: response.data.length, cspHeader: response.csp,
-      noSniffHeader: response.noSniff, ...(check && mode === "website" ? { markupContains: text.includes(check) } : {}),
-      ...(check && mode === "json" ? { pointerFound: readJsonPointer(body, check) !== undefined } : {}),
-      ...(mode === "website" && response.kind === "text/html" ? { hasTitleElement: /<title\b[^>]*>[^<]{1,200}<\/title\s*>/i.test(text),
-        hasDocumentLanguage: /<html\b[^>]*\blang\s*=\s*["'][a-z-]{1,30}["']/i.test(text) } : {}),
-    },
-    limitations: ["A single read-only HTTPS observation. Markup checks do not execute JavaScript. The manifest is not a settlement attestation."],
-  }, null, 2));
+  const checks: { rule: string; status: "pass" | "fail"; detail: string }[] = [
+    { rule: "TLS & status", status: "pass", detail: `HTTP ${response.code} (${response.kind}) pinned to ${pinned.address}` },
+  ];
+
+  if (requiredHeader) {
+    const [hName, hExpected] = requiredHeader.split(":").map((s) => s.trim());
+    const actual = String(response.headers[hName.toLowerCase()] ?? "");
+    const ok = hExpected ? actual.toLowerCase().includes(hExpected.toLowerCase()) : Boolean(actual);
+    checks.push({ rule: `Header ${hName}`, status: ok ? "pass" : "fail", detail: ok ? `Matched header (${actual.slice(0, 80)})` : "Expected header missing or mismatched" });
+  }
+
+  let pointerValue: unknown;
+  if (check && mode === "website") {
+    const ok = text.includes(check);
+    checks.push({ rule: `Text contains: ${check}`, status: ok ? "pass" : "fail", detail: ok ? "Text matched." : "Text absent." });
+  } else if (check && (mode === "json" || mode === "rest-api")) {
+    pointerValue = readJsonPointer(body, check);
+    const exists = pointerValue !== undefined;
+    let expectOk = exists;
+    if (exists && jsonExpect !== undefined) {
+      expectOk = JSON.stringify(pointerValue) === jsonExpect || String(pointerValue) === jsonExpect;
+    }
+    checks.push({
+      rule: `JSON Pointer ${check}`,
+      status: expectOk ? "pass" : "fail",
+      detail: expectOk ? `Matched value: ${JSON.stringify(pointerValue).slice(0, 120)}` : "JSON pointer missing or unexpected value.",
+    });
+  }
+
+  console.log(
+    JSON.stringify(
+      {
+        version: 2,
+        evidenceId: digest,
+        sha256: digest,
+        evidenceType: mode,
+        source: url.href,
+        capturedAt: new Date().toISOString(),
+        adapterVersion: "rubric-isolated-https/2",
+        verificationPolicy: "rubric-evidence-v2",
+        privacy: "public",
+        availability: "observed",
+        findings: [
+          { label: "HTTP status", value: response.code },
+          { label: "Content-Type", value: response.kind },
+          { label: "Bytes", value: response.data.length },
+          { label: "CSP header present", value: String(Boolean(response.headers["content-security-policy"])) },
+          { label: "X-Content-Type-Options nosniff", value: String(response.headers["x-content-type-options"] === "nosniff") },
+        ],
+        checks,
+        limitations: [
+          "Single read-only HTTPS observation pinned to validated public IP without redirects, cookies, or local credentials.",
+          "Does not establish permanent future availability and is not an autonomous settlement attestation.",
+        ],
+      },
+      null,
+      2,
+    ),
+  );
 }
-inspect().catch(error => { console.error(error.message); process.exitCode = 1; });
+
+const isEntry = process.argv[1]?.replace(/\\/g, "/").endsWith("inspect-remote-evidence.mts");
+if (isEntry) {
+  inspect().catch((error) => {
+    console.error(error instanceof Error ? error.message : "Remote inspection failed.");
+    process.exitCode = 1;
+  });
+}

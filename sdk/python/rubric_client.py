@@ -15,8 +15,14 @@ class _NoRedirect(HTTPRedirectHandler):
         raise HTTPError(req.full_url, code, "Redirect refused", headers, fp)
 
 
+class RubricClientError(RuntimeError):
+    def __init__(self, message, status=None):
+        super().__init__(message)
+        self.status = status
+
+
 class RubricClient:
-    def __init__(self, origin):
+    def __init__(self, origin, timeout=12, max_retries=2):
         parts = urlsplit(origin)
         loopback = parts.hostname in ("127.0.0.1", "localhost", "::1")
         if (not parts.hostname or parts.username or parts.password or parts.query or parts.fragment
@@ -24,14 +30,39 @@ class RubricClient:
                 or not (parts.scheme == "https" or (parts.scheme == "http" and loopback))):
             raise ValueError("Use an HTTPS application origin or a loopback development origin.")
         self.origin = origin.rstrip("/")
+        self.timeout = timeout
+        self.max_retries = max(0, min(3, int(max_retries)))
         self._opener = build_opener(_NoRedirect())
 
     def _read(self, path, params):
-        with self._opener.open(self.origin + path + "?" + urlencode(params), timeout=12) as response:
-            payload = response.read(300001)
-        if len(payload) > 300000:
-            raise ValueError("Response is larger than the proof limit.")
-        return json.loads(payload)
+        query = ("?" + urlencode(params)) if params else ""
+        url = self.origin + path + query
+        last_error = None
+        for attempt in range(self.max_retries + 1):
+            try:
+                with self._opener.open(url, timeout=self.timeout) as response:
+                    payload = response.read(300001)
+                if len(payload) > 300000:
+                    raise ValueError("Response is larger than the proof limit.")
+                return json.loads(payload)
+            except HTTPError as exc:
+                last_error = exc
+                if exc.code in (429, 502, 503, 504) and attempt < self.max_retries:
+                    continue
+                raise RubricClientError(f"HTTP {exc.code}: {exc.reason}", status=exc.code) from exc
+        raise RubricClientError("Rubric read request failed.") from last_error
+
+    def bounties(self, status="OPEN", category=None, q=None, sort=None):
+        params = {}
+        if status:
+            params["status"] = status
+        if category:
+            params["category"] = category
+        if q:
+            params["q"] = q
+        if sort:
+            params["sort"] = sort
+        return self._read("/api/circuit", params)
 
     def bounty(self, bounty_id):
         return self._read("/api/circuit", {"id": _bounty_id(bounty_id)})["task"]
@@ -63,6 +94,49 @@ class RubricClient:
 
     def quorum(self, bounty_id):
         return self._read("/api/v2/quorum", {"id": _bounty_id(bounty_id)})
+
+    def verifier_jobs(self, wallet):
+        if not re.fullmatch(r"g1[023456789acdefghjklmnpqrstuvwxyz]{38}", wallet):
+            raise ValueError("Invalid Gno wallet address.")
+        return self._read("/api/v2/quorum", {"wallet": wallet, "jobs": "1"})
+
+    def verifier_overview(self, wallet=None):
+        params = {}
+        if wallet is not None:
+            if not re.fullmatch(r"g1[023456789acdefghjklmnpqrstuvwxyz]{38}", wallet):
+                raise ValueError("Invalid Gno wallet address.")
+            params["wallet"] = wallet
+        return self._read("/api/v2/verifiers", params)
+
+    def agent_jobs(self, wallet=None):
+        params = {}
+        if wallet is not None:
+            if not re.fullmatch(r"g1[023456789acdefghjklmnpqrstuvwxyz]{38}", wallet):
+                raise ValueError("Invalid Gno wallet address.")
+            params["wallet"] = wallet
+        return self._read("/api/v2/agents/jobs", params)
+
+    def risk_analysis(self, wallet=None):
+        params = {}
+        if wallet is not None:
+            if not re.fullmatch(r"g1[023456789acdefghjklmnpqrstuvwxyz]{38}", wallet):
+                raise ValueError("Invalid Gno wallet address.")
+            params["wallet"] = wallet
+        return self._read("/api/v2/risk", params)
+
+    def evidence_availability(self, task_id):
+        if not task_id or len(task_id) > 64:
+            raise ValueError("Invalid task ID.")
+        return self._read("/api/v2/evidence/manifests", {"task": task_id})
+
+    def provider_health(self):
+        return self._read("/api/v2/ai/providers", {})
+
+    def telemetry(self, days=7, category=None):
+        params = {"days": str(days)}
+        if category:
+            params["category"] = category
+        return self._read("/api/v2/metrics", params)
 
 
 def _bounty_id(value):

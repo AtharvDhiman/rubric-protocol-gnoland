@@ -55,6 +55,34 @@ class ProofTest(unittest.TestCase):
         bundle["task"]["quorumThreshold"] = 2
         self.assertFalse(verify_quorum(bundle))
 
+    def test_extended_sdk_queries(self):
+        client = RubricClient("http://127.0.0.1:3000")
+        seen = []
+
+        def fake_read(inst, path, params):
+            seen.append((path, params))
+            return {"ok": True, "entries": [], "verifiers": []}
+
+        with patch.object(RubricClient, "_read", fake_read):
+            client.bounties(status="OPEN", category="Code")
+            client.verifier_overview()
+            client.agent_jobs()
+            client.risk_analysis()
+            client.evidence_availability("a" * 32)
+            client.provider_health()
+            client.telemetry(days=30, category="Code")
+
+        paths = [p for p, _ in seen]
+        self.assertEqual(paths, [
+            "/api/circuit",
+            "/api/v2/verifiers",
+            "/api/v2/agents/jobs",
+            "/api/v2/risk",
+            "/api/v2/evidence/manifests",
+            "/api/v2/ai/providers",
+            "/api/v2/metrics",
+        ])
+
 
 if __name__ == "__main__":
     unittest.main()
