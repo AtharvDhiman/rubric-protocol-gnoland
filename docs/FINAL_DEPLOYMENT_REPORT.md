@@ -18,6 +18,8 @@ Git revision `f916219` received a successful [Vercel production deployment](http
 
 The live public GitHub webhook acknowledged a signed ping and a real completed CI workflow, both with HTTP 202. Its public feed returned the recorded workflow link from Neon. [GitHub feed](https://rubric-protocol-gnoland.vercel.app/api/v2/github/events?repo=AtharvDhiman/rubric-protocol-gnoland)
 
+The final software revision `1adec6d` also passed [GitHub Actions](https://github.com/AtharvDhiman/rubric-protocol-gnoland/actions/runs/49265210292) and received a successful [production deployment](https://vercel.com/ayushdhiman9997-8957s-projects/rubric-protocol-gnoland/3SC6kZTWaZXdm6s1QavG1fxuPKL5). Fresh desktop and mobile smoke checks confirmed the production site, secure signed wallet session and exact public payout reference.
+
 ## Reproduce a local deployment
 
 Use a running local Gno node and a funded development key. Set `GNOROOT` to the matching Gno source directory and put `gno`, `gnokey`, `curl` and `node` on PATH.

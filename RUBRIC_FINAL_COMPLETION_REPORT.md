@@ -14,7 +14,7 @@ The v23 local realm implements protected worker assignment, individual wallet ac
 
 Verification records name the deterministic requirement, evidence, technical, security and critic components. Hosted draft review uses Gemini only with consent. Independent reviewer authorization remains a realm rule. Browser file inspection, Windows OCR, bounded isolated website reads, fixed GitHub sources and exact Gno deployment evidence all have working paths.
 
-The default web suite passed **162 tests** with seven provider-dependent cases skipped. A separate local end-to-end run exercised real Gemini. The ten Gno tests, 25 focused PostgreSQL checks, two Python tests, production build, lint, type checking and Chrome and Firefox browser smoke tests passed. A production Neon snapshot was encrypted and successfully restored against isolated PostgreSQL tables.
+The default web suite passed **162 tests** with seven provider-dependent cases skipped. All **26 tests** passed in the separate live Gemini suite, including the seven provider-dependent cases. The local end-to-end run also exercised a real Gemini decision followed by signed testnet-fixture settlement. The ten Gno tests, 25 focused PostgreSQL checks, two Python tests, production build, lint, type checking and Chrome and Firefox browser smoke tests passed. A production Neon snapshot was encrypted and successfully restored against isolated PostgreSQL tables.
 
 ## Release boundaries
 
