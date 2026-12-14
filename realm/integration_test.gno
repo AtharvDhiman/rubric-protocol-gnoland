@@ -90,6 +90,86 @@ func setTestActor(actor address, at int64) {
 	testing.SetOriginSend(nil)
 }
 
+func TestReservedWorkAndRevisionConserveEscrow(cur realm, t *testing.T) {
+	now := time.Now().Unix()
+	rule := strings.Repeat("a", 64)
+	initial := strings.Repeat("b", 64)
+	latest := strings.Repeat("c", 64)
+	reason := strings.Repeat("d", 64)
+	id := strings.Repeat("9", 32)
+	other := address("g1p2uwu52gxd58ex9xmxrhgk493vp0g7k3h9w99a")
+	reviewer := address("g10aemzp43red4jr8j2074a4s2vyq06az7t9qg0j")
+	b := banker.NewReadonlyBanker()
+	initialWallet := b.GetCoins(worker).AmountOf("ugnot")
+	realmAddr := chain.PackageAddress(packagePath)
+	testing.IssueCoins(realmAddr, chain.Coins{{Denom: "ugnot", Amount: 1000000}})
+	setTestActor(testAdmin, now)
+	SetReviewer(cross(cur), reviewer, true)
+	setTestActor(poster, now)
+	testing.SetOriginSend(chain.Coins{{Denom: "ugnot", Amount: 1000000}})
+	SealWorkflow(cross(cur), id, rule, now+600, 1000000, "selection", 1, now+5000, "evidence", "")
+	setTestActor(worker, now)
+	ApplyForBounty(cross(cur), id, reason)
+	if canSubmitForWorkflow(lookup(id).workflow, worker, now) {
+		t.Fatal("application alone cannot submit work")
+	}
+	setTestActor(poster, now)
+	AssignWorker(cross(cur), id, worker, now+300)
+	setTestActor(worker, now)
+	AcceptAssignment(cross(cur), id)
+	if canCancel(lookup(id), poster, now) || canSubmitForWorkflow(lookup(id).workflow, other, now) ||
+		canSubmitForWorkflow(lookup(id).workflow, worker, now+300) {
+		t.Fatal("accepted assignment must be exclusive, protected and time-limited")
+	}
+	setTestActor(worker, now)
+	SubmitWork(cross(cur), id, initial)
+	setTestActor(testAdmin, now)
+	RecordHold(cross(cur), id, initial, reason)
+	setTestActor(reviewer, now)
+	RequestRevision(cross(cur), id, initial, "evidence", reason)
+	if !revisionPending(lookup(id).workflow) {
+		t.Fatal("revision request must be pending before receiving new work")
+	}
+	setTestActor(worker, now+400)
+	SubmitRevision(cross(cur), id, latest)
+	setTestActor(reviewer, now+500)
+	RecordVerdict(cross(cur), id, latest, rule, true, 100)
+	if !strings.Contains(QueryWorkflow(id), initial) || !strings.Contains(QueryWorkflow(id), latest) ||
+		b.GetCoins(worker).AmountOf("ugnot")-initialWallet != 980000 || b.GetCoins(realmAddr).AmountOf("ugnot") != 0 {
+		t.Fatal("revisions must preserve earlier evidence and pay once")
+	}
+}
+
+func TestExactTeamSplitAndIndependentReview(cur realm, t *testing.T) {
+	now := time.Now().Unix()
+	digest := strings.Repeat("a", 64)
+	id := strings.Repeat("8", 32)
+	partner := address("g1p2uwu52gxd58ex9xmxrhgk493vp0g7k3h9w99a")
+	b := banker.NewReadonlyBanker()
+	first := b.GetCoins(worker).AmountOf("ugnot")
+	second := b.GetCoins(partner).AmountOf("ugnot")
+	fee := b.GetCoins(testAdmin).AmountOf("ugnot")
+	realmAddr := chain.PackageAddress(packagePath)
+	testing.IssueCoins(realmAddr, chain.Coins{{Denom: "ugnot", Amount: 1000001}})
+	setTestActor(testAdmin, now)
+	SetReviewer(cross(cur), partner, true)
+	setTestActor(poster, now)
+	testing.SetOriginSend(chain.Coins{{Denom: "ugnot", Amount: 1000001}})
+	head := string(worker) + ":501000,"
+	SealWorkflow(cross(cur), id, digest, now+600, 1000001, "team", 0, 0, "", head+string(partner)+":479001")
+	if canSubmitForWorkflow(lookup(id).workflow, partner, now) || independentHolder(partner, lookup(id)) {
+		t.Fatal("the non-lead beneficiary cannot submit or review the team’s work")
+	}
+	setTestActor(worker, now)
+	SubmitWork(cross(cur), id, digest)
+	setTestActor(testAdmin, now)
+	RecordVerdict(cross(cur), id, digest, digest, true, 100)
+	if b.GetCoins(worker).AmountOf("ugnot")-first != 501000 || b.GetCoins(partner).AmountOf("ugnot")-second != 479001 ||
+		b.GetCoins(testAdmin).AmountOf("ugnot")-fee != 20000 || b.GetCoins(realmAddr).AmountOf("ugnot") != 0 {
+		t.Fatal("team allocation must conserve every micro-GNOT")
+	}
+}
+
 func TestProjectMilestones(cur realm, t *testing.T) {
 	now := time.Now().Unix()
 	projectID := strings.Repeat("a", 32)

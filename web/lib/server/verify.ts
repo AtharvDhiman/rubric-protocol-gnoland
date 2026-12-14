@@ -14,6 +14,9 @@ import {
   otherSubmissionCount,
   saveAttempt,
   saveEvidence,
+  startVerificationRun,
+  completeVerificationRun,
+  pairSettlementCount,
   type Settlement,
 } from "./storage";
 import { capture } from "./receipts";
@@ -22,7 +25,7 @@ import { hashVerdictHex } from "../hash";
 import { reviewHoldHash } from "../review";
 import { keyAddress, signingKey, verifierConfigured } from "./gnokey";
 import { judgeConfigured, judgeProvider } from "../verifier";
-import { runVerification } from "./verification-policy";
+import { runVerification, verificationPolicy } from "./verification-policy";
 import { criterionKind } from "../v2-evidence";
 import type { Rubric } from "../hash";
 
@@ -50,7 +53,7 @@ export async function verify(id: string) {
     }
     const timer = setInterval(() => { void renew().catch(() => undefined); }, 30_000);
     try {
-      const result = await evaluate(id, key, renew);
+      const result = await evaluate(id, key, renew, job.tries);
       const attempt = await judgeAttempt(key, id);
       if (attempt?.retry_at === 8_640_000_000_000_000) {
         await job.finish("completed", result);
@@ -71,7 +74,7 @@ export async function verify(id: string) {
   }
 }
 
-async function evaluate(id: string, key: string, renew: () => Promise<boolean>) {
+async function evaluate(id: string, key: string, renew: () => Promise<boolean>, tries: number) {
     const task = await getTask(id);
     if (!task || task.status !== "SUBMITTED") {
       await clearAttempt(key, id);
@@ -115,16 +118,38 @@ async function evaluate(id: string, key: string, renew: () => Promise<boolean>) 
         await saveAttempt(key, id, note, Date.now() + 900_000);
         return note;
       }
+      const runId = await startVerificationRun(key, id, task.rubricHash, task.submissionHash, verificationPolicy, tries);
       const result = await runVerification(
         rubric,
         { content: submission, workerAddress: task.worker },
         { secondaryModel: judgeProvider() === "gemini" ? process.env.GEMINI_REVIEW_MODEL : undefined,
           reserveSecondary: () => consumeDailyQuota(key,dailyLimit) },
-      );
+      ).catch(async error => {
+        await completeVerificationRun(key, runId, {
+          outcome: "needs_manual_review", model: "", holdKind: "operational", heldReason: "Verification was interrupted.",
+        });
+        throw error;
+      });
       if (result.published.trace) {
-        const repeated = await otherSubmissionCount(key, task.id, task.submissionHash).catch(() => 0);
-        if (repeated > 0) result.published.trace.observations.push("Matching public submission digest in " + repeated + " other indexed bounties");
+        const [repeated, pair] = await Promise.all([
+          otherSubmissionCount(key, task.id, task.submissionHash).catch(() => 0),
+          pairSettlementCount(key, task.id, task.poster, task.worker).catch(() => 0),
+        ]);
+        if (repeated > 0) {
+          const detail = "Matching public submission digest in " + repeated + " other indexed bounties";
+          result.published.trace.observations.push(detail);
+          result.published.trace.findings?.push({ agent: "security", status: "observation", detail });
+        }
+        if (pair >= 3) {
+          const detail = `Repeat collaboration: this wallet pair has ${pair} prior indexed settlements. Review in context.`;
+          result.published.trace.observations.push(detail);
+          result.published.trace.findings?.push({ agent: "security", status: "observation", detail });
+        }
       }
+      await completeVerificationRun(key, runId, {
+        outcome: result.outcome, model: result.model, holdKind: result.holdKind, heldReason: result.heldReason,
+        trace: result.published.trace,
+      });
       if (result.holdKind === "operational") {
         const note = result.heldReason ?? "The verifier is temporarily unavailable.";
         await saveAttempt(key, id, note, Date.now() + 900_000);
@@ -132,7 +157,8 @@ async function evaluate(id: string, key: string, renew: () => Promise<boolean>) 
       }
       const needsTime = task.challenge && config.challengeWindow &&
         now + config.challengeWindow * (task.panelSize ? 2 : 1) + 120 >= task.deadline + config.grace;
-      if (result.outcome === "needs_manual_review" || needsTime || (task.challenge && result.confidence < 65)) {
+      if (result.outcome === "needs_manual_review" || needsTime || (task.revisionLimit ?? 0) > 0 ||
+        (task.challenge && result.confidence < 65)) {
         const digest = hashVerdictHex(result.published);
         const reason = (result.heldReason ?? (needsTime ? "There is insufficient time for a full challenge window." :
           "The verifier referred this submission for human review.")).slice(0,450)

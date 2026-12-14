@@ -15,7 +15,7 @@ export function eventRecords(result: Result, realm: string) {
     if (
       e["@type"] !== "/tm.Event" ||
       e.pkg_path !== realm ||
-      !["Seal", "SubmitWork", "RecordHold", "ProposeVerdict", "OpenDispute", "RecordVerdict", "Reclaim", "CancelBounty"].includes(e.type)
+      !["Seal", "SubmitWork", "SubmitRevision", "RecordHold", "ProposeVerdict", "OpenDispute", "RecordVerdict", "Reclaim", "CancelBounty"].includes(e.type)
     )
       return [];
     const attrs = Object.fromEntries(e.attrs.map(({ key, value }) => [key, value]));
@@ -23,7 +23,7 @@ export function eventRecords(result: Result, realm: string) {
     if (
       !idPattern.test(attrs.id) ||
       (!["Reclaim", "CancelBounty"].includes(e.type) && !hashPattern.test(commitment)) ||
-      (["RecordHold", "ProposeVerdict", "OpenDispute"].includes(e.type) && !addressPattern.test(attrs.signer))
+      (["RecordHold", "ProposeVerdict", "OpenDispute", "SubmitRevision"].includes(e.type) && !addressPattern.test(attrs.signer))
     )
       return [];
     return [{ task: attrs.id, method: e.type, signer: attrs.signer ?? "", commitment }];
@@ -37,6 +37,8 @@ export function matchesEvent(t: Task, r: Receipt) {
       return r.commitment === t.rubricHash;
     case "SubmitWork":
       return r.commitment === t.submissionHash;
+    case "SubmitRevision":
+      return r.commitment === t.submissionHash && r.signer === t.worker;
     case "RecordHold":
       return r.commitment === t.holdHash;
     case "RecordVerdict":

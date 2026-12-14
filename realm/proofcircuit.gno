@@ -56,6 +56,34 @@ type task struct {
 	project                                 string
 	sequence                                int
 	panel                                   *reviewPanel
+	workflow                                *bountyWorkflow
+}
+
+type bountyWorkflow struct {
+	mode, revisionReasons string
+	apps                  []workerApplication
+	selected              address
+	reservedUntil         int64
+	accepted              bool
+	maxRevisions          int
+	revisionUntil         int64
+	revisions             []revisionEntry
+	splits                []paymentShare
+}
+
+type workerApplication struct {
+	account          address
+	proposal, status string
+}
+
+type revisionEntry struct {
+	before, after, reason, detail string
+	reviewer                      address
+}
+
+type paymentShare struct {
+	account address
+	amount  int64
 }
 
 type reviewPanel struct {
@@ -151,6 +179,222 @@ func inPanel(panel *reviewPanel, account address) bool {
 		}
 	}
 	return false
+}
+
+// Supported on the versioned candidate. The existing Seal methods retain their original policies.
+func GetWorkflowVersion() string {
+	return "rubric-workflow-v1"
+}
+
+// SealWorkflow commits assignment controls, an optional independent revision policy, and fixed payouts.
+// Shares use address:ugnot rows. The first contributor is the designated submitter.
+func SealWorkflow(cur realm, id, rubric string, deadline, bounty int64, mode string, maxRevisions int, revisionUntil int64, reasons, shares string) {
+	runtime.AssertOriginCall()
+	poster := cur.Previous().Address()
+	if mode != "open" && mode != "selection" && mode != "invitation" && mode != "team" {
+		panic("invalid participation mode")
+	}
+	if maxRevisions < 0 || maxRevisions > 3 {
+		panic("revision limit out of range")
+	}
+	if maxRevisions == 0 {
+		if revisionUntil != 0 || reasons != "" {
+			panic("revision policy must be disabled")
+		}
+	} else {
+		if revisionUntil <= deadline || revisionUntil > deadline+grace-86400 ||
+			(reasons != "requirements" && reasons != "evidence" && reasons != "both") {
+			panic("invalid revision policy")
+		}
+	}
+	workflow := &bountyWorkflow{mode: mode, maxRevisions: maxRevisions, revisionUntil: revisionUntil, revisionReasons: reasons}
+	if len(shares) > 260 || (mode == "team") != (shares != "") {
+		panic("team requires a sealed allocation")
+	}
+	if mode == "team" {
+		parts := strings.Split(shares, ",")
+		if len(parts) < 2 || len(parts) > 5 {
+			panic("team must have two to five contributors")
+		}
+		var total int64
+		for _, detail := range parts {
+			fields := strings.Split(detail, ":")
+			if len(fields) != 2 {
+				panic("invalid payment allocation")
+			}
+			account := address(fields[0])
+			requireAccount(account, cur.Address())
+			value, err := strconv.ParseInt(fields[1], 10, 64)
+			if err != nil || value < 1 || value > absoluteCap || account == poster || account == verifier ||
+				account == feeRecipient || onTeam(workflow, account) {
+				panic("invalid payment recipient or amount")
+			}
+			total += value
+			workflow.splits = append(workflow.splits, paymentShare{account: account, amount: value})
+		}
+		if total != bounty-protocolFee(bounty) {
+			panic("shares must equal the exact net payout")
+		}
+	}
+	seal(cur, id, rubric, deadline, bounty, false)
+	tasks[id].workflow = workflow
+	chain.Emit("SealWorkflow", "id", id, "mode", mode)
+}
+
+func onTeam(w *bountyWorkflow, account address) bool {
+	if w != nil {
+		for _, part := range w.splits {
+			if part.account == account {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func applicationIndex(w *bountyWorkflow, account address) int {
+	for index, app := range w.apps {
+		if app.account == account {
+			return index
+		}
+	}
+	return -1
+}
+
+func openAssignment(t *task, now int64) *bountyWorkflow {
+	w := t.workflow
+	if t.status != "OPEN" || now >= t.deadline || w == nil || (w.mode != "selection" && w.mode != "invitation") {
+		panic("assignment is closed")
+	}
+	return w
+}
+
+func ApplyForBounty(cur realm, id, proposal string) {
+	runtime.AssertOriginCall()
+	caller := actor(cur)
+	t := lookup(id)
+	w := openAssignment(t, time.Now().Unix())
+	if w.mode != "selection" || caller == t.poster || caller == verifier || !validHex(proposal, 64) ||
+		applicationIndex(w, caller) >= 0 || len(w.apps) >= 20 {
+		panic("cannot apply")
+	}
+	w.apps = append(w.apps, workerApplication{account: caller, proposal: proposal, status: "pending"})
+	chain.Emit("ApplyForBounty", "id", id, "proposal", proposal, "signer", string(caller))
+}
+
+func CloseApplication(cur realm, id string, applicant address) {
+	runtime.AssertOriginCall()
+	caller := actor(cur)
+	t := lookup(id)
+	now := time.Now().Unix()
+	w := openAssignment(t, now)
+	index := applicationIndex(w, applicant)
+	if index < 0 || w.apps[index].status != "pending" || (w.selected == applicant && now < w.reservedUntil) ||
+		(caller != t.poster && caller != applicant) {
+		panic("cannot close application")
+	}
+	status := "rejected"
+	if caller == applicant {
+		status = "withdrawn"
+	}
+	w.apps[index].status = status
+	chain.Emit("CloseApplication", "id", id, "applicant", string(applicant), "status", status)
+}
+
+func AssignWorker(cur realm, id string, recipient address, until int64) {
+	runtime.AssertOriginCall()
+	caller := actor(cur)
+	t := lookup(id)
+	now := time.Now().Unix()
+	w := openAssignment(t, now)
+	requireAccount(recipient, cur.Address())
+	if caller != t.poster || recipient == t.poster || recipient == verifier || until <= now || until > t.deadline ||
+		(w.selected != "" && now < w.reservedUntil) {
+		panic("cannot reserve worker")
+	}
+	if w.mode == "selection" {
+		index := applicationIndex(w, recipient)
+		if index < 0 || w.apps[index].status != "pending" {
+			panic("an eligible application is required")
+		}
+	}
+	w.selected, w.reservedUntil, w.accepted = recipient, until, false
+	chain.Emit("AssignWorker", "id", id, "worker", string(recipient), "until", number(until))
+}
+
+func AcceptAssignment(cur realm, id string) {
+	runtime.AssertOriginCall()
+	caller := actor(cur)
+	t := lookup(id)
+	now := time.Now().Unix()
+	w := openAssignment(t, now)
+	if caller != w.selected || now >= w.reservedUntil || w.accepted {
+		panic("assignment not available")
+	}
+	w.accepted = true
+	chain.Emit("AcceptAssignment", "id", id, "worker", string(caller))
+}
+
+func ReleaseAssignment(cur realm, id string) {
+	runtime.AssertOriginCall()
+	caller := actor(cur)
+	t := lookup(id)
+	now := time.Now().Unix()
+	w := openAssignment(t, now)
+	if w.selected == "" || (caller != w.selected && (caller != t.poster || w.accepted && now < w.reservedUntil)) {
+		panic("accepted reservations are protected until expiry")
+	}
+	chain.Emit("ReleaseAssignment", "id", id, "worker", string(w.selected))
+	w.selected, w.reservedUntil, w.accepted = "", 0, false
+}
+
+func canSubmitForWorkflow(w *bountyWorkflow, caller address, now int64) bool {
+	if w == nil || w.mode == "open" {
+		return true
+	}
+	if w.mode == "team" {
+		return w.splits[0].account == caller
+	}
+	return w.accepted && w.selected == caller && now < w.reservedUntil
+}
+
+func revisionPending(w *bountyWorkflow) bool {
+	return w != nil && len(w.revisions) > 0 && w.revisions[len(w.revisions)-1].after == ""
+}
+
+func RequestRevision(cur realm, id, submission, reason, detail string) {
+	runtime.AssertOriginCall()
+	caller := actor(cur)
+	t := lookup(id)
+	w := t.workflow
+	if w == nil || t.status != "HELD" || caller == verifier || !independentReviewer(caller, t) ||
+		t.submission != submission || revisionPending(w) || len(w.revisions) >= w.maxRevisions ||
+		time.Now().Unix() >= w.revisionUntil || !validHex(detail, 64) ||
+		(reason != "requirements" && reason != "evidence") || (w.revisionReasons != "both" && w.revisionReasons != reason) {
+		panic("cannot request revision")
+	}
+	w.revisions = append(w.revisions, revisionEntry{before: submission, reason: reason, detail: detail, reviewer: caller})
+	chain.Emit("RequestRevision", "id", id, "submission", submission, "reason", detail, "signer", string(caller))
+}
+
+func SubmitRevision(cur realm, id, submission string) {
+	runtime.AssertOriginCall()
+	caller := actor(cur)
+	t := lookup(id)
+	w := t.workflow
+	if t.status != "HELD" || !revisionPending(w) || caller != t.worker ||
+		time.Now().Unix() >= w.revisionUntil || !validHex(submission, 64) || submission == t.submission {
+		panic("cannot submit revision")
+	}
+	for _, entry := range w.revisions {
+		if entry.before == submission {
+			panic("a previous submission cannot be reused")
+		}
+	}
+	w.revisions[len(w.revisions)-1].after = submission
+	t.submission, t.hold = submission, ""
+	chain.Emit("SubmitRevision", "id", id, "submission", submission, "signer", string(caller))
+	chain.Emit("SubmitWork", "id", id, "submission", submission)
 }
 
 func seal(cur realm, id, rubric string, deadline, bounty int64, challenge bool) {
@@ -254,7 +498,8 @@ func SubmitWork(cur realm, id, submission string) {
 	caller := actor(cur)
 	t := lookup(id)
 	if t.status != "OPEN" || t.poster == caller || time.Now().Unix() >= t.deadline ||
-		!validHex(submission, 64) || !milestoneOpen(t) || inPanel(t.panel, caller) {
+		!validHex(submission, 64) || !milestoneOpen(t) || inPanel(t.panel, caller) ||
+		!canSubmitForWorkflow(t.workflow, caller, time.Now().Unix()) {
 		panic("cannot submit work")
 	}
 	t.worker, t.submission, t.status = caller, submission, "SUBMITTED"
@@ -285,8 +530,11 @@ func RecordVerdict(cur realm, id, submission, reasoning string, approved bool, c
 	runtime.AssertOriginCall()
 	caller := actor(cur)
 	t := lookup(id)
-	ai := t.status == "SUBMITTED" && caller == verifier && caller != t.poster && caller != t.worker
-	human := t.status == "HELD" && independentReviewer(caller, t) && confidence == 100
+	revisionReview := t.workflow != nil && t.workflow.maxRevisions > 0
+	ai := t.status == "SUBMITTED" && !revisionReview && caller == verifier && caller != t.poster && caller != t.worker &&
+		!onTeam(t.workflow, caller)
+	human := t.status == "HELD" && (!revisionReview || caller != verifier && !revisionPending(t.workflow)) &&
+		independentReviewer(caller, t) && confidence == 100
 	dispute := t.status == "DISPUTED" && t.panel == nil && independentReviewer(caller, t) && confidence == 100
 	if (!ai && !human && !dispute) || t.submission != submission || !validHex(reasoning, 64) ||
 		confidence < 0 || confidence > 100 || time.Now().Unix() >= t.deadline+grace {
@@ -482,15 +730,26 @@ func settle(cur realm, t *task, caller address, reasoning string, approved bool,
 		settledCount++
 		poster.spent += t.bounty
 		poster.fundedAndSettled++
-		wallet(t.worker).approved++
-		wallet(t.worker).earned += payout
-		send(cur, t.worker, payout)
+		if t.workflow != nil && len(t.workflow.splits) > 0 {
+			for _, part := range t.workflow.splits {
+				payWorker(cur, part.account, part.amount)
+			}
+		} else {
+			payWorker(cur, t.worker, payout)
+		}
 		send(cur, feeRecipient, fee)
 	} else {
 		wallet(t.worker).rejected++
 		refund(cur, t)
 	}
 	chain.Emit("RecordVerdict", "id", t.id, "reasoning", reasoning, "outcome", t.status)
+}
+
+func payWorker(cur realm, account address, amount int64) {
+	stats := wallet(account)
+	stats.approved++
+	stats.earned += amount
+	send(cur, account, amount)
 }
 
 func CancelBounty(cur realm, id string) {
@@ -507,7 +766,9 @@ func CancelBounty(cur realm, id string) {
 }
 
 func canCancel(t *task, caller address, now int64) bool {
-	return caller == t.poster && t.status == "OPEN" && now < t.deadline
+	w := t.workflow
+	return caller == t.poster && t.status == "OPEN" && now < t.deadline &&
+		(w == nil || !w.accepted || now >= w.reservedUntil)
 }
 
 func Reclaim(cur realm, id string) {
@@ -579,11 +840,11 @@ func protocolFee(amount int64) int64 {
 }
 
 func independentHolder(caller address, t *task) bool {
-	return (caller == verifier || reviewers[caller]) && caller != t.poster && caller != t.worker
+	return (caller == verifier || reviewers[caller]) && caller != t.poster && caller != t.worker && !onTeam(t.workflow, caller)
 }
 
 func independentReviewer(caller address, t *task) bool {
-	return reviewers[caller] && caller != t.poster && caller != t.worker &&
+	return reviewers[caller] && caller != t.poster && caller != t.worker && !onTeam(t.workflow, caller) &&
 		(!t.challenge || caller != verifier && caller != t.proposedSigner && caller != t.autoHolder)
 }
 
@@ -633,6 +894,13 @@ func taskJSON(t *task) string {
 	if t.panel != nil {
 		panel = len(t.panel.members)
 	}
+	extras := ""
+	if t.workflow != nil {
+		extras = `,"revisionLimit":` + strconv.Itoa(t.workflow.maxRevisions) + `,"participation":` + quote(t.workflow.mode)
+		if len(t.workflow.splits) > 0 {
+			extras += `,"teamShares":` + sharesJSON(t.workflow.splits)
+		}
+	}
 	return `{"id":` + quote(t.id) + `,"poster":` + quote(string(t.poster)) +
 		`,"worker":` + quote(string(t.worker)) + `,"rubricHash":` + quote(t.rubric) +
 		`,"submissionHash":` + quote(t.submission) + `,"holdHash":` + quote(t.hold) +
@@ -643,7 +911,7 @@ func taskJSON(t *task) string {
 		`,"challenge":` + strconv.FormatBool(t.challenge) + `,"challengeUntil":` + number(t.challengeUntil) +
 		`,"proposedHash":` + quote(t.proposedHash) + `,"proposedSigner":` + quote(string(t.proposedSigner)) +
 		`,"proposedApproved":` + strconv.FormatBool(t.proposedApproved) + `,"disputeHash":` + quote(t.disputeHash) +
-		`,"challenger":` + quote(string(t.challenger)) + `,"panelSize":` + strconv.Itoa(panel) + "}"
+		`,"challenger":` + quote(string(t.challenger)) + `,"panelSize":` + strconv.Itoa(panel) + extras + "}"
 }
 
 // QueryBounty returns a committed, read-only record or the JSON literal null.
@@ -721,7 +989,49 @@ func QueryMilestones(id string) string {
 		strconv.FormatBool(p.sequential) + ",\"milestones\":[" + strings.Join(items, ",") + "]}"
 }
 
+func QueryWorkflow(id string) string {
+	t := tasks[id]
+	if t == nil || t.workflow == nil {
+		return "null"
+	}
+	w := t.workflow
+	apps := make([]string, 0, len(w.apps))
+	for _, app := range w.apps {
+		apps = append(apps, `{"wallet":`+quote(string(app.account))+`,"proposal":`+quote(app.proposal)+`,"status":`+quote(app.status)+"}")
+	}
+	revisions := make([]string, 0, len(w.revisions))
+	for _, entry := range w.revisions {
+		revisions = append(revisions, `{"before":`+quote(entry.before)+`,"after":`+quote(entry.after)+
+			`,"reason":`+quote(entry.reason)+`,"detail":`+quote(entry.detail)+`,"reviewer":`+quote(string(entry.reviewer))+"}")
+	}
+	return `{"mode":` + quote(w.mode) + `,"selected":` + quote(string(w.selected)) + `,"reservedUntil":` + number(w.reservedUntil) +
+		`,"accepted":` + strconv.FormatBool(w.accepted) + `,"revisionUntil":` + number(w.revisionUntil) +
+		`,"reviewUntil":` + number(t.deadline+grace) + `,"revisionReasons":` + quote(w.revisionReasons) +
+		`,"maxRevisions":` + strconv.Itoa(w.maxRevisions) + `,"applications":[` + strings.Join(apps, ",") +
+		`],"revisions":[` + strings.Join(revisions, ",") + `],"shares":` + sharesJSON(w.splits) + "}"
+}
+
+func sharesJSON(shares []paymentShare) string {
+	items := make([]string, 0, len(shares))
+	for _, part := range shares {
+		items = append(items, `{"wallet":`+quote(string(part.account))+`,"amount":`+number(part.amount)+"}")
+	}
+	return "[" + strings.Join(items, ",") + "]"
+}
+
 func Render(path string) string {
+	if path == "workflow-version" {
+		return quote(GetWorkflowVersion())
+	}
+	if strings.HasPrefix(path, "workflow/") {
+		return QueryWorkflow(strings.TrimPrefix(path, "workflow/"))
+	}
+	if strings.HasPrefix(path, "milestones/") {
+		return QueryMilestones(strings.TrimPrefix(path, "milestones/"))
+	}
+	if strings.HasPrefix(path, "panel/") {
+		return QueryDisputeStatus(strings.TrimPrefix(path, "panel/"))
+	}
 	if path == "config" {
 		return `{"admin":` + quote(string(admin)) + `,"verifier":` + quote(string(verifier)) +
 			`,"feeRecipient":` + quote(string(feeRecipient)) + `,"maxBounty":` + number(capAmount) +

@@ -66,9 +66,9 @@ export async function callRealm(net: CircuitNetwork, caller: string, func: strin
   return transactionHash(data.hash);
 }
 
-export async function signNote(net: CircuitNetwork, signer: string, data: string, purpose = notePurpose) {
+export async function signNote(net: CircuitNetwork, signer: string, data: string, purpose: string = notePurpose) {
   if ((await currentAccount(net.chainId)) !== signer) throw new Error("Reconnect the correct wallet account.");
   const wallet = extension();
-  if (!wallet.SignArbitrary) throw new Error("Update Adena to sign review notes.");
+  if (!wallet.SignArbitrary) throw new Error("Update Adena to sign this message.");
   return assertSuccess(await wallet.SignArbitrary({ signer, data, purpose }));
 }

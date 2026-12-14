@@ -31,10 +31,11 @@ describe("V2 evidence and operator tools", () => {
     });
     expect(status.outcome).toBe("approved");
     expect(status.published.trace).toMatchObject({
-      policy: "rubric-hybrid-v2.0", criteria: [
+      policy: "rubric-hybrid-v2.1", criteria: [
         { adapter: "literal", state: "pass" }, { adapter: "json", state: "pass" },
       ],
     });
+    expect(status.published.trace?.findings?.map(row => row.agent)).toContain("technical");
     const unsupported = await runVerification({ title: "Evidence", clauses: ["GitHub unsupported check: owner/repo"] },
       { content: "It passed.", workerAddress: "" }, {});
     expect(unsupported.outcome).toBe("needs_manual_review");

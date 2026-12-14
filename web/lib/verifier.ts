@@ -162,6 +162,13 @@ export type VerdictOutcome = "approved" | "rejected" | "needs_manual_review";
  */
 export type HoldKind = "judgement" | "operational";
 
+export type VerificationFinding = {
+  agent: "requirement" | "evidence" | "technical" | "security" | "critic";
+  index?: number;
+  status: "pass" | "fail" | "uncertain" | "observation";
+  detail: string;
+};
+
 export interface VerificationTrace {
   policy: string;
   rubricHash: string;
@@ -171,6 +178,8 @@ export interface VerificationTrace {
   observations: string[];
   decision: VerdictOutcome;
   critic: "rules-only" | "corroborated" | "uncorroborated";
+  adapterVersion?: string;
+  findings?: VerificationFinding[];
 }
 
 export interface VerdictResult {

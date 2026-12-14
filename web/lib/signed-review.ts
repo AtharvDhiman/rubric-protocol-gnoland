@@ -15,7 +15,9 @@ import {
 import { stableStringify } from "./hash";
 import { validateReviewHoldReason } from "./review";
 
-export const reviewProofSchema = z.strictObject({
+export const sessionPurpose = "rubric.wallet.session.v1";
+
+const signatureProofSchema = z.strictObject({
   signed: z.strictObject({
     chain_id: z.string().max(35),
     account_number: z.literal("0"),
@@ -29,7 +31,7 @@ export const reviewProofSchema = z.strictObject({
           signer: z.string().regex(addressPattern),
           data: z.string().max(1500),
           origin: z.string().max(250),
-          purpose: z.enum([notePurpose, disputePurpose]),
+          purpose: z.enum([notePurpose, disputePurpose, sessionPurpose]),
         }),
       }),
     ]),
@@ -39,6 +41,13 @@ export const reviewProofSchema = z.strictObject({
     signature: z.string().length(88).base64(),
   }),
 });
+
+export const reviewProofSchema = signatureProofSchema.refine(({ signed }) =>
+  signed.msgs[0].value.purpose !== sessionPurpose
+);
+export const sessionProofSchema = signatureProofSchema.refine(({ signed }) =>
+  signed.msgs[0].value.purpose === sessionPurpose
+);
 
 export const archivedReviewSchema = z.object({
   kind: z.enum(["note", "dispute"]),
@@ -50,7 +59,7 @@ export const archivedReviewSchema = z.object({
 
 export type ArchivedReview = z.infer<typeof archivedReviewSchema>;
 export type ReviewProof = z.infer<typeof reviewProofSchema>;
-type Purpose = ReviewProof["signed"]["msgs"][0]["value"]["purpose"];
+type Purpose = z.infer<typeof signatureProofSchema>["signed"]["msgs"][0]["value"]["purpose"];
 
 export function signDoc(
   chainId: string,

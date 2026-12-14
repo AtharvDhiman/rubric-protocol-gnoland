@@ -4,8 +4,11 @@ import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { Pool, types } from "pg";
 import { randomUUID } from "node:crypto";
+import type { AgentListing, AgentProfile } from "../agent-profile";
+import { activityRetention, defaultActivityPreferences, type ActivityKind, type ActivityPreferences, type Notice } from "../activity";
+import type { VerificationTrace, VerdictResult } from "../verifier";
 
-type RecordKind = "rubric" | "submission" | "verdict" | "hold";
+type RecordKind = "rubric" | "submission" | "verdict" | "hold" | "workflow";
 type JudgeAttempt = { note: string; retry_at: number; pending: string | null };
 export type Settlement = {
   method: "RecordHold" | "RecordVerdict";
@@ -52,6 +55,28 @@ const schema = `
       reason TEXT NOT NULL, time INTEGER NOT NULL, proof TEXT NOT NULL,
       PRIMARY KEY (scope,task,nonce)
     ) STRICT;
+    CREATE TABLE IF NOT EXISTS revision_receipts (
+      scope TEXT NOT NULL, task TEXT NOT NULL, method TEXT NOT NULL, hash TEXT NOT NULL, height INTEGER NOT NULL,
+      time INTEGER NOT NULL, signer TEXT NOT NULL, commitment TEXT NOT NULL,
+      PRIMARY KEY (scope,task,commitment)
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS wallet_sessions (
+      scope TEXT NOT NULL, nonce TEXT NOT NULL, origin TEXT NOT NULL, wallet TEXT NOT NULL,
+      expires_at INTEGER NOT NULL, token_digest TEXT UNIQUE, PRIMARY KEY (scope,nonce)
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS wallet_sessions_expiry ON wallet_sessions(expires_at);
+    CREATE TABLE IF NOT EXISTS agent_profiles (
+      scope TEXT NOT NULL, wallet TEXT NOT NULL, body TEXT NOT NULL, updated_at INTEGER NOT NULL,
+      PRIMARY KEY (scope,wallet)
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS notification_preferences (
+      scope TEXT NOT NULL, wallet TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (scope,wallet)
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS wallet_notifications (
+      scope TEXT NOT NULL, wallet TEXT NOT NULL, id TEXT NOT NULL, task TEXT NOT NULL, kind TEXT NOT NULL,
+      delivered_at INTEGER NOT NULL, read_at INTEGER, PRIMARY KEY (scope,wallet,id)
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS wallet_notifications_delivery ON wallet_notifications(scope,wallet,delivered_at DESC,id DESC);
     CREATE TABLE IF NOT EXISTS monitor (
       scope TEXT PRIMARY KEY, height INTEGER NOT NULL DEFAULT 0,
       lastRun INTEGER, lastWork INTEGER, result TEXT, healthy INTEGER
@@ -65,6 +90,13 @@ const schema = `
       lease_token TEXT, lease_until INTEGER, detail TEXT NOT NULL DEFAULT '',
       PRIMARY KEY (scope,task)
     ) STRICT;
+    CREATE TABLE IF NOT EXISTS verification_runs (
+      scope TEXT NOT NULL, id TEXT NOT NULL, task TEXT NOT NULL, rubric TEXT NOT NULL, submission TEXT NOT NULL,
+      policy TEXT NOT NULL, started_at INTEGER NOT NULL, finished_at INTEGER, attempt INTEGER NOT NULL,
+      outcome TEXT, model TEXT, body TEXT, PRIMARY KEY (scope,id)
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS verification_recent ON verification_runs(scope,task,started_at DESC);
+    CREATE INDEX IF NOT EXISTS verification_retention ON verification_runs(scope,started_at);
 
     CREATE TABLE IF NOT EXISTS task_index (
       scope TEXT NOT NULL, id TEXT NOT NULL, state TEXT NOT NULL, rank INTEGER NOT NULL,
@@ -173,6 +205,153 @@ async function first<T>(sql: string, ...args: Value[]) {
 
 export async function checkDatabase() {
   await first("SELECT 1 AS ok FROM evidence LIMIT 1");
+}
+
+export async function issueWalletChallenge(scope: string, origin: string, wallet: string, expires: number) {
+  await run("DELETE FROM wallet_sessions WHERE expires_at <= ?", Date.now());
+  const nonce = randomUUID();
+  await run(
+    "INSERT INTO wallet_sessions (scope,nonce,origin,wallet,expires_at) VALUES (?, ?, ?, ?, ?)",
+    scope, nonce, origin, wallet, expires,
+  );
+  return nonce;
+}
+
+export function claimWalletChallenge(
+  scope: string, nonce: string, origin: string, wallet: string, signedExpiry: number, tokenDigest: string, expires: number,
+) {
+  return run(
+    `UPDATE wallet_sessions SET token_digest=?, expires_at=?
+    WHERE scope=? AND nonce=? AND origin=? AND wallet=? AND expires_at=? AND expires_at>? AND token_digest IS NULL`,
+    tokenDigest, expires, scope, nonce, origin, wallet, signedExpiry, Date.now(),
+  );
+}
+
+export async function walletSession(scope: string, origin: string, tokenDigest: string) {
+  return first<{ wallet: string; expires_at: number }>(
+    "SELECT wallet,expires_at FROM wallet_sessions WHERE scope=? AND origin=? AND token_digest=? AND expires_at>?",
+    scope, origin, tokenDigest, Date.now(),
+  );
+}
+
+export function revokeWalletSession(scope: string, origin: string, tokenDigest: string) {
+  return run("DELETE FROM wallet_sessions WHERE scope=? AND origin=? AND token_digest=?", scope, origin, tokenDigest);
+}
+
+export function saveAgentProfile(scope: string, wallet: string, profile: AgentProfile) {
+  return run(
+    `INSERT INTO agent_profiles (scope,wallet,body,updated_at) VALUES (?,?,?,?)
+    ON CONFLICT(scope,wallet) DO UPDATE SET body=excluded.body, updated_at=excluded.updated_at`,
+    scope, wallet, JSON.stringify(profile), Date.now(),
+  );
+}
+
+type AgentRow = { body: string; wallet: string; updated_at: number };
+
+function agentListing(row: AgentRow): AgentListing {
+  return { ...JSON.parse(row.body) as AgentProfile, wallet: row.wallet, updated: row.updated_at };
+}
+
+export async function findAgentProfile(scope: string, wallet: string) {
+  const row = await first<AgentRow>(
+    "SELECT body,wallet,updated_at FROM agent_profiles WHERE scope=? AND wallet=?", scope, wallet,
+  );
+  return row ? agentListing(row) : null;
+}
+
+export async function listAgentProfiles(scope: string, after: string, category: string | null, available: boolean) {
+  const { dialect } = await database();
+  const categories = dialect === "postgres"
+    ? "EXISTS(SELECT 1 FROM jsonb_array_elements_text(a.body::jsonb->'categories') AS category(value) WHERE category.value=?)"
+    : "EXISTS(SELECT 1 FROM json_each(a.body,'$.categories') AS category WHERE category.value=?)";
+  const active = dialect === "postgres" ? "(a.body::jsonb->>'available')='true'" : "json_extract(a.body,'$.available')=1";
+  const result = await rows<AgentRow>(
+    "SELECT body,wallet,updated_at FROM agent_profiles a WHERE scope=? AND wallet>?" +
+    (category ? " AND " + categories : "") + (available ? " AND " + active : "") + " ORDER BY wallet LIMIT 13",
+    scope, after, ...(category ? [category] : []),
+  );
+  const entries = result.slice(0, 12).map(agentListing);
+  return { entries, next: result.length > 12 ? entries[11].wallet : null };
+}
+
+export async function notificationPreferences(scope: string, wallet: string): Promise<ActivityPreferences> {
+  const value = await first<{ body: string }>(
+    "SELECT body FROM notification_preferences WHERE scope=? AND wallet=?", scope, wallet,
+  );
+  return value ? JSON.parse(value.body) as ActivityPreferences : defaultActivityPreferences;
+}
+
+export function saveNotificationPreferences(scope: string, wallet: string, preferences: ActivityPreferences) {
+  return run(
+    `INSERT INTO notification_preferences (scope,wallet,body) VALUES (?,?,?)
+    ON CONFLICT(scope,wallet) DO UPDATE SET body=excluded.body`,
+    scope, wallet, JSON.stringify(preferences),
+  );
+}
+
+export async function storeNotifications(scope: string, wallet: string, notices: { task: string; kind: ActivityKind }[]) {
+  const now = Date.now();
+  await run("DELETE FROM wallet_notifications WHERE scope=? AND wallet=? AND delivered_at<?", scope, wallet, now - activityRetention);
+  if (!notices.length) return 0;
+  return run(
+    "INSERT INTO wallet_notifications (scope,wallet,id,task,kind,delivered_at) VALUES " +
+    notices.map(() => "(?,?,?,?,?,?)").join(",") + " ON CONFLICT DO NOTHING",
+    ...notices.flatMap(({ task, kind }) => [scope, wallet, task + ":" + kind, task, kind, now]),
+  );
+}
+
+export async function listNotifications(scope: string, wallet: string, after?: { time: number; id: string }) {
+  const result = await rows<Notice>(
+    "SELECT id,task,kind,delivered_at,read_at FROM wallet_notifications WHERE scope=? AND wallet=? AND delivered_at>=?" +
+    (after ? " AND (delivered_at<? OR (delivered_at=? AND id<?))" : "") + " ORDER BY delivered_at DESC,id DESC LIMIT 13",
+    scope, wallet, Date.now() - activityRetention, ...(after ? [after.time, after.time, after.id] : []),
+  );
+  const entries = result.slice(0, 12);
+  const last = entries[11];
+  return { entries, next: result.length > 12 ? `${last.delivered_at}.${last.id}` : null };
+}
+
+export function markNotificationRead(scope: string, wallet: string, id: string) {
+  return run(
+    "UPDATE wallet_notifications SET read_at=COALESCE(read_at,?) WHERE scope=? AND wallet=? AND id=? AND delivered_at>=?",
+    Date.now(), scope, wallet, id, Date.now() - activityRetention,
+  );
+}
+
+type RunResult = Pick<VerdictResult, "outcome" | "model" | "holdKind" | "heldReason"> & { trace?: VerificationTrace };
+
+export async function startVerificationRun(
+  scope: string, task: string, rubric: string, submission: string, policy: string, attempt: number,
+) {
+  await run("DELETE FROM verification_runs WHERE scope=? AND started_at<?", scope, Date.now() - activityRetention);
+  const id = randomUUID();
+  await run("INSERT INTO verification_runs (scope,id,task,rubric,submission,policy,started_at,attempt) VALUES (?,?,?,?,?,?,?,?)",
+    scope, id, task, rubric, submission, policy, Date.now(), attempt);
+  return id;
+}
+
+export function completeVerificationRun(scope: string, id: string, result: RunResult) {
+  return run("UPDATE verification_runs SET finished_at=?,outcome=?,model=?,body=? WHERE scope=? AND id=? AND finished_at IS NULL",
+    Date.now(), result.holdKind === "operational" ? "operational" : result.outcome, result.model, JSON.stringify(result), scope, id);
+}
+
+export async function recentVerificationRuns(scope: string, task: string) {
+  type Row = { id: string; rubric: string; submission: string; policy: string; started_at: number; finished_at: number | null;
+    attempt: number; outcome: string | null; model: string | null; body: string | null };
+  const records = await rows<Row>(`SELECT id,rubric,submission,policy,started_at,finished_at,attempt,outcome,model,body
+    FROM verification_runs WHERE scope=? AND task=? ORDER BY started_at DESC LIMIT 12`, scope, task);
+  return records.map(({ body, ...row }) => {
+    const result: RunResult | null = body ? JSON.parse(body) : null;
+    return { ...row, result, interrupted: !row.finished_at && Date.now() - row.started_at > 180_000 };
+  });
+}
+
+export async function pairSettlementCount(scope: string, currentId: string, poster: string, worker: string) {
+  const row = await first<{ count: number }>(
+    "SELECT COUNT(*) AS count FROM task_index WHERE scope=? AND state='SETTLED' AND poster=? AND worker=? AND id<>?",
+    scope, poster, worker, currentId,
+  );
+  return row?.count ?? 0;
 }
 
 export async function saveEvidence(scope: string, task: string, kind: RecordKind, hash: string, body: unknown) {
@@ -329,6 +508,9 @@ export function clearAttempt(scope: string, task: string) {
 }
 
 export function putReceipt(scope: string, r: Receipt) {
+  if (r.method === "SubmitRevision")
+    return run("INSERT INTO revision_receipts VALUES (?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING",
+      scope, r.task, r.method, r.hash, r.height, r.time, r.signer, r.commitment);
   return run(
     "INSERT INTO receipts VALUES (?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING",
     scope,
@@ -346,9 +528,9 @@ export function receipts(scope: string, task?: string) {
   if (task)
     return rows<Receipt>(
       `SELECT task,method,hash,height,time,signer,commitment FROM receipts
+    WHERE scope=? AND task=? UNION ALL SELECT task,method,hash,height,time,signer,commitment FROM revision_receipts
     WHERE scope=? AND task=? ORDER BY height,method`,
-      scope,
-      task,
+      scope, task, scope, task,
     );
   return rows<Receipt>(
     `SELECT task,method,hash,height,time,signer,commitment FROM receipts

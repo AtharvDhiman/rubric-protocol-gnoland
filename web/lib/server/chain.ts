@@ -12,6 +12,7 @@ import {
 } from "../circuit";
 import type { Settlement } from "./storage";
 import { keyAddress, runKey, signingKey } from "./gnokey";
+import { panelSchema, projectSchema, workflowSchema } from "../workflow";
 
 export function network(): CircuitNetwork {
   const chainId = process.env.RUBRIC_CHAIN_ID ?? "onyx-1";
@@ -118,6 +119,10 @@ export async function walletFunds(address: string) {
 }
 
 export const getTask = (id: string) => render(`task/${id}`, taskSchema.nullable());
+export const getWorkflow = (id: string) => render(`workflow/${id}`, workflowSchema.nullable());
+export const getMilestones = (id: string) => render(`milestones/${id}`, projectSchema.nullable());
+export const getPanel = (id: string) => render(`panel/${id}`, panelSchema.nullable());
+export const workflowVersion = () => render("workflow-version", z.literal("rubric-workflow-v1")).catch(() => null);
 export const getPanelVerdict = (id: string) => render("panelverdict/" + id, z.unknown());
 export const getTasks = (offset: number) => render(`list/${offset}`, z.array(taskSchema).max(12));
 export const getSettings = () => render("config", configSchema);

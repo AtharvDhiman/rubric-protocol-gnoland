@@ -1,6 +1,6 @@
 # Rubric Protocol final completion tracker
 
-Started 14 December 2026 (IST), baseline `eed325f`. Update implementation, test and deployment evidence here as each workstream advances.
+Started 14 December 2026 (IST), baseline `eed325f`. The scope now covers software development, isolated local Gno testing and compatible app releases.
 
 ## Eligibility and protected deployments
 
@@ -38,3 +38,11 @@ Started 14 December 2026 (IST), baseline `eed325f`. Update implementation, test 
 ## Verification record
 
 The baseline release report is [RUBRIC_V2_FINAL_REPORT.md](RUBRIC_V2_FINAL_REPORT.md). Record test commands, results and actual deployments below when available.
+
+## Technical progress
+
+- Wallet sessions, Agent Garage and Activity Center are integrated through `/api/v2/session`, `/api/v2/agents` and `/api/v2/activity`. The browser/API integration test passed real cryptographic challenge validation with generated local test keys, wrong-origin rejection, concurrent nonce replay, public filters, wallet ownership, preference separation and sign-out.
+- The candidate deployed to local realm `gno.land/r/g1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsqf5/proofcircuit/v22` at block 765. Local upload reported 67,768,196 gas and 84,377 bytes of storage. Ten Gno tests passed including exact native team balances, time-limited assignment and revision history. The signed local integration script passed reserved work, stale commitment rejection, independent review, revised proof, exact split payout, and sequential milestone funding.
+- Evidence Lab parses bounded local text, structured data, document and image files. CSV checks share the same parser across preflight and durable verification. PDF and XLSX extraction passed in a browser, with responsive layout regression under recheck.
+- Versioned verifier runs persist policy, attempt, duration, commitment identifiers, advisory risk findings and state. The authenticated Pit Wall presents scoped history. Multi-agent roles are deterministic pipeline components with an optional Gemini semantic evaluation, using the existing guarded verifier.
+- Build and deployment are tracked separately. Retest the additive data model against isolated PostgreSQL before publishing.

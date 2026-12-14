@@ -5,6 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { DashboardHeader } from "@/components/DashboardHeader";
 import { WorkbenchActivity } from "@/components/WorkbenchActivity";
+import { DraftVersions } from "@/components/DraftVersions";
+import { PrivateDraftReview } from "@/components/PrivateDraftReview";
 import { idPattern, matchesRubric, parseRubric, taskSchema } from "@/lib/circuit";
 import { categories, type Rubric } from "@/lib/hash";
 import { auditDraft, rubricQuality, suggestCriteria, workbenchDraftKey } from "@/lib/workbench";
@@ -15,6 +17,7 @@ export default function Workbench() {
   const [category, setCategory] = useState<typeof categories[number]>("Code");
   const [deliverables, setDeliverables] = useState("");
   const [criteria, setCriteria] = useState("");
+  const [optional, setOptional] = useState("");
   const [message, setMessage] = useState("");
   const [generating, setGenerating] = useState(false);
   const [suggestions, setSuggestions] = useState<string[]>([]);
@@ -31,6 +34,30 @@ export default function Workbench() {
   const [previous, setPrevious] = useState<ReturnType<typeof auditDraft> | null>(null);
   const rubric = { title, category, clauses: criteria.split(/\r?\n/).filter(line => line.trim()) };
   const quality = rubricQuality(rubric);
+
+  function editCriterion(index: number, offset?: number) {
+    const rows = [...rubric.clauses];
+    if (offset === undefined) rows.splice(index, 1);
+    else {
+      const next = index + offset;
+      if (next < 0 || next >= rows.length) return;
+      [rows[index], rows[next]] = [rows[next], rows[index]];
+    }
+    setComparison(criteria);
+    setCriteria(rows.join("\n"));
+  }
+
+  function exportAudit() {
+    if (!sealed || !reading) return;
+    const report = { version: 1, bounty: sealed.id, privacy: "private", assessedAt: new Date().toISOString(),
+      findings: reading, previous, textIncluded: false };
+    const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: "application/json" }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `rubric-audit-${sealed.id}.json`;
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
 
   async function importIssue() {
     setImporting(true);
@@ -120,7 +147,33 @@ export default function Workbench() {
         <button type="button" className="button outline" disabled={!consent || deliverables.trim().length < 8 || generating}
           onClick={() => void generate()}>{generating ? "Generating…" : "Suggest with Gemini"}</button>
         <label>Editable criteria, one per line<textarea rows={6} value={criteria} onChange={e => setCriteria(e.target.value)} maxLength={2300} /></label>
-        {comparison && <details><summary>Previous draft</summary><pre>{comparison}</pre></details>}
+        {rubric.clauses.length > 0 && <details><summary>Reorder or remove criteria</summary>
+          <ol>{rubric.clauses.map((line, index) => <li key={index}>
+            <p>{line} · {quality.requirements[index]?.adapter}</p>
+            <button type="button" className="button outline" onClick={() => editCriterion(index, -1)} disabled={index === 0}>Move criterion {index + 1} up</button>
+            <button type="button" className="button outline" onClick={() => editCriterion(index, 1)} disabled={index === rubric.clauses.length - 1}>Move criterion {index + 1} down</button>
+            <button type="button" className="button outline" onClick={() => editCriterion(index)}>Remove criterion {index + 1}</button>
+          </li>)}</ol>
+        </details>}
+        <label>Optional draft notes, milestones and suggested weights<textarea rows={2} value={optional}
+          onChange={e => setOptional(e.target.value)} maxLength={1400} /></label>
+        <p>The funded bounty seals the mandatory criteria above. Optional draft notes stay in Workbench.</p>
+        <DraftVersions storageKey="rubric-builder" current={JSON.stringify({ title, category, deliverables, criteria, optional })}
+          label="Rubric draft" apply={text => {
+            const version = JSON.parse(text);
+            if (!version || typeof version.title !== "string" || !categories.includes(version.category) ||
+              typeof version.deliverables !== "string" || typeof version.criteria !== "string" || typeof version.optional !== "string")
+              throw new Error("Draft format is invalid.");
+            setComparison(criteria);
+            setTitle(version.title.slice(0, 120));
+            setCategory(version.category);
+            setDeliverables(version.deliverables.slice(0, 1400));
+            setCriteria(version.criteria.slice(0, 2300));
+            setOptional(version.optional.slice(0, 1400));
+          }} />
+        {comparison && <details><summary>Compare drafts</summary>
+          <div className="dash-grid"><div><strong>Previous</strong><pre>{comparison}</pre></div><div><strong>Current</strong><pre>{criteria}</pre></div></div>
+        </details>}
         {suggestions.length > 0 && <details open><summary>Suggested evidence and tests</summary>
           <ul>{suggestions.map((text, index) => <li key={index}>{text}</li>)}</ul></details>}
         <p>Quality checklist {quality.score === null ? "awaiting valid criteria" : quality.score + "% clear of flagged wording"}</p>
@@ -140,7 +193,7 @@ export default function Workbench() {
       </section>
       <section className="panel form">
         <h2>Race Engineer</h2>
-        <p>Draft checks run in this browser. They do not send your work to Gemini or determine payment.</p>
+        <p>Local draft checks are private and advisory.</p>
         <form className="form" onSubmit={load}>
           <label>Bounty ID<input value={id} onChange={e => {
             setId(e.target.value.trim()); setSealed(null); setReading(null); setPrevious(null); setLoadStatus("");
@@ -152,6 +205,22 @@ export default function Workbench() {
           <h3>{sealed.rubric.title}</h3>
           <ol>{sealed.rubric.clauses.map((clause, index) => <li key={index}>{clause}</li>)}</ol>
           <label>Private draft<textarea rows={6} value={draft} onChange={e => setDraft(e.target.value)} maxLength={16000} /></label>
+          <DraftVersions key={sealed.id} storageKey={"work-" + sealed.id} label="Evidence draft" current={draft}
+            apply={text => { setDraft(text.slice(0, 16000)); setPrevious(reading); setReading(auditDraft(sealed.rubric, text.slice(0, 16000))); }} />
+          <label>Load a text, JSON or CSV draft from this device<input type="file" accept=".txt,.json,.csv" onChange={async event => {
+            const file = event.target.files?.[0];
+            if (!file) return;
+            if (file.size > 64_000) { setLoadStatus("Choose a text file under 64 KB."); return; }
+            try {
+              const text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
+              if (text.length > 16000) throw new Error("Keep evidence under 16,000 characters.");
+              setDraft(text);
+              setPrevious(reading);
+              setReading(auditDraft(sealed.rubric, text));
+              setLoadStatus("Draft checked locally.");
+            } catch (error) { setLoadStatus(error instanceof Error ? error.message : "The file could not be read."); }
+          }} /></label>
+          <Link href="/evidence">Inspect document and image attachments in Evidence Lab</Link>
           <button type="button" className="button primary" disabled={!draft.trim()} onClick={() => {
             setPrevious(reading);
             setReading(auditDraft(sealed.rubric, draft));
@@ -162,7 +231,9 @@ export default function Workbench() {
               <strong>{row.status}</strong> · {row.reason}
               {previous && previous[index].status !== row.status && <> Previously {previous[index].status}.</>}
             </li>)}</ol>
+            <button type="button" className="button outline" onClick={exportAudit}>Download audit report</button>
           </>}
+          <PrivateDraftReview key={"semantic-" + sealed.id} id={sealed.id} draft={draft} />
           <Link href={"/circuit?id=" + sealed.id}>Open live bounty</Link>
         </>}
       </section>

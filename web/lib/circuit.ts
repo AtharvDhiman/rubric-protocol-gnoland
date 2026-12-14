@@ -8,6 +8,8 @@ if (typeof window !== "undefined") z.config({ jitless: true });
 export const idPattern = /^[a-f0-9]{32}$/;
 export const addressPattern = /^g1[023456789acdefghjklmnpqrstuvwxyz]{38}$/;
 export const hashPattern = /^[a-f0-9]{64}$/;
+export const participationModes = ["open", "selection", "invitation", "team"] as const;
+export const teamShare = z.strictObject({ wallet: z.string().regex(addressPattern), amount: z.number().int().min(1).max(1_000_000_000) });
 
 export const taskSchema = z.object({
   id: z.string().regex(idPattern),
@@ -32,6 +34,9 @@ export const taskSchema = z.object({
   proposedApproved: z.boolean().optional(),
   disputeHash: z.string().regex(hashPattern).or(z.literal("")).optional(),
   challenger: z.string().regex(addressPattern).or(z.literal("")).optional(),
+  participation: z.enum(participationModes).optional(),
+  revisionLimit: z.number().int().min(0).max(3).optional(),
+  teamShares: z.array(teamShare).min(2).max(5).optional(),
 });
 
 export const configSchema = z.object({

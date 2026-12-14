@@ -7,7 +7,7 @@ import {
   type CircuitNetwork,
   type Receipt,
 } from "./circuit";
-import { hashRubricHex, hashSubmissionHex, hashVerdictHex } from "./hash";
+import { hashRubricHex, hashSubmissionHex, hashVerdictHex, stableStringify } from "./hash";
 import { challengeHash, reviewHoldHash } from "./review";
 import { archivedReviewSchema, verifyArchivedReview } from "./signed-review";
 
@@ -132,9 +132,7 @@ export function verifyChainReference(bundle: ProofBundle, reference: unknown) {
     throw new Error("The configured chain or realm differs from this proof.");
   }
   const evidence = verifyBundle({ ...bundle, task: chain.task });
-  const fields = Array.from(new Set([...Object.keys(chain.task), ...Object.keys(bundle.task)])) as (keyof ProofBundle["task"])[];
-  const stateMatches = chain.feeBps === bundle.feeBps && fields.every(field =>
-    chain.task[field] === bundle.task[field]);
+  const stateMatches = chain.feeBps === bundle.feeBps && stableStringify(chain.task) === stableStringify(bundle.task);
   const receiptsMatch = bundle.receipts.every(saved => chain.receipts.some(current =>
     current.hash === saved.hash && current.method === saved.method && current.height === saved.height &&
     current.task === saved.task && current.time === saved.time && current.commitment === saved.commitment &&
@@ -142,7 +140,7 @@ export function verifyChainReference(bundle: ProofBundle, reference: unknown) {
   const task = chain.task;
   const required = [
     "Seal",
-    ...(task.submissionHash ? ["SubmitWork"] : []),
+    ...(task.submissionHash ? [chain.receipts.some(receipt => receipt.method === "SubmitRevision") ? "SubmitRevision" : "SubmitWork"] : []),
     ...(task.holdHash ? ["RecordHold"] : []),
     ...(task.proposedHash ? ["ProposeVerdict"] : []),
     ...(task.disputeHash ? ["OpenDispute"] : []),

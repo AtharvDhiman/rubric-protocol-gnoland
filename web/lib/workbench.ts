@@ -1,23 +1,13 @@
 import { normalizeText, validateRubric, type Rubric } from "./hash";
 import { checkJsonCriterion, criterionKind } from "./v2-evidence";
+import { checkCsvCriterion } from "./artifact-data";
+import { analyzeRequirements } from "./requirement-analysis";
 
 export const workbenchDraftKey = "rubric.circuit-builder.draft";
 
 export function rubricQuality(rubric: Rubric) {
   const errors = validateRubric(rubric);
-  const previous = new Set<string>();
-  const requirements = rubric.clauses.filter(clause => clause.trim()).map((clause, index) => {
-    const normalized = normalizeText(clause).toLowerCase();
-    const adapter = criterionKind(clause);
-    const issues: string[] = [];
-    if (previous.has(normalized)) issues.push("Duplicates an earlier criterion.");
-    previous.add(normalized);
-    if (/\b(?:good|nice|robust|seamless|high[- ]quality|production[- ]ready|as needed)\b/u.test(normalized))
-      issues.push("Replace the subjective description with a checkable condition.");
-    if (adapter === "semantic" && !/\b(?:include|report|show|provide|state|describe|demonstrate|explain)\b/u.test(normalized))
-      issues.push("Name the evidence a reviewer should inspect.");
-    return { index, adapter, issues };
-  });
+  const requirements = analyzeRequirements(rubric.clauses.filter(clause => clause.trim()));
   const flagged = requirements.filter(requirement => requirement.issues.length).length;
   return { errors, requirements, score: errors.length || !requirements.length ? null
     : Math.round((requirements.length - flagged) * 100 / requirements.length) };
@@ -32,6 +22,7 @@ export function auditDraft(rubric: Rubric, content: string) {
   return rubric.clauses.map((clause, index) => {
     const adapter = criterionKind(clause);
     if (adapter === "json") return { index, adapter, ...checkJsonCriterion(clause, content) };
+    if (adapter === "csv") return { index, adapter, ...checkCsvCriterion(clause, content) };
     if (adapter === "literal") {
       const text = clause.slice("Contains exact text: ".length).trim();
       const found = text && content.normalize("NFC").includes(text.normalize("NFC"));

@@ -366,6 +366,12 @@ function Certificate({ bundle, live }: { bundle: ProofBundle; live: boolean }) {
         {gnot(task.amount)} GNOT escrow · {gnot(amounts.fee)} fee · {gnot(amounts.payout)} paid ·{" "}
         {gnot(amounts.refund)} refunded
       </p>
+      {!!task.teamShares?.length && <section className="proof-check">
+        <strong>{task.status === "SETTLED" ? "Team payouts" : "Sealed team allocations"}</strong>
+        <ul>{task.teamShares.map(share => <li key={share.wallet}>
+          <Link href={`/passport/${share.wallet}`}><code>{share.wallet}</code></Link> · {gnot(share.amount)} GNOT
+        </li>)}</ul>
+      </section>}
       <div className="actions proof-controls">
         <button className="button primary" disabled={verifying} onClick={() => void verify()}>
           <FileCheck2 size={16} /> {verifying ? "Checking chain…" : "Verify proof"}
@@ -523,6 +529,9 @@ function Findings({ value, heading, confidence }: { value: unknown; heading: str
           <li key={position}>Criterion {position + 1} · {row.adapter} · {row.state}</li>)}</ul>}
         {Array.isArray(result.trace.observations) && result.trace.observations.some(item => typeof item === "string") &&
           <p>Advisory indicators · {result.trace.observations.filter(item => typeof item === "string").slice(0, 8).join(" · ")}</p>}
+        {Array.isArray(result.trace.findings) && <ul>{result.trace.findings.slice(0, 40).map((item, index) =>
+          item && typeof item.agent === "string" && typeof item.detail === "string" &&
+          <li key={index}>{item.agent} · {item.status} · {item.detail}</li>)}</ul>}
       </details>}
       {Array.isArray(rows) && (
         <ol>

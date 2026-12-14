@@ -32,6 +32,10 @@ export default function Layout({ children }: { children: React.ReactNode }) {
               <Image src="/proof-circuit-logo.png" alt="" width={30} height={30} /> RUBRIC
             </Link>
             <span>Proof Circuit · Gno.land escrow</span>
+            <Link href="/garage">Agent Garage</Link>
+            <Link href="/evidence">Evidence Lab</Link>
+            <Link href="/workflows">Workflow Garage</Link>
+            <Link href="/pit-wall">Pit Wall</Link>
             <a href={publicRepository}>GitHub repository ↗</a>
           </div>
         </footer>

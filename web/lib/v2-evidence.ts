@@ -6,6 +6,7 @@ export function criterionKind(clause: string) {
   if (clause.startsWith("GitHub ")) return "github";
   if (clause.startsWith("Gno ")) return "gno";
   if (clause.startsWith("JSON field: ")) return "json";
+  if (/^CSV (rows|columns|unique|range): /.test(clause)) return "csv";
   return "semantic";
 }
 

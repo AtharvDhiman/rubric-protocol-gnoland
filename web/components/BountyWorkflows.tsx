@@ -1,0 +1,313 @@
+"use client";
+
+import { useEffect, useState, type FormEvent } from "react";
+import Link from "next/link";
+import { callRealm, connectWallet } from "@/lib/adena";
+import {
+  addressPattern, gnot, hashPattern, idPattern, parseSubmission, type CircuitNetwork, type RealmConfig, type Task,
+} from "@/lib/circuit";
+import { hashSubmissionHex, sha256Bytes, toHex } from "@/lib/hash";
+import type { MilestoneProject, Panel, Workflow } from "@/lib/workflow";
+import { requestJson } from "@/lib/wallet-web";
+import { DashboardHeader } from "./DashboardHeader";
+import { publishCircuit, WorkflowFunding } from "./WorkflowFunding";
+
+type State = {
+  version: string | null; network: CircuitNetwork; config?: RealmConfig; now?: number;
+  task?: Task | null; workflow?: Workflow | null; panel?: Panel | null; project?: MilestoneProject;
+  reviewer?: boolean;
+};
+const endpoint = "/api/v2/workflows";
+const timestamp = (seconds: number) => seconds ? new Date(seconds * 1000).toLocaleString() : "Awaiting chain state";
+
+export function BountyWorkflows({ initialId }: { initialId: string }) {
+  const [id, setId] = useState(initialId);
+  const [state, setState] = useState<State | null>(null);
+  const [address, setAddress] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [projectId, setProjectId] = useState("");
+  const [openEvidence, setOpenEvidence] = useState<{ hash: string; text: string } | null>(null);
+  const [opened, setOpened] = useState({ id: initialId, project: false });
+
+  async function refresh(ref: string, project: boolean, viewer = address) {
+    const query = new URLSearchParams();
+    if (ref) query.set(project ? "project" : "id", ref);
+    if (viewer) query.set("viewer", viewer);
+    setState(await requestJson<State>(endpoint + "?" + query));
+  }
+
+  useEffect(() => {
+    const controller = new AbortController();
+    requestJson<State>(initialId ? endpoint + "?id=" + initialId : endpoint, { signal: controller.signal })
+      .then(setState)
+      .catch(error => { if (!controller.signal.aborted) setNotice(error.message); });
+    return () => controller.abort();
+  }, [initialId]);
+
+  async function run(operation: () => Promise<void>) {
+    if (busy) return;
+    setBusy(true);
+    setNotice("");
+    try { await operation(); } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Workflow action failed.");
+    } finally { setBusy(false); }
+  }
+
+  function load(event: FormEvent<HTMLFormElement>, project: boolean) {
+    event.preventDefault();
+    const ref = (project ? projectId : id).trim();
+    if (!idPattern.test(ref)) { setNotice("Enter a valid 32-character ID."); return; }
+    void run(async () => {
+      await refresh(ref, project);
+      setOpened({ id: ref, project });
+      setOpenEvidence(null);
+    });
+  }
+
+  async function execute(method: string, args: string[], evidence?: string) {
+    if (!state || !task || !address) throw new Error("Connect Adena and load a bounty first.");
+    const tx = await callRealm(state.network, address, method, [task.id, ...args]);
+    if (method === "SubmitRevision" || method === "RevealPanelVote") {
+      try {
+        await publishCircuit(method === "SubmitRevision"
+          ? { action: "submission", id: task.id, value: evidence, tx }
+          : { action: "receipt", id: task.id, tx });
+      } catch {
+        if (method === "SubmitRevision") setNotice(`Transaction ${tx} sent. If confirmation succeeded, use evidence republication below.`);
+      }
+    } else if (evidence) {
+      try {
+        await requestJson(endpoint, { payload: { id: task.id, content: evidence } });
+      } catch {
+        setNotice(`Transaction ${tx} sent. Republish its evidence text once the commitment is visible.`);
+      }
+    }
+    await refresh(task.id, false);
+  }
+
+  function submit(event: FormEvent<HTMLFormElement>, type: "apply" | "assign" | "request" | "revision" | "recover") {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const text = parseSubmission(data.get("text"));
+    if (!task) return;
+    void run(async () => {
+      if (type === "assign") {
+        const wallet = String(data.get("wallet")).trim();
+        const until = Math.floor(Date.parse(String(data.get("until"))) / 1000);
+        if (!addressPattern.test(wallet) || !Number.isSafeInteger(until) || until > task.deadline)
+          throw new Error("Use a valid wallet and reserve it until a time within the submission window.");
+        return execute("AssignWorker", [wallet, String(until)]);
+      }
+      if (!text) throw new Error("Enter evidence text.");
+      if (type === "recover") {
+        await requestJson(endpoint, { payload: { id: task.id, content: text } });
+        if (hashSubmissionHex(text) === task.submissionHash)
+          await publishCircuit({ action: "submission", id: task.id, value: text });
+        setNotice("Published evidence matching the chain commitment.");
+        return;
+      }
+      const hash = hashSubmissionHex(text);
+      if (type === "apply") return execute("ApplyForBounty", [hash], text);
+      if (type === "request") return execute("RequestRevision", [task.submissionHash, String(data.get("reason")), hash], text);
+      return execute("SubmitRevision", [hash], text);
+    });
+  }
+
+  function evidence(hash: string) {
+    if (!task) return;
+    void run(async () => {
+      const data = await requestJson<{ content: string | null }>(endpoint + "?" + new URLSearchParams({ id: task.id, evidence: hash }));
+      setOpenEvidence({ hash, text: data.content ?? "The committed evidence text has not been published." });
+    });
+  }
+
+  function panelVote(event: FormEvent<HTMLFormElement>, reveal: boolean) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    if (!task || !state) return;
+    void run(async () => {
+      const key = [state.network.chainId, state.network.realm, task.id, address].join("|");
+      const backup = "rubric.panel." + key;
+      if (reveal) {
+        const ballot = JSON.parse(String(data.get("ballot")).trim() || localStorage.getItem(backup) || "null");
+        if (!ballot || ballot.key !== key || typeof ballot.approve !== "boolean" ||
+          !hashPattern.test(ballot.evidence) || !idPattern.test(ballot.nonce))
+          throw new Error("The matching ballot backup is required.");
+        return execute("RevealPanelVote", [String(ballot.approve), ballot.evidence, ballot.nonce]);
+      }
+      const text = parseSubmission(data.get("text"));
+      if (!text) throw new Error("Enter evidence for the vote.");
+      const approve = data.get("decision") === "approve";
+      const evidence = hashSubmissionHex(text);
+      const nonce = crypto.randomUUID().replaceAll("-", "");
+      const digest = toHex(sha256Bytes(["rubric-panel-v1", state.network.realm, task.id, task.proposedHash, task.disputeHash,
+        address, String(approve), evidence, nonce].join("|")));
+      const ballot = JSON.stringify({ key, approve, evidence, nonce });
+      localStorage.setItem(backup, ballot);
+      try {
+        await execute("CommitPanelVote", [digest]);
+      } finally {
+        const a = document.createElement("a");
+        const url = URL.createObjectURL(new Blob([ballot], { type: "application/json" }));
+        a.href = url;
+        a.download = "rubric-private-ballot-" + task.id + ".json";
+        a.click();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+    });
+  }
+
+  const task = state?.task;
+  const workflow = state?.workflow;
+  const now = state?.now ?? 0;
+  const panel = state?.panel;
+  const selected = workflow?.selected === address;
+  const live = Boolean(state?.version && state.network.chainId !== "gnoland-1");
+  const poster = task?.poster === address;
+  const open = Boolean(task && task.status === "OPEN" && task.deadline > now);
+  const reserved = Boolean(workflow?.reservedUntil && workflow.reservedUntil > now);
+  const pending = workflow?.revisions.at(-1)?.after === "";
+  const independent = Boolean(state?.reviewer && task && state.config?.verifier !== address &&
+    task.poster !== address && task.worker !== address && !workflow?.shares.some(part => part.wallet === address));
+  const member = panel?.members.find(part => part.wallet === address);
+
+  return <div className="wrap dash">
+    <DashboardHeader label="VERSIONED ESCROW" title="Workflow Garage" description="Fund milestone projects, work with reservations and teams, or review a disputed bounty.">
+      {live && <button type="button" className="button outline" disabled={busy} onClick={() => void run(async () => {
+        if (!state) return;
+        const account = await connectWallet(state.network);
+        setAddress(account);
+        await refresh(opened.id, opened.project, account);
+      })}>{address ? "Adena connected" : "Connect Adena"}</button>}
+    </DashboardHeader>
+    <p role="status">{notice}</p>
+    {state && !state.version && <section className="panel form">
+      <h2>Workflows require the versioned realm</h2>
+      <p>The configured {state.network.chainId} realm supports the standard bounty flow.</p>
+      <Link href="/circuit" className="button primary">Open live bounties</Link>
+    </section>}
+    {state?.version && <div className="dash-grid">
+      <div className="form">
+        {live && address && state.config && state.now ? <WorkflowFunding
+          network={state.network} wallet={address} config={state.config} now={state.now}
+          onFunded={(ref, project, message) => {
+            if (project) setProjectId(ref); else setId(ref);
+            setOpened({ id: ref, project });
+            void refresh(ref, project).then(() => setNotice(message))
+              .catch(error => setNotice(`${message} ${error.message}`));
+          }} /> : <section className="panel form"><h2>Fund a workflow</h2><p>Connect Adena on a writable candidate realm to approve escrow.</p></section>}
+        <section className="panel form">
+          <h2>Look up a project or bounty</h2>
+          <form className="form" onSubmit={e => load(e, false)}>
+            <label>Bounty ID<input value={id} maxLength={32} onChange={e => setId(e.target.value)} /></label>
+            <button className="button outline" type="submit" disabled={busy || !id}>Load bounty</button>
+          </form>
+          <form className="form" onSubmit={e => load(e, true)}>
+            <label>Milestone project ID<input value={projectId} maxLength={32} onChange={e => setProjectId(e.target.value)} /></label>
+            <button className="button outline" type="submit" disabled={busy || !projectId}>Load project</button>
+          </form>
+        </section>
+      </div>
+      <div className="form">
+        {state.project && <section className="panel form">
+          <h2>Milestone Manager</h2>
+          <p>{gnot(state.project.total)} GNOT funded · {state.project.sequential ? "Sequential" : "Independent"} release</p>
+          <ol>{state.project.milestones.map(part => <li key={part.id}>
+            <Link href={`/circuit?id=${part.id}`}>{part.status} · {gnot(part.amount)} GNOT</Link>
+            <p>Due {timestamp(part.deadline)}</p>
+          </li>)}</ol>
+        </section>}
+        {task && <section className="panel form">
+          <h2>{workflow ? "Bounty workflow" : "Bounty"}</h2>
+          <p>{task.status} · {gnot(task.amount)} GNOT · Due {timestamp(task.deadline)}</p>
+          <Link href={`/circuit?id=${task.id}`}>Open standard evidence and settlement controls</Link>
+          {workflow && <>
+            <h3>{workflow.mode === "team" ? "Team escrow" : "Participation"}</h3>
+            <p>{workflow.mode}</p>
+            {workflow.selected && <p><Link href={`/passport/${workflow.selected}`}>{workflow.selected}</Link> ·
+              {workflow.accepted ? " accepted" : " awaiting acceptance"} until {timestamp(workflow.reservedUntil)}</p>}
+            {workflow.applications.length > 0 && <ul className="form">{workflow.applications.map(app => <li key={app.wallet}>
+              <Link href={`/passport/${app.wallet}`}>{app.wallet}</Link> · {app.status}
+              <button className="button outline" type="button" onClick={() => evidence(app.proposal)} disabled={busy}>Read proposal</button>
+              {open && address && app.status === "pending" && (poster || app.wallet === address) &&
+                !(reserved && workflow.selected === app.wallet) && <button className="button outline" type="button"
+                  onClick={() => void run(() => execute("CloseApplication", [app.wallet]))} disabled={busy}>{poster ? "Reject" : "Withdraw"}</button>}
+            </li>)}</ul>}
+            {open && address && workflow.mode === "selection" && !poster && !workflow.applications.some(app => app.wallet === address) &&
+              <form className="form" onSubmit={e => submit(e, "apply")}>
+                <label>Public proposal and relevant skills<textarea name="text" maxLength={1400} required /></label>
+                <button className="button primary" disabled={busy}>Apply with Adena</button>
+              </form>}
+            {open && poster && !reserved && ["selection", "invitation"].includes(workflow.mode) &&
+              <form className="form" onSubmit={e => submit(e, "assign")}>
+                <label>Worker wallet{workflow.mode === "selection" ? <select name="wallet" required>
+                  <option value="">Choose applicant</option>{workflow.applications.filter(app => app.status === "pending")
+                    .map(app => <option key={app.wallet}>{app.wallet}</option>)}
+                </select> : <input name="wallet" maxLength={40} required />}</label>
+                <label>Reservation expires (local time)<input type="datetime-local" name="until" required /></label>
+                <button className="button primary" disabled={busy}>Reserve assignment</button>
+              </form>}
+            {open && address && reserved && selected && !workflow.accepted &&
+              <button type="button" className="button primary" disabled={busy} onClick={() => void run(() => execute("AcceptAssignment", []))}>Accept assignment</button>}
+            {open && address && workflow.selected && (selected || poster && (!reserved || !workflow.accepted)) &&
+              <button type="button" className="button outline" disabled={busy} onClick={() => void run(() => execute("ReleaseAssignment", []))}>Release reservation</button>}
+            {workflow.shares.length > 0 && <ul>{workflow.shares.map(share => <li key={share.wallet}>
+              <Link href={`/passport/${share.wallet}`}>{share.wallet}</Link> · {gnot(share.amount)} GNOT
+            </li>)}</ul>}
+            {workflow.maxRevisions > 0 && <>
+              <h3>Revision history</h3>
+              <p>{workflow.revisions.length} of {workflow.maxRevisions} requested · Revision by {timestamp(workflow.revisionUntil)} · Review by {timestamp(workflow.reviewUntil)}</p>
+              <ol>{workflow.revisions.map(revision => <li key={revision.before}>
+                <p>{revision.reason} · {revision.after ? "Resubmitted for review" : "Waiting for revision"}</p>
+                {[["Original evidence", revision.before], ["Reviewer reason", revision.detail], ["Updated evidence", revision.after]]
+                  .filter(([, hash]) => hash).map(([label, hash]) => <button key={label} className="button outline" type="button"
+                    onClick={() => evidence(hash)} disabled={busy}>{label}</button>)}
+              </li>)}</ol>
+              {task.status === "HELD" && now < workflow.revisionUntil && independent && !pending && workflow.revisions.length < workflow.maxRevisions &&
+                <form className="form" onSubmit={e => submit(e, "request")}>
+                  <label>Revision reason<select name="reason">
+                    {["requirements", "evidence"].filter(reason => workflow.revisionReasons === "both" || workflow.revisionReasons === reason)
+                      .map(reason => <option key={reason}>{reason}</option>)}
+                  </select></label>
+                  <label>Public reviewer feedback<textarea name="text" required maxLength={1400} /></label>
+                  <button className="button primary" disabled={busy}>Request revision</button>
+                </form>}
+              {task.status === "HELD" && pending && now < workflow.revisionUntil && task.worker === address &&
+                <form className="form" onSubmit={e => submit(e, "revision")}>
+                  <label>Revised public submission<textarea name="text" required maxLength={16000} /></label>
+                  <button className="button primary" disabled={busy}>Submit revision</button>
+                </form>}
+            </>}
+            {openEvidence && <pre tabIndex={0} aria-label={`Evidence ${openEvidence.hash}`}>{openEvidence.text}</pre>}
+            {live && (workflow.applications.length > 0 || workflow.revisions.length > 0) && <details>
+              <summary>Republish text matching a commitment</summary>
+              <form className="form" onSubmit={e => submit(e, "recover")}>
+                <label>Exact evidence text<textarea name="text" maxLength={16000} required /></label>
+                <button className="button outline" disabled={busy}>Republish evidence</button>
+              </form>
+            </details>}
+          </>}
+          {panel && <>
+            <h3>Stewards Room</h3>
+            <p>{panel.quorum} votes required · Commit until {timestamp(panel.commitUntil)} · Reveal until {timestamp(panel.revealUntil)}</p>
+            <ul>{panel.members.map(part => <li key={part.wallet}><Link href={`/passport/${part.wallet}`}>{part.wallet}</Link> ·
+              {part.revealed ? " revealed" : part.committed ? " committed" : " awaiting commit"}</li>)}</ul>
+            {panel.status === "DISPUTED" && member && !member.committed && now < panel.commitUntil &&
+              <form className="form" onSubmit={e => panelVote(e, false)}>
+                <label>Vote<select name="decision"><option value="approve">Approve payout</option><option value="reject">Refund escrow</option></select></label>
+                <label>Evidence text to commit<textarea name="text" maxLength={1400} required /></label>
+                <button className="button primary" disabled={busy}>Commit vote and save private ballot</button>
+              </form>}
+            {panel.status === "DISPUTED" && member?.committed && !member.revealed && now >= panel.commitUntil && now < panel.revealUntil &&
+              <form className="form" onSubmit={e => panelVote(e, true)}>
+                <label>Ballot backup (leave blank to use this browser’s ballot)<textarea name="ballot" maxLength={1500} /></label>
+                <button className="button primary" disabled={busy}>Reveal vote</button>
+              </form>}
+          </>}
+          <button className="button outline" type="button" disabled={busy} onClick={() => void run(() => refresh(task.id, false))}>Refresh chain state</button>
+        </section>}
+      </div>
+    </div>}
+  </div>;
+}

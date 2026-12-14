@@ -901,6 +901,7 @@ export function Circuit() {
             <Digest label="Rubric hash" value={task.rubricHash} />
             <Digest label="Submission hash" value={task.submissionHash} />
             <Digest label="Hold hash" value={task.holdHash} />
+            {(task.participation || task.panelSize) && <Link href={`/workflows?id=${task.id}`}>Open workflow controls</Link>}
             <Digest label="Verdict hash" value={task.verdictHash} />
             <h3>Transaction receipts</h3>
             {receipt && (
