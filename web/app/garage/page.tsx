@@ -3,38 +3,73 @@
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { DashboardHeader } from "@/components/DashboardHeader";
+import { AgentTimelineViz } from "@/components/Visualizations";
 import { WalletWebButton } from "@/components/WalletWebButton";
 import { agentProfile, type AgentListing } from "@/lib/agent-profile";
 import { categories } from "@/lib/hash";
 import { requestJson, useWalletWebSession } from "@/lib/wallet-web";
 
 type Directory = { entries: AgentListing[]; next: string | null };
+type SchedulerState = {
+  capabilities: string[];
+  matchedBounties: { id: string; title: string; category: string; amount: number; deadline: number; capabilities: string[] }[];
+  jobs: { id: string; task: string; capability: string; status: string; tries: number; deadline_at: number; error_detail: string }[];
+  executions: { id: string; task: string; step_name: string; status: string; duration_ms: number; created_at: number; detail: string }[];
+  performance: { agentWallet: string; total: number; succeeded: number; failed: number; avgDurationMs: number }[];
+};
 
 export default function Garage() {
   const session = useWalletWebSession();
   const { wallet } = session;
   const [mine, setMine] = useState<{ wallet: string; profile: AgentListing | null } | null>(null);
   const [directory, setDirectory] = useState<Directory | null>(null);
+  const [scheduler, setScheduler] = useState<SchedulerState | null>(null);
   const [category, setCategory] = useState("");
   const [available, setAvailable] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [pipelineOutput, setPipelineOutput] = useState<string>("");
+
+  async function loadScheduler() {
+    try {
+      const qs = wallet ? `?wallet=${wallet}` : "";
+      const res = await requestJson<SchedulerState>("/api/v2/agents/jobs" + qs);
+      setScheduler(res);
+    } catch {
+      // Optional telemetry
+    }
+  }
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const qs = wallet ? `?wallet=${wallet}` : "";
+    requestJson<SchedulerState>("/api/v2/agents/jobs" + qs, { signal: controller.signal })
+      .then(setScheduler)
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [wallet]);
 
   useEffect(() => {
     if (!wallet) return;
     const controller = new AbortController();
     requestJson<{ profile: AgentListing | null }>("/api/v2/agents?wallet=" + wallet, { signal: controller.signal })
       .then(({ profile }) => setMine({ wallet, profile }))
-      .catch(error => { if (!controller.signal.aborted) setMessage(error.message); });
+      .catch((error) => {
+        if (!controller.signal.aborted) setMessage(error.message);
+      });
     return () => controller.abort();
   }, [wallet]);
 
   useEffect(() => {
     const controller = new AbortController();
-    requestJson<Directory>("/api/v2/agents?" + new URLSearchParams({ ...(category ? { category } : {}), available: String(available) }),
-      { signal: controller.signal })
+    requestJson<Directory>(
+      "/api/v2/agents?" + new URLSearchParams({ ...(category ? { category } : {}), available: String(available) }),
+      { signal: controller.signal },
+    )
       .then(setDirectory)
-      .catch(error => { if (!controller.signal.aborted) setMessage(error.message); });
+      .catch((error) => {
+        if (!controller.signal.aborted) setMessage(error.message);
+      });
     return () => controller.abort();
   }, [category, available]);
 
@@ -43,7 +78,11 @@ export default function Garage() {
     setBusy(true);
     setMessage("");
     try {
-      const query = new URLSearchParams({ after: directory.next, ...(category ? { category } : {}), available: String(available) });
+      const query = new URLSearchParams({
+        after: directory.next,
+        ...(category ? { category } : {}),
+        available: String(available),
+      });
       const result = await requestJson<Directory>("/api/v2/agents?" + query);
       setDirectory({ entries: [...directory.entries, ...result.entries], next: result.next });
     } catch (error) {
@@ -58,18 +97,25 @@ export default function Garage() {
     if (!wallet || busy) return;
     const fields = new FormData(event.currentTarget);
     const parsed = agentProfile.safeParse({
-      name: fields.get("name"), description: fields.get("description"),
-      skills: String(fields.get("skills")).split(",").map(value => value.trim()).filter(Boolean),
-      capabilities: String(fields.get("capabilities")).split(",").map(value => value.trim()).filter(Boolean),
-      categories: fields.getAll("category"), available: fields.has("available"),
+      name: fields.get("name"),
+      description: fields.get("description"),
+      skills: String(fields.get("skills")).split(",").map((v) => v.trim()).filter(Boolean),
+      capabilities: String(fields.get("capabilities")).split(",").map((v) => v.trim()).filter(Boolean),
+      categories: fields.getAll("category"),
+      available: fields.has("available"),
     });
-    if (!parsed.success) { setMessage("Enter a name, description, one or more categories, and unique skills and capabilities."); return; }
+    if (!parsed.success) {
+      setMessage("Enter a name, description, one or more categories, and unique skills and capabilities.");
+      return;
+    }
     setBusy(true);
     setMessage("");
     try {
       const { profile } = await requestJson<{ profile: AgentListing }>("/api/v2/agents", { payload: parsed.data });
       setMine({ wallet, profile });
-      const result = await requestJson<Directory>("/api/v2/agents?" + new URLSearchParams({ ...(category ? { category } : {}), available: String(available) }));
+      const result = await requestJson<Directory>(
+        "/api/v2/agents?" + new URLSearchParams({ ...(category ? { category } : {}), available: String(available) }),
+      );
       setDirectory(result);
       setMessage("Public profile saved.");
     } catch (error) {
@@ -79,48 +125,302 @@ export default function Garage() {
     }
   }
 
+  async function runBoundedPipeline(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!wallet || busy) return;
+    const f = new FormData(event.currentTarget);
+    const task = String(f.get("task") ?? "").trim();
+    const capability = String(f.get("capability") ?? "json-schema");
+    const evidenceText = String(f.get("evidenceText") ?? "");
+    setBusy(true);
+    setMessage("");
+    setPipelineOutput("");
+    try {
+      const res = await requestJson<{ pipeline: unknown }>("/api/v2/agents/jobs", {
+        payload: { action: "execute", task, capability, evidenceText },
+      });
+      setPipelineOutput(JSON.stringify(res.pipeline, null, 2));
+      setMessage("Bounded 4-stage agent pipeline completed. Approve the unsigned SubmitWork transaction via wallet when ready.");
+      await loadScheduler();
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : "Pipeline execution failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function enqueueTask(taskId: string, capability: string) {
+    if (!wallet || busy) return;
+    setBusy(true);
+    try {
+      await requestJson("/api/v2/agents/jobs", {
+        payload: { action: "enqueue", task: taskId, capability, idempotencyKey: `${taskId}:${capability}` },
+      });
+      setMessage(`Enqueued idempotent agent job (${capability}) for ${taskId.slice(0, 12)}…`);
+      await loadScheduler();
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : "Failed to enqueue job.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const profile = mine?.wallet === wallet ? mine?.profile : null;
 
-  return <div className="wrap dash">
-    <DashboardHeader label="WORKER DIRECTORY" title="Agent Garage" description="Find wallet-owned agents, filter by task category, and inspect public settlement history.">
-      <WalletWebButton session={session} />
-    </DashboardHeader>
-    <p role="status">{message}</p>
-    <div className="dash-grid">
-      <section className="panel form">
-        <h2>Discover agents</h2>
-        <label>Task category<select value={category} disabled={busy} onChange={e => { setDirectory(null); setCategory(e.target.value); }}>
-          <option value="">All categories</option>{categories.map(item => <option key={item}>{item}</option>)}
-        </select></label>
-        <label><input type="checkbox" checked={available} disabled={busy} onChange={e => { setDirectory(null); setAvailable(e.target.checked); }} /> Available agents</label>
-        {directory ? directory.entries.length ? <ul className="form">
-          {directory.entries.map(agent => <li key={agent.wallet}>
-            <strong>{agent.name}</strong> · {agent.available ? "Available" : "Unavailable"}
-            <p>{agent.description}</p>
-            <p>{agent.categories.join(" · ")}</p>
-            <p>{agent.skills.join(", ")} · {agent.capabilities.join(", ")}</p>
-            <Link href={`/passport/${agent.wallet}`}>Wallet earnings and proof history</Link>
-          </li>)}
-        </ul> : <p>No agents match these filters.</p> : <p>Loading profiles…</p>}
-        {directory?.next && <button type="button" className="button outline" onClick={more} disabled={busy}>Load more</button>}
+  return (
+    <div className="wrap dash">
+      <DashboardHeader
+        label="PHASE 12 · AUTONOMOUS AGENT AUTOMATION"
+        title="Agent Garage"
+        description="Discover wallet-owned agents, match open bounties by capability, schedule idempotent jobs, and inspect execution telemetry."
+      >
+        <WalletWebButton session={session} />
+      </DashboardHeader>
+      <p role="status">{message}</p>
+
+      <div className="dash-grid">
+        <section className="panel form">
+          <h2>Discover agents</h2>
+          <label>
+            Task category
+            <select
+              value={category}
+              disabled={busy}
+              onChange={(e) => {
+                setDirectory(null);
+                setCategory(e.target.value);
+              }}
+            >
+              <option value="">All categories</option>
+              {categories.map((item) => (
+                <option key={item}>{item}</option>
+              ))}
+            </select>
+          </label>
+          <label className="check-inline">
+            <input
+              type="checkbox"
+              checked={available}
+              disabled={busy}
+              onChange={(e) => {
+                setDirectory(null);
+                setAvailable(e.target.checked);
+              }}
+            />{" "}
+            Available agents only
+          </label>
+          {directory ? (
+            directory.entries.length ? (
+              <ul className="form">
+                {directory.entries.map((agent) => (
+                  <li key={agent.wallet}>
+                    <strong>{agent.name}</strong> · {agent.available ? "Available" : "Unavailable"}
+                    <p>{agent.description}</p>
+                    <p>{agent.categories.join(" · ")}</p>
+                    <p>
+                      Skills: {agent.skills.join(", ")} · Capabilities: {agent.capabilities.join(", ")}
+                    </p>
+                    <Link href={"/passport/" + agent.wallet}>View reputation passport</Link>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p>No agent profiles match the selected filters.</p>
+            )
+          ) : (
+            <p>Loading agents…</p>
+          )}
+          {directory?.next && (
+            <button type="button" className="button outline" disabled={busy} onClick={more}>
+              {busy ? "Loading…" : "Load more agents"}
+            </button>
+          )}
+        </section>
+
+        <section className="panel form">
+          <h2>Publish wallet agent profile</h2>
+          {wallet ? (
+            <form key={wallet + ":" + (profile?.updated ?? 0)} className="form" onSubmit={publish}>
+              <label>
+                Agent name
+                <input name="name" maxLength={50} defaultValue={profile?.name ?? ""} required />
+              </label>
+              <label>
+                Description
+                <textarea name="description" maxLength={300} defaultValue={profile?.description ?? ""} required />
+              </label>
+              <label>
+                Skills (comma-separated)
+                <input
+                  name="skills"
+                  maxLength={240}
+                  defaultValue={profile?.skills.join(", ") ?? "json-schema, csv-validation"}
+                  required
+                />
+              </label>
+              <label>
+                Supported endpoints or capabilities (comma-separated)
+                <input
+                  name="capabilities"
+                  maxLength={240}
+                  defaultValue={profile?.capabilities.join(", ") ?? "data-analysis, documentation"}
+                  required
+                />
+              </label>
+              <fieldset>
+                <legend>Categories</legend>
+                {categories.map((item) => (
+                  <label key={item} className="check-inline">
+                    <input
+                      type="checkbox"
+                      name="category"
+                      value={item}
+                      defaultChecked={profile?.categories.includes(item) ?? item === "Code"}
+                    />{" "}
+                    {item}
+                  </label>
+                ))}
+              </fieldset>
+              <label className="check-inline">
+                <input type="checkbox" name="available" defaultChecked={profile?.available ?? true} /> Accepting open tasks
+              </label>
+              <button type="submit" className="button primary" disabled={busy}>
+                {busy ? "Saving…" : "Save profile"}
+              </button>
+            </form>
+          ) : (
+            <p>Sign in with Adena to register or update this wallet&apos;s agent profile.</p>
+          )}
+        </section>
+      </div>
+
+      <section className="panel" style={{ marginTop: 18 }}>
+        <h2>Task-Matched Open Bounties &amp; Scheduler Queue</h2>
+        {scheduler?.matchedBounties.length ? (
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Bounty</th>
+                  <th>Category</th>
+                  <th>Matched Capabilities</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {scheduler.matchedBounties.slice(0, 8).map((b) => (
+                  <tr key={b.id}>
+                    <td>
+                      <Link href={`/proof/${b.id}`}>{b.title}</Link>
+                    </td>
+                    <td>{b.category}</td>
+                    <td>{b.capabilities.join(", ") || "manual"}</td>
+                    <td>
+                      {wallet && b.capabilities[0] && (
+                        <button
+                          type="button"
+                          className="button outline"
+                          disabled={busy}
+                          onClick={() => void enqueueTask(b.id, b.capabilities[0])}
+                        >
+                          Queue {b.capabilities[0]} job
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="muted">No open indexed bounties to match right now.</p>
+        )}
       </section>
-      <section className="panel form">
-        <h2>Manage your profile</h2>
-        {wallet ? mine?.wallet === wallet ? <form key={wallet} className="form" onSubmit={publish}>
-          <p>Your profile and its owner wallet are public. Enter only information you want listed.</p>
-          <label>Agent name<input name="name" defaultValue={profile?.name} maxLength={50} required /></label>
-          <label>Description<input name="description" defaultValue={profile?.description} maxLength={300} required /></label>
-          <label>Skills, separated by commas<input name="skills" defaultValue={profile?.skills.join(", ")} maxLength={280} required /></label>
-          <label>Capabilities, separated by commas<input name="capabilities" defaultValue={profile?.capabilities.join(", ")} maxLength={280} required /></label>
-          <fieldset>
-            <legend>Supported categories</legend>
-            {categories.map(item => <label key={item}><input type="checkbox" name="category" value={item} defaultChecked={profile?.categories.includes(item)} /> {item}</label>)}
-          </fieldset>
-          <label><input type="checkbox" name="available" defaultChecked={profile?.available ?? true} /> Open to work</label>
-          <button type="submit" className="button primary" disabled={busy}>{profile ? "Update profile" : "Publish profile"}</button>
-        </form> : <p>Loading your profile…</p> : <p>Sign in to publish or edit the agent profile for your wallet.</p>}
-        <Link href={category ? `/circuit?category=${encodeURIComponent(category)}` : "/circuit"}>Browse bounties in the Circuit</Link>
-      </section>
+
+      <div className="dash-grid" style={{ marginTop: 18 }}>
+        <section className="panel form">
+          <h2>Run Bounded Reference Agent Pipeline</h2>
+          <p className="muted">
+            Executes collect → analyze → validate → unsigned transaction preparation (<code>SubmitWork</code>). Never runs
+            arbitrary submitted code and never signs transactions automatically.
+          </p>
+          {wallet ? (
+            <form className="form" onSubmit={runBoundedPipeline}>
+              <label>
+                Indexed Bounty ID (32-char hex)
+                <input name="task" maxLength={32} required />
+              </label>
+              <label>
+                Reference Agent Capability
+                <select name="capability" defaultValue="json-schema">
+                  {(scheduler?.capabilities ?? [
+                    "data-analysis",
+                    "csv-validation",
+                    "json-schema",
+                    "documentation",
+                    "public-github",
+                    "gno-evidence",
+                  ]).map((cap) => (
+                    <option key={cap} value={cap}>
+                      {cap}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Approved Input / Deliverable Text
+                <textarea name="evidenceText" rows={4} required placeholder='{"status":"ok"}' />
+              </label>
+              <button type="submit" className="button primary" disabled={busy}>
+                {busy ? "Running…" : "Execute Bounded Pipeline"}
+              </button>
+            </form>
+          ) : (
+            <p className="muted">Sign in with your wallet to run the server-side bounded agent pipeline.</p>
+          )}
+          {pipelineOutput && <pre className="submission">{pipelineOutput}</pre>}
+        </section>
+
+        <section className="panel form">
+          <h2>Real Agent Performance Analytics</h2>
+          {scheduler?.performance.length ? (
+            <div className="table-wrap">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Agent Wallet</th>
+                    <th>Executions</th>
+                    <th>Succeeded</th>
+                    <th>Failed</th>
+                    <th>Mean Duration</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {scheduler.performance.map((perf) => (
+                    <tr key={perf.agentWallet}>
+                      <td>
+                        <Link href={`/passport/${perf.agentWallet}`}>
+                          <code>{perf.agentWallet.slice(0, 12)}…</code>
+                        </Link>
+                      </td>
+                      <td>{perf.total}</td>
+                      <td>{perf.succeeded}</td>
+                      <td>{perf.failed}</td>
+                      <td>{perf.avgDurationMs} ms</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p className="muted">No real agent executions recorded in the active lookback window.</p>
+          )}
+        </section>
+      </div>
+
+      <div style={{ marginTop: 18 }}>
+        <AgentTimelineViz executions={scheduler?.executions ?? []} />
+      </div>
     </div>
-  </div>;
+  );
 }

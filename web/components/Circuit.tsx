@@ -525,6 +525,10 @@ export function Circuit() {
           Monitor
         </Link>
         <Link href="/proof">Proof Explorer</Link>
+        <Link href="/verifiers">Verifiers</Link>
+        <Link href="/safety-car">Safety Car</Link>
+        <Link href="/garage">Agent Garage</Link>
+        <Link href="/workflows">Workflows</Link>
         <Link aria-current={view === "review" ? "page" : undefined} href="/circuit?view=review">Review</Link>
         <Link className="new-bounty-link" aria-current={view === "create" ? "page" : undefined} href="/circuit?view=create">
           <Plus size={16} /> New bounty
@@ -747,6 +751,12 @@ export function Circuit() {
               </label>
             )}
             <span>{state.total} tasks</span>
+            <Link
+              className="button outline"
+              href={params.get("q") ? `/proof?search=${encodeURIComponent(params.get("q")!)}` : "/proof"}
+            >
+              Search proofs
+            </Link>
             <button className="button outline" onClick={() => void refresh()}>
               <RefreshCw size={15} /> Refresh
             </button>

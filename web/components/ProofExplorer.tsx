@@ -6,6 +6,7 @@ import { ArrowUpRight, Copy, Download, ExternalLink, FileCheck2, Printer, Refres
 import { DashboardHeader } from "./DashboardHeader";
 import { RaceReplay } from "./RaceReplay";
 import { ShareQr } from "./ShareQr";
+import { TransactionLifecycleViz } from "./Visualizations";
 import { gnot, parseRubric, type Task } from "@/lib/circuit";
 import {
   parseBundle,
@@ -461,6 +462,10 @@ function Certificate({ bundle, live }: { bundle: ProofBundle; live: boolean }) {
           <Findings value={assessment} heading="Criterion checks" />
         </details>)}
       </section>}
+      <TransactionLifecycleViz
+        status={task.status}
+        txHashes={receipts.map((r) => ({ label: r.method, hash: r.hash }))}
+      />
       <RaceReplay key={bundle.network.chainId + ":" + task.id} bundle={bundle} live={live} verified={Boolean(chain?.verified)} />
       {activity.length > 0 && (
         <section className="proof-check">

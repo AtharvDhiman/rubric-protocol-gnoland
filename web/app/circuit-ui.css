@@ -772,3 +772,130 @@
     color: #131713;
   }
 }
+
+/* Racing Telemetry Visualizations & Controls */
+.badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  font: 600 0.76rem/1.3 var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  border: 1px solid var(--line);
+  background: #101512;
+  color: var(--paper);
+}
+.pill.lime {
+  border-color: #d5ff3877;
+  color: var(--lime);
+  background: #d5ff3812;
+}
+.pill.warn {
+  border-color: #ffa68677;
+  color: #ffb89e;
+  background: #ffa68612;
+}
+.muted {
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+.check-inline {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 8px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.check-inline input[type="checkbox"] {
+  width: 17px;
+  height: 17px;
+  margin: 0;
+  flex: none;
+}
+.viz-card {
+  display: grid;
+  gap: 14px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  padding: 20px;
+}
+.viz-steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  gap: 10px;
+}
+.viz-step {
+  display: grid;
+  gap: 6px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  background: #111613;
+}
+.viz-step[data-state="pass"],
+.viz-step[data-state="active"] {
+  border-color: #d5ff3870;
+}
+.viz-step[data-state="fail"] {
+  border-color: #ffa68680;
+}
+.viz-track {
+  height: 8px;
+  background: #232a24;
+  overflow: hidden;
+  width: 100%;
+}
+.viz-track > span {
+  display: block;
+  height: 100%;
+  background: var(--lime);
+}
+.graph-wrap {
+  width: 100%;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: #0b0f0d;
+  position: relative;
+}
+.graph-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  touch-action: pan-x pan-y;
+}
+.table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.86rem;
+}
+.data-table th,
+.data-table td {
+  padding: 9px 10px;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+}
+.data-table th {
+  font: 600 0.74rem/1.3 var(--mono);
+  text-transform: uppercase;
+  color: var(--lime);
+}
+.split-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 16px;
+}
+@media (max-width: 640px) {
+  .viz-card {
+    padding: 15px;
+  }
+}

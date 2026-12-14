@@ -12,6 +12,7 @@ import type { MilestoneProject, Panel, Workflow } from "@/lib/workflow";
 import { requestJson } from "@/lib/wallet-web";
 import { DashboardHeader } from "./DashboardHeader";
 import { publishCircuit, WorkflowFunding } from "./WorkflowFunding";
+import { MilestoneProgressViz, QuorumProgressViz } from "./Visualizations";
 
 type State = {
   version: string | null; network: CircuitNetwork; config?: RealmConfig; now?: number;
@@ -243,6 +244,15 @@ export function BountyWorkflows({ initialId }: { initialId: string }) {
         {state.project && <section className="panel form">
           <h2>Milestone Manager</h2>
           <p>{gnot(state.project.total)} GNOT funded · {state.project.sequential ? "Sequential" : "Independent"} release</p>
+          <MilestoneProgressViz
+            milestones={state.project.milestones.map((part, index) => ({
+              index,
+              title: `Milestone ${index + 1}`,
+              amountLabel: `${gnot(part.amount)} GNOT`,
+              status: part.status,
+              deadlineLabel: timestamp(part.deadline),
+            }))}
+          />
           <ol>{state.project.milestones.map(part => <li key={part.id}>
             <Link href={`/circuit?id=${part.id}`}>{part.status} · {gnot(part.amount)} GNOT</Link>
             <p>Due {timestamp(part.deadline)}</p>
@@ -254,6 +264,12 @@ export function BountyWorkflows({ initialId }: { initialId: string }) {
           <Link href={`/circuit?id=${task.id}`}>Open standard evidence and settlement controls</Link>
           {quorum && <section className="form">
             <h3>Verifier quorum</h3>
+            <QuorumProgressViz
+              verifiers={quorum.members}
+              threshold={quorum.threshold}
+              votes={quorum.votes.map(v => ({ verifier: v.verifier, verdict: v.approved ? "Approved" : "Rejected" }))}
+              challengeWindowLabel={`Vote until ${timestamp(quorum.voteUntil)} · ${quorum.challengeSeconds / 3600}h challenge`}
+            />
             <p>{quorum.threshold} of 3 signatures required · Voting closes {timestamp(quorum.voteUntil)} · {quorum.challengeSeconds / 3600}h challenge</p>
             <ul>{quorum.members.map(wallet => {
               const verdict = quorum.votes.find(vote => vote.verifier === wallet);

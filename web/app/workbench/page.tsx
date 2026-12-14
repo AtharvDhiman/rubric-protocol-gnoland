@@ -147,6 +147,26 @@ export default function Workbench() {
         <button type="button" className="button outline" disabled={!consent || deliverables.trim().length < 8 || generating}
           onClick={() => void generate()}>{generating ? "Generating…" : "Suggest with Gemini"}</button>
         <label>Editable criteria, one per line<textarea rows={6} value={criteria} onChange={e => setCriteria(e.target.value)} maxLength={2300} /></label>
+        <div className="badge-row">
+          <span className="muted">Insert v2 evidence rule:</span>
+          {[
+            ["JSON schema", "JSON schema: / keys status,version"],
+            ["JSON type", "JSON type: /results array"],
+            ["CSV missing", "CSV missing: id == 0"],
+            ["CSV aggregate", "CSV aggregate: score mean >= 75"],
+            ["GitHub PR", "GitHub merged pull request: owner/repo"],
+            ["Gno pkg", "Gno live package: gno.land/r/demo/pkg"],
+          ].map(([label, rule]) => (
+            <button
+              key={label}
+              type="button"
+              className="button outline"
+              onClick={() => setCriteria((prev) => (prev.trim() ? `${prev.trim()}\n${rule}` : rule))}
+            >
+              + {label}
+            </button>
+          ))}
+        </div>
         {rubric.clauses.length > 0 && <details><summary>Reorder or remove criteria</summary>
           <ol>{rubric.clauses.map((line, index) => <li key={index}>
             <p>{line} · {quality.requirements[index]?.adapter}</p>

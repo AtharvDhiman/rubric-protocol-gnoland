@@ -37,6 +37,8 @@ export default function Layout({ children }: { children: React.ReactNode }) {
             <Link href="/evidence">Evidence Lab</Link>
             <Link href="/workflows">Workflow Garage</Link>
             <Link href="/pit-wall">Pit Wall</Link>
+            <Link href="/verifiers">Verifiers</Link>
+            <Link href="/safety-car">Safety Car</Link>
             <Link href="/podium">Podium</Link>
             <Link href="/developers">Developer Hub</Link>
             <a href={publicRepository}>GitHub repository ↗</a>
