@@ -2,7 +2,7 @@ import * as z from "zod";
 import { dailyLimit, idPattern, matchesRubric, parseSubmission } from "@/lib/circuit";
 import type { Rubric } from "@/lib/hash";
 import { criterionKind } from "@/lib/v2-evidence";
-import { runVerdict } from "@/lib/verifier";
+import { inputReviewReason, runVerdict } from "@/lib/verifier";
 import { readBoundedJson } from "@/lib/server/bounded-json";
 import { getTask, scope } from "@/lib/server/chain";
 import { throttle } from "@/lib/server/request-policy";
@@ -33,6 +33,8 @@ export async function POST(request: Request) {
     if (!task || !rubric || !matchesRubric(task, rubric)) return reply({ error: "Matching sealed criteria are unavailable." }, 404);
     const criteria = rubric.clauses.flatMap((clause, index) => criterionKind(clause) === "semantic" ? [{ clause, index }] : []);
     if (!criteria.length) return reply({ model: null, criteria: [] });
+    const review = inputReviewReason(rubric, submission);
+    if (review) return reply({ error: review, outcome: "needs_manual_review", advisory: true }, 422);
     if (!process.env.GEMINI_API_KEY) return reply({ error: "Gemini is unavailable. Use the browser-local checks." }, 503);
     const canRun = await consumeDailyQuota(key + ":private-audit:" + session.wallet, 1) &&
       await consumeDailyQuota(key + ":private-audit", 2) && await consumeDailyQuota(key, dailyLimit);

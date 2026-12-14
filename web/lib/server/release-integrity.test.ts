@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import * as chain from "./chain";
 import * as session from "./session";
+import * as storage from "./storage";
 import { RubricClient } from "../agent-sdk";
 import { type Task } from "../circuit";
 import { hashRubricHex, hashSubmissionHex, stableStringify } from "../hash";
@@ -13,6 +14,7 @@ import {
 } from "./storage-ops";
 import { buildPortableEvidenceArchive, verifyAndImportEvidenceArchive } from "./replication";
 import { POST as compare } from "@/app/api/v2/ai/providers/route";
+import { POST as audit } from "@/app/api/v2/audit/route";
 import { GET as exportEvidence, POST as importEvidence } from "@/app/api/v2/evidence/manifests/route";
 import { POST as jobs } from "@/app/api/v2/agents/jobs/route";
 import { POST as prepare } from "@/app/api/v2/verifiers/route";
@@ -183,6 +185,31 @@ it("requires opt-in and a signed session before invoking a remote comparison", a
   login.mockResolvedValue(undefined);
   expect((await compare(post({ ...input, consent: true }))).status).toBe(401);
   expect(send).not.toHaveBeenCalled();
+});
+
+it("refers visual checks before spending provider quota for comparisons, private audits or votes", async () => {
+  signIn();
+  const quota = vi.spyOn(storage, "consumeDailyQuota").mockResolvedValue(false);
+  const visual = { ...rubric, clauses: ["The screenshot shows a green checkmark."] };
+  const current: Task = { ...task, id: randomUUID().replaceAll("-", ""), rubricHash: hashRubricHex(visual), quorumThreshold: 2 };
+  await saveEvidence(key, current.id, "rubric", current.rubricHash, visual);
+  await saveEvidence(key, current.id, "submission", current.submissionHash, work);
+  vi.spyOn(chain, "getTask").mockResolvedValue(current);
+  vi.spyOn(chain, "getVerifierQuorum").mockResolvedValue({
+    members: [wallet], voteUntil: 1000, votes: [], threshold: 2, referable: false, challengeSeconds: 21600,
+  });
+  vi.spyOn(chain, "quorumVersion").mockResolvedValue(quorumPolicy);
+  vi.spyOn(chain, "getSettings").mockResolvedValue({ admin: poster, verifier: poster, feeRecipient: poster,
+    feeBps: 200, grace: 3600, paused: false, maxBounty: 1000 });
+  const comparison = await compare(post({ bountyId: current.id, providers: ["gemini"], consent: true }));
+  expect(await comparison.json()).toMatchObject({ report: { finalPolicyOutcome: "needs_manual_review" } });
+  const draft = await audit(post({ id: current.id, content: work, consent: true }));
+  const vote = await prepare(post({ action: "prepare-vote", taskId: current.id, consent: true }));
+  for (const response of [draft, vote]) {
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({ outcome: "needs_manual_review", error: expect.stringContaining("visual inspection") });
+  }
+  expect(quota).not.toHaveBeenCalled();
 });
 
 it("reports a mismatched RPC or explorer without making a network call", async () => {

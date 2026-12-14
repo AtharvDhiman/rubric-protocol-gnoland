@@ -22,9 +22,21 @@ RUBRIC_BROWSER_URL=http://127.0.0.1:3100 npm run test:browser
 
 Run `gno lint -root-dir "$GNOROOT" .` and `gno test -root-dir "$GNOROOT" -v .` in `realm`, with GNOROOT set to Gno v1.8.1. The suite executes real candidate transitions through the Gno VM and test banker. It checks conservation, locked disputed funds, early payout prevention, reviewer conflicts, cancellation and proof rendering.
 
-Opt in to provider tests with `RUN_JUDGE_TESTS=1` and the free Gemini key in the shell, then run `npm run test:live`. To exercise the release storage tests against PostgreSQL, set `RUBRIC_TEST_POSTGRES=1` and point `DATABASE_URL` to a disposable test database, then run `npx vitest run lib/server/release.test.ts`. The default run uses SQLite and skips environment-gated cases. The local validator integration command `npm run test:e2e` accepts only the private development chain.
+To exercise the release storage tests against PostgreSQL, set `RUBRIC_TEST_POSTGRES=1` and point `DATABASE_URL` to a disposable test database, then run `npx vitest run lib/server/release.test.ts`. The default run uses SQLite. The local validator integration command `npm run test:e2e` accepts only the private development chain.
 
-## 14 December 2026 verification
+## Verifier tests
+
+- `npm test` runs the offline checks. Direct instruction overrides, forged verdicts and blank submissions must go to manual review without a provider request.
+- With `GEMINI_API_KEY` available in the environment, `npm run test:live` runs the verifier file including five Gemini cases. Each case uses a single attempt with no fallback. A missing key, quota error or absent model ruling fails the live check.
+- Set `RUN_JUDGE_TESTS=1` for a full `npm test` run that includes Gemini. Leave it unset for offline CI. To adjust the delay before each provider call, set `JUDGE_TEST_PACE_MS` between 0 and 60000. The default is 4000 ms.
+
+The five live cases check approval of a written handover, a specific failed clause, an appeal for payment, informal wording and a claim about an unavailable report. An offline regression keeps the original photo task. A text-only claim about barcode legibility must trigger manual review before any model call. The rule recognizes common English requests for visual inspection. It cannot identify every phrasing or inspect an image. The separate image analysis endpoint remains advisory.
+
+## Verifier regression run · 14 December 2026
+
+The full suite with `RUN_JUDGE_TESTS=1` passed **275 tests across 19 files** with zero skips, including five live Gemini cases. The offline run passed 270 and skipped those five by design. The three original input checks now run offline. Signed settlement tests in this suite use an isolated signer and an in-memory database. This run sent no blockchain transaction.
+
+## Earlier verification · 14 December 2026
 
 - The default web suite passed 146 tests, with seven environment-gated cases skipped. All 26 verifier tests passed with real Gemini enabled. All 15 release tests passed against scratch PostgreSQL.
 - Lint, type checking, production build and desktop Chromium and mobile Firefox smoke tests passed. All six Gno tests passed. The [GitHub Actions verification](https://github.com/AtharvDhiman/rubric-protocol-gnoland/actions/runs/49208907399) passed web and realm jobs.

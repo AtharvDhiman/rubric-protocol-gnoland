@@ -5,7 +5,7 @@ import {
   confidenceThreshold,
   JudgePayloadSchema,
   makeNonce,
-  requiresPromptReview,
+  inputReviewReason,
   withDeadline,
   type ClauseRuling,
   type JudgePayload,
@@ -135,8 +135,8 @@ export async function evaluateWithAdapter(
     };
   }
 
-  const promptReview = requiresPromptReview(rubric, submission.content);
-  if (adapter.id === "deterministic" || promptReview) {
+  const review = inputReviewReason(rubric, submission.content);
+  if (adapter.id === "deterministic" || review) {
     const clauses = rubric.clauses.map((_, idx) =>
       deterministic.get(idx) ?? {
         index: idx,
@@ -150,15 +150,14 @@ export async function evaluateWithAdapter(
     return {
       provider: adapter.id,
       independentGroup: adapter.independentGroup,
-      model: promptReview ? "input-validation" : model,
+      model: review ? "input-validation" : model,
       status: "answered",
       outcome: "needs_manual_review",
       approved: false,
       confidence: 0,
       durationMs: Date.now() - started,
       cached: false,
-      heldReason: promptReview ? "The submission or rubric triggered a security check and requires independent review."
-        : "Deterministic-only verification leaves semantic clauses for manual or LLM review.",
+      heldReason: review ?? "Deterministic-only verification leaves semantic clauses for manual or LLM review.",
       clauses,
     };
   }

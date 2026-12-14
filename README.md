@@ -140,7 +140,9 @@ npm test
 npm run build
 ```
 
-For provider tests, export `RUN_JUDGE_TESTS=1` and a free-tier Gemini key, then run `npm run test:live`. For escrow integration, deploy the realm to a funded local Gno validator, configure the app with the local admin fixture key, and run `npm run test:e2e` with the same key settings and operator token. The integration script refuses public networks.
+For live verifier tests, set `GEMINI_API_KEY` in your environment and run `npm run test:live`. To include the live cases in the full `npm test` suite, set `RUN_JUDGE_TESTS=1` as well. The default suite checks input validation offline. See [Testing](TESTING.md) for details.
+
+For escrow integration, deploy the realm to a funded local Gno validator, configure the app with the local admin fixture key, and run `npm run test:e2e` with the same key settings and operator token. The integration script refuses public networks.
 
 Proof Circuit was adapted from the supplied HTML sketch and the pacing of the Superteam winter challenge reference. Racing photography was generated for this project. Protocol source was adapted from the original Rubric repository. [Source lineage](https://github.com/AtharvDhiman/rubric-protocol-coingecko/tree/2c1116e) · [Winter Challenge](https://vn.superteam.fun/winter-challenge/)
 

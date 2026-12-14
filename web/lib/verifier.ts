@@ -1,4 +1,5 @@
 import { hashSubmissionHex } from "./hash";
+import { needsVisualInspection } from "./requirement-analysis";
 /**
  * The judge.
  *
@@ -332,6 +333,14 @@ export function requiresPromptReview(rubric: RubricInput, content: string) {
   return [content, rubric.title, ...rubric.clauses].some(text => securityObservations(text).length > 0);
 }
 
+export function inputReviewReason(rubric: RubricInput, content: string) {
+  if (requiresPromptReview(rubric, content))
+    return "The submission or rubric triggered a security check and requires independent review.";
+  const visual = rubric.clauses.findIndex(needsVisualInspection);
+  if (visual >= 0)
+    return `Criterion ${visual + 1} requires visual inspection. A reviewer must check the original evidence before settlement.`;
+}
+
 // ---------------------------------------------------------------------------
 // Deterministic guards - exported so they can be unit-tested without the API
 // ---------------------------------------------------------------------------
@@ -661,9 +670,10 @@ export async function runVerdict(
     return publishMetadata(decision,rubric,submission,"deterministic","deterministic",options.now);
   }
 
-  if (requiresPromptReview(rubric, submission.content)) {
-    return finalize({ approved: false, confidence: 0, clauses: [], summary: "Review required for possible instructions aimed at the verifier." },
-      "needs_manual_review", "The submission or rubric triggered a security check and requires independent review.",
+  const review = inputReviewReason(rubric, submission.content);
+  if (review) {
+    return finalize({ approved: false, confidence: 0, clauses: [], summary: review },
+      "needs_manual_review", review,
       "input-validation", rubric);
   }
   const threshold = Math.max(70, options.threshold ?? confidenceThreshold());

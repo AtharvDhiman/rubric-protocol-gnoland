@@ -2,6 +2,7 @@ import * as z from "zod";
 import { dailyLimit, idPattern, matchesRubric, matchesSubmission, parseRubric, parseSubmission } from "@/lib/circuit";
 import type { Rubric } from "@/lib/hash";
 import { runMultiProviderComparison } from "@/lib/ai/orchestrator";
+import { inputReviewReason } from "@/lib/verifier";
 import { getProviderRegistry, type AIProviderId } from "@/lib/ai/providers";
 import { sharedCircuitBreaker } from "@/lib/ai/resilience";
 import { trustedRulings } from "@/lib/server/verification-policy";
@@ -96,12 +97,14 @@ export async function POST(request: Request) {
       if (sessionMutationError(request)) return reply({ error: "Use a same-origin session." }, 403);
       const session = await currentWalletSession(request);
       if (!session) return reply({ error: "Sign in with Adena to compare models." }, 401);
-      const registry = getProviderRegistry();
-      if (providers.some(id => id !== "deterministic" && !registry[id].isConfigured()))
-        return reply({ error: "A selected model is not configured." }, 503);
-      if (!(await consumeDailyQuota(key + ":compare:" + session.wallet, 3)) ||
-          !(await consumeDailyQuota(key, dailyLimit)))
-        return reply({ error: "Daily comparison quota exhausted. Deterministic checks remain available." }, 429);
+      if (!inputReviewReason(rubric, content)) {
+        const registry = getProviderRegistry();
+        if (providers.some(id => id !== "deterministic" && !registry[id].isConfigured()))
+          return reply({ error: "A selected model is not configured." }, 503);
+        if (!(await consumeDailyQuota(key + ":compare:" + session.wallet, 3)) ||
+            !(await consumeDailyQuota(key, dailyLimit)))
+          return reply({ error: "Daily comparison quota exhausted. Deterministic checks remain available." }, 429);
+      }
     }
 
     const trusted = await trustedRulings(rubric, content);

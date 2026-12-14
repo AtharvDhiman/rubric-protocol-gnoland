@@ -16,7 +16,7 @@ import {
 import { runVerification, verificationPolicy } from "@/lib/server/verification-policy";
 import { buildVerifierNetworkOverview } from "@/lib/server/verifiers";
 import { criterionKind } from "@/lib/v2-evidence";
-import { judgeConfigured, type JudgeProvider } from "@/lib/verifier";
+import { inputReviewReason, judgeConfigured, type JudgeProvider } from "@/lib/verifier";
 
 export const runtime = "nodejs";
 const reply = (value: unknown, status = 200) =>
@@ -186,6 +186,8 @@ export async function POST(request: Request) {
     const needsLlm = rubric.clauses.some((clause) => criterionKind(clause) === "semantic");
     if (needsLlm) {
       if (!data.consent) return reply({ error: "Explicit consent is required to invoke an AI model for semantic clauses." }, 400);
+      const review = inputReviewReason(rubric, submission);
+      if (review) return reply({ error: review, outcome: "needs_manual_review", confidence: 0 }, 422);
       if (!judgeConfigured(data.provider as JudgeProvider)) {
         return reply({ error: `Provider ${data.provider} is not configured on this server.` }, 503);
       }

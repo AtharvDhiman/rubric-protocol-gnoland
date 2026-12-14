@@ -28,7 +28,7 @@ import { dailyLimit, hashPattern, idPattern, matchesRubric, matchesSubmission, p
 import { hashVerdictHex } from "../hash";
 import { reviewHoldHash } from "../review";
 import { keyAddress, signingKey, verifierConfigured } from "./gnokey";
-import { applyVerdictGuards, confidenceThreshold, judgeConfigured, judgeProvider, requiresPromptReview, type VerdictResult } from "../verifier";
+import { applyVerdictGuards, confidenceThreshold, inputReviewReason, judgeConfigured, judgeProvider, type VerdictResult } from "../verifier";
 import { runVerification, verificationPolicy } from "./verification-policy";
 import { criterionKind } from "../v2-evidence";
 import type { Rubric } from "../hash";
@@ -185,11 +185,14 @@ async function evaluate(id: string, key: string, renew: () => Promise<boolean>, 
       return note;
     }
     let decision: Settlement;
-    if (saved) {
+    const semantic = rubric.clauses.some(clause => criterionKind(clause) === "semantic");
+    const referral = semantic && inputReviewReason(rubric, submission);
+    // Do not sign an old, unbroadcast automatic verdict if the current input
+    // checks now require review. Broadcast transactions were handled above.
+    if (saved && !(saved.method === "RecordVerdict" && referral)) {
       decision = saved;
     } else {
-      const needsModel = rubric.clauses.some(clause => criterionKind(clause) === "semantic") &&
-        !requiresPromptReview(rubric, submission);
+      const needsModel = semantic && !referral;
       if (needsModel && (!judgeConfigured() || !(await consumeDailyQuota(verifierResources(key), dailyLimit)))) {
         const note = "The verifier is unavailable. The submission remains in escrow.";
         await saveAttempt(key, id, note, Date.now() + 900_000);
@@ -229,7 +232,7 @@ async function evaluate(id: string, key: string, renew: () => Promise<boolean>, 
         outcome: result.outcome, model: result.model, holdKind: result.holdKind, heldReason: result.heldReason,
         trace: result.published.trace,
       });
-      await recordProviderTelemetry(key, {
+      if (result.model !== "input-validation") await recordProviderTelemetry(key, {
         provider: result.published.metadata?.provider ?? judgeProvider(),
         model: result.model || "unknown",
         agentRole: "verifier",
