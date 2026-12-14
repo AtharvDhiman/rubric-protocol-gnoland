@@ -51,3 +51,11 @@ The local production build passed browser smoke tests in desktop Chrome and mobi
 Lint, type checking, the production build and dependency audit passed. Vitest reported 142 passed and seven credential-gated tests skipped in the default run. Gno v1.8.1 lint and all four contract tests passed. The offline proof verifier matched four commitments and the signed review note in the bundled example.
 
 The mainnet deployment candidate passed Gno v1.8.1 lint at the deployer namespace. The live preflight verified `gnoland-1`, an available package path and an unfunded deployer. The script rejected a testnet RPC and stopped the unfunded simulation before loading the key. Mocked RPC checks passed for sufficient funding, an occupied path, insufficient funding and an increased gas floor. Mainnet transaction simulation and broadcast remain pending funding.
+
+## 14 December 2026 quorum release
+
+The Gno v1.8.1 suite passed 12 tests. The signed validator integration made real local transactions for independent quorum, disputes, exact payouts, an expired bounty refund, ordinary cancellation, revision, team split and milestones. A separate signed run used the actual GitHub API to check a pinned public PR and confirmed that two approvals kept escrow locked in the challenge window.
+
+Vitest passed 172 default tests. All 26 tests in the opt-in Gemini suite passed, including the seven skipped by the default run. The five-file V8 report measured 95.75% line, 91.40% statement and 82.13% branch coverage. Signed validator accounting checks run separately.
+
+PostgreSQL passed 31 focused tests and reproduced six core tables from the encrypted production backup in isolation. Four Python tests passed, and a direct loopback RPC check matched the saved terminal state. Reproduce the release checks with `npm run test:coverage` and `bash scripts/test-quorum-stack.sh`. [Development report](DEVELOPMENT_REPORT.md)

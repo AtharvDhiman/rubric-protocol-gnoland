@@ -13,10 +13,12 @@ import {
   transfers,
   verifyBundle,
   verifyChainReference,
+  verifyQuorumEvidence,
   verifyReviewActivity,
   type ProofBundle,
 } from "@/lib/proof";
 import type { VerdictResult } from "@/lib/verifier";
+import { quorumTranscriptSchema } from "@/lib/quorum";
 
 const labels = {
   matching: "Matches commitment",
@@ -134,9 +136,9 @@ export function ProofExplorer({ id }: { id?: string }) {
     });
   }
 
-  function loadExample() {
+  function loadExample(kind: "review" | "quorum") {
     return importProof(async () => {
-      const response = await fetch("/examples/local-review-proof.json", { signal: AbortSignal.timeout(8000) });
+      const response = await fetch(`/examples/local-${kind}-proof.json`, { signal: AbortSignal.timeout(8000) });
       if (!response.ok) throw new Error("The local proof example could not be loaded.");
       return response.json();
     }, true);
@@ -272,10 +274,12 @@ export function ProofExplorer({ id }: { id?: string }) {
           className="button outline proof-sample"
           type="button"
           disabled={importBusy}
-          onClick={() => void loadExample()}
+          onClick={() => void loadExample("review")}
         >
           Load a local validator example
         </button>
+        <button className="button outline proof-sample" type="button" disabled={importBusy}
+          onClick={() => void loadExample("quorum")}>Load a local quorum example</button>
         {importError && (
           <p role="alert" className="fault message">
             {importError}
@@ -302,6 +306,7 @@ export function ProofExplorer({ id }: { id?: string }) {
 function Certificate({ bundle, live }: { bundle: ProofBundle; live: boolean }) {
   const checks = verifyBundle(bundle);
   const activity = verifyReviewActivity(bundle);
+  const quorumValid = verifyQuorumEvidence(bundle);
   const { task, evidence, network, receipts } = bundle;
   const rubric = parseRubric(evidence.rubric);
   const amounts = transfers(bundle);
@@ -403,6 +408,7 @@ function Certificate({ bundle, live }: { bundle: ProofBundle; live: boolean }) {
           {!chain.receiptsMatch && <p>A supplied receipt did not match a confirmed transaction.</p>}
           {chain.missingReceipts.length > 0 && <p>Awaiting confirmed references for {chain.missingReceipts.join(", ")}.</p>}
           {chain.invalidReview && <p>A signed review entry did not verify.</p>}
+          {chain.invalidQuorum && <p>The verifier transcript or its vote commitments did not verify.</p>}
           {chain.evidence.filter(check => check.status === "missing" || check.status === "mismatch").map(check => (
             <p key={check.field}>{titles[check.field]} · {labels[check.status]}</p>
           ))}
@@ -431,17 +437,30 @@ function Certificate({ bundle, live }: { bundle: ProofBundle; live: boolean }) {
           {check.status === "matching" && check.field === "verdict" && (
             <Findings
               value={evidence.verdict}
-              heading={task.method === "panel" ? "Reviewer panel decision" : task.method === "human" ? "Independent human review" : "AI verdict"}
+              heading={task.method === "quorum" ? "Verifier quorum decision" : task.method === "panel" ? "Reviewer panel decision"
+                : task.method === "human" ? "Independent human review" : "AI verdict"}
               confidence={task.confidence}
             />
           )}
           {check.status === "matching" && check.field === "assessment" && (
             <Findings value={evidence.assessment} heading="Evaluation referred for review" />
           )}
-          {check.status === "matching" && check.field === "proposal" && <Findings value={evidence.proposal} heading="Proposed AI verdict" />}
+          {check.status === "matching" && check.field === "proposal" && <Findings value={evidence.proposal}
+            heading={task.quorumThreshold ? "Proposed quorum verdict" : "Proposed AI verdict"} />}
           {check.status === "matching" && check.field === "dispute" && typeof evidence.dispute === "string" && <p>{evidence.dispute}</p>}
         </section>
       ))}
+      {bundle.quorum && <section className="proof-check">
+        <h3>Verifier quorum</h3>
+        <p>{quorumValid ? "The supplied quorum commitments match." : "Quorum evidence did not verify."}</p>
+        <p>{bundle.quorum.threshold} of {bundle.quorum.members.length} sealed verifier wallets · {bundle.quorum.votes.length} recorded votes</p>
+        {quorumValid && bundle.quorumAssessments?.map(assessment => <details key={assessment.verifier}>
+          <summary>{assessment.approved ? "Approve" : "Reject"} · {assessment.confidence}% · {assessment.verifier.slice(0, 12)}…</summary>
+          <code>{assessment.verifier}</code>
+          <p>{assessment.evaluationPolicy} · <time dateTime={assessment.evaluatedAt}>{new Date(assessment.evaluatedAt).toLocaleString()}</time></p>
+          <Findings value={assessment} heading="Criterion checks" />
+        </details>)}
+      </section>}
       <RaceReplay key={bundle.network.chainId + ":" + task.id} bundle={bundle} live={live} verified={Boolean(chain?.verified)} />
       {activity.length > 0 && (
         <section className="proof-check">
@@ -497,6 +516,13 @@ function Certificate({ bundle, live }: { bundle: ProofBundle; live: boolean }) {
 function Findings({ value, heading, confidence }: { value: unknown; heading: string; confidence?: number }) {
   const result = value as Partial<VerdictResult["published"]> | null;
   if (!result) return null;
+  const quorum = quorumTranscriptSchema.safeParse(value);
+  if (quorum.success) return <div>
+    <p>{heading} · {quorum.data.approved ? "Approved" : "Rejected"} · {quorum.data.threshold} votes required</p>
+    <ul>{quorum.data.votes.map(vote => <li key={vote.verifier}>
+      <code>{vote.verifier}</code> · {vote.approved ? "Approve" : "Reject"} · {vote.confidence}% <code>{vote.evidence}</code>
+    </li>)}</ul>
+  </div>;
   const panel = value as { policy?: unknown; approved?: unknown; quorum?: unknown; votes?: unknown };
   if (panel.policy === "rubric-panel-v1" && Array.isArray(panel.votes) && typeof panel.quorum === "number")
     return <div><p>{heading} · {panel.approved === true ? "Approved" : "Rejected"} · quorum {panel.quorum}</p>

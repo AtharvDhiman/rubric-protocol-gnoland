@@ -1,7 +1,7 @@
-import { network, realmStatus, scope } from "@/lib/server/chain";
+import { network, quorumVersion, realmStatus, scope } from "@/lib/server/chain";
 import { queue } from "@/lib/server/dashboard";
 import { throttle } from "@/lib/server/request-policy";
-import { verificationMetrics } from "@/lib/server/storage";
+import { quorumVoteAnalytics, verificationMetrics } from "@/lib/server/storage";
 
 export const runtime = "nodejs";
 
@@ -14,11 +14,13 @@ export async function GET(request: Request) {
   if (!["1", "7", "30"].includes(days)) return reply({ error: "Choose a supported range." }, 400);
   try {
     const key = scope();
-    const [groups, jobs, status] = await Promise.all([
-      verificationMetrics(key, Date.now() - Number(days) * 86400000), queue(), realmStatus(),
+    const since = Date.now() - Number(days) * 86400000;
+    const [groups, jobs, status, capability, quorumVotes] = await Promise.all([
+      verificationMetrics(key, since), queue(), realmStatus(), quorumVersion(), quorumVoteAnalytics(key, since),
     ]);
     return reply({
       network: network(), status, days: Number(days), jobs,
+      quorum: capability ? quorumVotes : null,
       groups: groups.map(group => ({ ...group, average_ms: group.average_ms === null ? null : Math.round(Number(group.average_ms)) })),
     });
   } catch {

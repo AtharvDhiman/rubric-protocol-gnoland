@@ -13,6 +13,7 @@ import {
 import type { Settlement } from "./storage";
 import { keyAddress, runKey, signingKey } from "./gnokey";
 import { panelSchema, projectSchema, workflowSchema } from "../workflow";
+import { quorumPolicy, quorumProfileSchema, quorumSchema, quorumTranscriptSchema } from "../quorum";
 
 export function network(): CircuitNetwork {
   const chainId = process.env.RUBRIC_CHAIN_ID ?? "onyx-1";
@@ -132,6 +133,10 @@ export function workflowVersion() {
   return capabilityCache.result;
 }
 export const getPanelVerdict = (id: string) => render("panelverdict/" + id, z.unknown());
+export const getVerifierQuorum = (id: string) => render("quorum/" + id, quorumSchema.nullable());
+export const getQuorumVerifier = (wallet: string) => render("verifier/" + wallet, quorumProfileSchema.nullable());
+export const getQuorumTranscript = (id: string) => render("quorumverdict/" + id, quorumTranscriptSchema.nullable());
+export const quorumVersion = () => render("quorum-version", z.literal(quorumPolicy)).catch(() => null);
 export const getTasks = (offset: number) => render(`list/${offset}`, z.array(taskSchema).max(12));
 export const getSettings = () => render("config", configSchema);
 export const getStats = () => render("stats", statsSchema);

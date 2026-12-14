@@ -22,11 +22,13 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run typecheck
-      - run: npm test
+      - run: npm run test:coverage
+      - run: npm audit --omit=dev --audit-level=high
       - name: Verify exported proofs offline
         run: |
           npm run verify:proof -- ../docs/local-proof-example.json
           npm run verify:proof -- ../docs/local-challenge-proof.json
+          npm run verify:proof -- public/examples/local-quorum-proof.json
       - run: npm run build
       - name: Install browser test dependencies
         run: npx playwright install --with-deps chrome firefox
@@ -41,6 +43,53 @@ jobs:
           fi
           npm run test:browser
           ARTIFACT_BROWSER_URL=http://127.0.0.1:3100 npx tsx scripts/test-artifact-browser.mts
+      - name: Install checksum-pinned Gno validator and wallet tools
+        working-directory: .
+        run: |
+          tools="$(mktemp -d)"
+          cd "$tools"
+          for binary in gno gnokey gnoland; do
+            curl -fsSL --retry 2 --max-time 60 "https://github.com/gnolang/gno/releases/download/v1.8.1/${binary}_linux_amd64" -o "$binary"
+          done
+          curl -fsSL --retry 2 --max-time 60 https://codeload.github.com/gnolang/gno/tar.gz/refs/tags/v1.8.1 -o gno.tar.gz
+          sha256sum --check <<'SUMS'
+          8fd0cb38dee165891aceeb225c65d97d5ffdb4424109854472f07e45e4175d92  gno
+          196938766ca6123404c415a40537cce455af0715c8b54f15445866ea95e035f6  gnokey
+          38ca41d2b5f971d7a98fe834a9f4437ed3203c718e687868364c74e22a2a8d37  gnoland
+          0ffa537f1a828567179f697fbc62e4354bb9fe16d7dd8e8e192f8c7e9a3dce54  gno.tar.gz
+          SUMS
+          tar -xzf gno.tar.gz
+          chmod +x gno gnokey gnoland
+          printf '%s\n' "$tools" >> "$GITHUB_PATH"
+          printf 'GNOROOT=%s/gno-1.8.1\n' "$tools" >> "$GITHUB_ENV"
+      - name: Run signed local-validator workflows
+        working-directory: .
+        run: bash scripts/test-quorum-stack.sh
+  secrets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Scan the tracked tree and introduced commits
+        env:
+          PUSH_BEFORE: ${{ github.event.before }}
+          PULL_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          work="$(mktemp -d)"
+          curl -fsSL --retry 2 --max-time 45 https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz -o "$work/gitleaks.tar.gz"
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $work/gitleaks.tar.gz" | sha256sum --check
+          tar -xzf "$work/gitleaks.tar.gz" -C "$work" gitleaks
+          mkdir "$work/source"
+          git archive HEAD | tar -x -C "$work/source"
+          "$work/gitleaks" dir --redact=100 --no-banner "$work/source"
+          base="${PULL_BASE:-${PUSH_BEFORE:-}}"
+          if [[ $base =~ ^[0-9a-f]{40}$ ]] && git cat-file -e "$base^{commit}" 2>/dev/null; then
+            "$work/gitleaks" git --redact=100 --no-banner --log-opts="$base..HEAD" .
+          else
+            "$work/gitleaks" git --redact=100 --no-banner --log-opts="-1 HEAD" .
+          fi
   realm:
     runs-on: ubuntu-latest
     timeout-minutes: 8

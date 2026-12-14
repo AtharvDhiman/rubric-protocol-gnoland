@@ -6,6 +6,7 @@ const stageNames: Record<string, string> = {
   RequestRevision: "Independent reviewer requested a revision",
   SubmitRevision: "Revised work committed",
   RecordHold: "Independent review requested",
+  CastVerifierVote: "Independent verifier vote confirmed",
   ProposeVerdict: "Verdict proposed",
   OpenDispute: "Challenge opened",
   RecordVerdict: "Verdict confirmed",

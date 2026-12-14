@@ -4,6 +4,7 @@ import { parseBundle, verifyBundle, verifyChainReference, verifyReviewActivity, 
 import { checkJsonCriterion, criterionKind } from "./v2-evidence";
 import { checkCsvCriterion } from "./artifact-data";
 import { workflowSchema, projectSchema } from "./workflow";
+import { quorumSchema, verifierAssessmentSchema } from "./quorum";
 
 export type AgentWallet = {
   submit(request: {
@@ -91,6 +92,24 @@ export class RubricClient {
     if (!idPattern.test(bundle.task.id)) throw new Error("Invalid bounty ID.");
     const data = await this.request<{ reference: unknown }>("/api/proof?verify=1&id=" + bundle.task.id);
     return verifyChainReference(bundle, data.reference);
+  }
+
+  async getVerifierQuorum(id: string) {
+    if (!idPattern.test(id)) throw new Error("Invalid bounty ID.");
+    const data = await this.request<{ quorum?: unknown; reports?: { assessment?: unknown }[] }>("/api/v2/quorum?id=" + id);
+    return {
+      quorum: quorumSchema.nullish().parse(data.quorum) ?? null,
+      assessments: (data.reports ?? []).flatMap(report => report.assessment == null ? [] : [verifierAssessmentSchema.parse(report.assessment)]),
+    };
+  }
+
+  getVerifierJobs(address: string, cursor?: string) {
+    if (!addressPattern.test(address) || cursor !== undefined && !idPattern.test(cursor))
+      throw new Error("Invalid verifier address or cursor.");
+    const query = new URLSearchParams({ wallet: address, jobs: "1", ...(cursor ? { cursor } : {}) });
+    return this.request<{ jobs?: { id: string; submission: string; rubric: string; voteUntil: number }[]; nextCursor?: string | null }>(
+      "/api/v2/quorum?" + query,
+    );
   }
 
   getProtocolStats() {

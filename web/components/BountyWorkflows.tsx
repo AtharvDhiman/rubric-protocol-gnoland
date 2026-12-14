@@ -6,7 +6,8 @@ import { callRealm, connectWallet } from "@/lib/adena";
 import {
   addressPattern, gnot, hashPattern, idPattern, parseSubmission, type CircuitNetwork, type RealmConfig, type Task,
 } from "@/lib/circuit";
-import { hashSubmissionHex, sha256Bytes, toHex } from "@/lib/hash";
+import { hashSubmissionHex, hashVerdictHex, sha256Bytes, toHex } from "@/lib/hash";
+import { verifierAssessmentSchema, type VerifierQuorum } from "@/lib/quorum";
 import type { MilestoneProject, Panel, Workflow } from "@/lib/workflow";
 import { requestJson } from "@/lib/wallet-web";
 import { DashboardHeader } from "./DashboardHeader";
@@ -16,6 +17,8 @@ type State = {
   version: string | null; network: CircuitNetwork; config?: RealmConfig; now?: number;
   task?: Task | null; workflow?: Workflow | null; panel?: Panel | null; project?: MilestoneProject;
   reviewer?: boolean;
+  quorumCapability?: string | null;
+  quorum?: VerifierQuorum | null;
 };
 const endpoint = "/api/v2/workflows";
 const timestamp = (seconds: number) => seconds ? new Date(seconds * 1000).toLocaleString() : "Awaiting chain state";
@@ -168,9 +171,36 @@ export function BountyWorkflows({ initialId }: { initialId: string }) {
   const open = Boolean(task && task.status === "OPEN" && task.deadline > now);
   const reserved = Boolean(workflow?.reservedUntil && workflow.reservedUntil > now);
   const pending = workflow?.revisions.at(-1)?.after === "";
-  const independent = Boolean(state?.reviewer && task && state.config?.verifier !== address &&
+  const quorum = state?.quorum;
+  const independent = Boolean(state?.reviewer && task && state.config?.verifier !== address && !quorum?.members.includes(address) &&
     task.poster !== address && task.worker !== address && !workflow?.shares.some(part => part.wallet === address));
   const member = panel?.members.find(part => part.wallet === address);
+
+  function submitVerifierReport(event: FormEvent<HTMLFormElement>, publishOnly: boolean) {
+    event.preventDefault();
+    const raw = String(new FormData(event.currentTarget).get("assessment") ?? "");
+    if (!task || !state || !quorum) return;
+    void run(async () => {
+      const assessment = verifierAssessmentSchema.parse(JSON.parse(raw));
+      if (assessment.bounty !== task.id || assessment.realm !== state.network.realm ||
+        assessment.chainId !== state.network.chainId || assessment.rubric !== task.rubricHash ||
+        assessment.submission !== task.submissionHash) throw new Error("This assessment is for a different submission.");
+      let tx: string | undefined;
+      if (!publishOnly) {
+        if (assessment.verifier !== address) throw new Error("Connect the wallet named in the report.");
+        tx = await callRealm(state.network, address, "CastVerifierVote", [
+          task.id, task.submissionHash, hashVerdictHex(assessment), String(assessment.approved), String(assessment.confidence),
+        ]);
+      }
+      try {
+        await requestJson("/api/v2/quorum", { payload: { assessment, tx } });
+      } catch (error) {
+        if (!tx) throw error;
+        setNotice(`Vote transaction ${tx} was sent. Recheck chain state and publish the same report after confirmation.`);
+      }
+      await refresh(task.id, false);
+    });
+  }
 
   return <div className="wrap dash">
     <DashboardHeader label="VERSIONED ESCROW" title="Workflow Garage" description="Fund milestone projects, work with reservations and teams, or review a disputed bounty.">
@@ -190,7 +220,7 @@ export function BountyWorkflows({ initialId }: { initialId: string }) {
     {state?.version && <div className="dash-grid">
       <div className="form">
         {live && address && state.config && state.now ? <WorkflowFunding
-          network={state.network} wallet={address} config={state.config} now={state.now}
+          network={state.network} wallet={address} config={state.config} now={state.now} quorumAvailable={Boolean(state.quorumCapability)}
           onFunded={(ref, project, message) => {
             if (project) setProjectId(ref); else setId(ref);
             setOpened({ id: ref, project });
@@ -222,6 +252,35 @@ export function BountyWorkflows({ initialId }: { initialId: string }) {
           <h2>{workflow ? "Bounty workflow" : "Bounty"}</h2>
           <p>{task.status} · {gnot(task.amount)} GNOT · Due {timestamp(task.deadline)}</p>
           <Link href={`/circuit?id=${task.id}`}>Open standard evidence and settlement controls</Link>
+          {quorum && <section className="form">
+            <h3>Verifier quorum</h3>
+            <p>{quorum.threshold} of 3 signatures required · Voting closes {timestamp(quorum.voteUntil)} · {quorum.challengeSeconds / 3600}h challenge</p>
+            <ul>{quorum.members.map(wallet => {
+              const verdict = quorum.votes.find(vote => vote.verifier === wallet);
+              return <li key={wallet} className="artifact-digest">
+                <Link href={`/api/v2/quorum?wallet=${wallet}`}>{wallet}</Link> · {verdict ? verdict.approved ? "Approved" : "Rejected" : "Awaiting vote"}
+              </li>;
+            })}</ul>
+            <Link href={`/api/v2/quorum?id=${task.id}`}>Read committed verifier evidence</Link>
+            {quorum.referable && live && address && <button className="button outline" type="button" disabled={busy}
+              onClick={() => void run(async () => {
+                const tx = await callRealm(state.network, address, "ReferVerifierQuorum", [task.id]);
+                if (tx) await publishCircuit({ action: "receipt", id: task.id, tx });
+                await refresh(task.id, false);
+              })}>Refer to independent review</button>}
+            {live && quorum.members.includes(address) && task.status === "SUBMITTED" &&
+              now < quorum.voteUntil && !quorum.votes.some(vote => vote.verifier === address) &&
+              <form className="form" onSubmit={event => submitVerifierReport(event, false)}>
+                <label>Prepared verifier report JSON<textarea name="assessment" rows={4} maxLength={22000} required /></label>
+                <button className="button primary" disabled={busy}>Sign verifier vote in Adena</button>
+              </form>}
+            {quorum.votes.length > 0 && <details><summary>Publish a committed verifier report</summary>
+              <form className="form" onSubmit={event => submitVerifierReport(event, true)}>
+                <label>Original verifier report JSON<textarea name="assessment" rows={4} maxLength={22000} required /></label>
+                <button className="button outline" disabled={busy}>Publish matching report</button>
+              </form>
+            </details>}
+          </section>}
           {workflow && <>
             <h3>{workflow.mode === "team" ? "Team escrow" : "Participation"}</h3>
             <p>{workflow.mode}</p>

@@ -23,6 +23,7 @@ import {
   getSettings,
   getStats,
   getTask,
+  getVerifierQuorum,
   isReviewer,
   network,
   scope,
@@ -31,7 +32,7 @@ import {
 import { health, queue, selectTasks } from "@/lib/server/dashboard";
 import { projectTask, warmTaskIndex, chainTaskCount } from "@/lib/server/task-index";
 import { verifiedNote } from "@/lib/server/notes";
-import { capture, matchesEvent } from "@/lib/server/receipts";
+import { capture, matchesProofEvent } from "@/lib/server/receipts";
 import {
   checkDatabase,
   enqueue,
@@ -52,6 +53,7 @@ import {
 } from "@/lib/server/storage";
 import { operator, verify } from "@/lib/server/verify";
 import { runMonitor } from "@/lib/server/monitor";
+import { quorumHoldReason } from "@/lib/quorum";
 import { verifierConfigured } from "@/lib/server/gnokey";
 import { mutationError, throttle } from "@/lib/server/request-policy";
 import { readBoundedJson } from "@/lib/server/bounded-json";
@@ -91,8 +93,10 @@ async function expand(task: Task): Promise<TaskView> {
     rubric: matchesRubric(task, rubric) ? rubric : null,
     submission: matchesSubmission(task, submission) ? submission : null,
     verdict: verdict && hashVerdictHex(verdict) === task.verdictHash ? verdict : null,
-    hold: hold && reviewHoldHash(hold) === task.holdHash ? hold : null,
-    judgeNote: attempt?.note ?? null,
+    hold: hold && reviewHoldHash(hold) === task.holdHash ? hold
+      : task.quorumThreshold && reviewHoldHash(quorumHoldReason) === task.holdHash ? quorumHoldReason : null,
+    judgeNote: task.quorumThreshold && task.status === "SUBMITTED"
+      ? "Awaiting independently signed verifier votes." : attempt?.note ?? null,
     proposal: proposal && hashVerdictHex(proposal) === task.proposedHash ? proposal : null,
     disputeReason: disputeReason && task.proposedHash &&
       challengeHash(net.chainId, net.realm, task.id, task.proposedHash, disputeReason) === task.disputeHash ? disputeReason : null,
@@ -178,8 +182,9 @@ export async function GET(request: Request) {
       page, cursor: cursor ?? undefined,
     });
     const records = await Promise.all(indexed.tasks.map(expand));
+    const quorum = detail?.quorumThreshold ? await getVerifierQuorum(detail.id) : null;
     const events = detail
-      ? (await receipts(scope(), detail.id)).filter(r => matchesEvent(detail, r))
+      ? (await receipts(scope(), detail.id)).filter(r => matchesProofEvent(detail, r, null, quorum))
       : isMine ? await receiptsForTasks(scope(),records.map(t => t.id)) : [];
     const activity = isMine && viewer ? selectTasks(records, new URLSearchParams("view=mine"), viewer, events,
       await reviewActivity(scope(),viewer)).activity : {};
@@ -193,6 +198,7 @@ export async function GET(request: Request) {
       reviewer,
       funds,
       task: detail ? await expand(detail) : null,
+      ...(quorum ? { quorum } : {}),
       ...indexed,
       tasks: records,
       activity,
@@ -279,7 +285,7 @@ export async function POST(request: Request) {
         const kind = check.field === "assessment" || check.field === "proposal" ? "verdict" :
           check.field === "dispute" ? "hold" : check.field;
         await saveEvidence(key,task.id,kind,check.digest,evidence.data[check.field]);
-        if (check.field==="submission" && task.status==="SUBMITTED") await enqueue(key,task.id);
+        if (check.field==="submission" && task.status==="SUBMITTED" && !task.quorumThreshold) await enqueue(key,task.id);
       }
     }
     if (action === "rubric") {
@@ -299,8 +305,8 @@ export async function POST(request: Request) {
       const submission = parseSubmission(value);
       if (!matchesSubmission(task, submission)) return error("Work does not match the committed hash.", 409);
       const saved = await saveEvidence(key, task.id, "submission", task.submissionHash, submission);
-      await enqueue(key, task.id);
-      if (saved && process.env.VERCEL === "1" && judgeConfigured() && verifierConfigured()) {
+      if (!task.quorumThreshold) await enqueue(key, task.id);
+      if (!task.quorumThreshold && saved && process.env.VERCEL === "1" && judgeConfigured() && verifierConfigured()) {
         after(async () => {
           try {
             const result = await verify(task.id);

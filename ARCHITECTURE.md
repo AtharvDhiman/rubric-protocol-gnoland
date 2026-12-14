@@ -2,6 +2,25 @@
 
 Rubric connects a poster, worker, and independent evaluator around an immutable rubric and a funded Gno.land bounty. The realm stores commitments and authorizes state transitions. The application stores public evidence so third parties can recheck the commitments.
 
+## Independent verifier path
+
+```mermaid
+flowchart TD
+    A[Poster funds and seals three addresses] --> B[Worker commits a submission]
+    B --> C[Named verifiers check the same criteria and evidence]
+    C --> D[Each wallet signs one vote and a report digest]
+    D --> E{Matching votes meet the threshold}
+    E -->|Agreement| F[Challenge window with escrow locked]
+    E -->|Impossible agreement or timeout| G[Independent review]
+    F -->|Challenge| G
+    F -->|Window closes| H[Permissionless finalization]
+    G --> I[Signed independent verdict or eligible expiry]
+    H --> J[Payment or refund with receipts]
+    I --> J
+```
+
+The realm snapshots the authorized roster at funding and binds each vote to the exact submission hash. Registry changes apply to future funding. TypeScript and the command-line runner use the same hybrid evidence policy, while wallets authenticate the individual votes. Neon indexes receipts and stores each published report by its SHA-256 commitment. Read-only clients can retrieve the native quorum state directly through Gno RPC. The existing public realm keeps its original chain path and verification policy.
+
 ```mermaid
 flowchart LR
     A[Adena wallet] -->|Authorized messages| B[Gno.land testnet realm]

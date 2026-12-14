@@ -1,13 +1,15 @@
-import { network, scope, getTask, getSettings, chainHead, getPanelVerdict, getWorkflow } from "./chain";
+import { network, scope, getTask, getSettings, chainHead, getPanelVerdict, getWorkflow, getQuorumTranscript, getVerifierQuorum } from "./chain";
 import { disputes, holdNotes, readEvidence, receipts } from "./storage";
 import { confirmReceipts, matchesProofEvent } from "./receipts";
 import { holdAssessmentDigest, proofNoteLimit, proofReceiptLimit, type ProofBundle } from "../proof";
+import { quorumHoldReason, verifierAssessmentSchema } from "../quorum";
+import { reviewHoldHash } from "../review";
 
 export async function chainProof(id: string): Promise<ProofBundle | null> {
   const task = await getTask(id);
   if (!task) return null;
   const key = scope();
-  const [head, config, events, rubric, submission, hold, verdict, notes, requests, proposal, dispute, workflow] = await Promise.all([
+  const [head, config, events, rubric, submission, savedHold, verdict, notes, requests, proposal, dispute, workflow, quorum, transcript] = await Promise.all([
     chainHead(),
     getSettings(),
     receipts(key, id),
@@ -20,7 +22,13 @@ export async function chainProof(id: string): Promise<ProofBundle | null> {
     task.proposedHash ? readEvidence(key, id, "verdict", task.proposedHash) : null,
     task.disputeHash ? readEvidence(key, id, "hold", task.disputeHash) : null,
     task.participation ? getWorkflow(id) : null,
+    task.quorumThreshold ? getVerifierQuorum(id) : null,
+    task.quorumThreshold && task.proposedHash ? getQuorumTranscript(id) : null,
   ]);
+  const hold = savedHold ?? (task.quorumThreshold && task.holdHash === reviewHoldHash(quorumHoldReason) ? quorumHoldReason : null);
+  const quorumAssessments = (await Promise.all((quorum?.votes ?? []).map(async vote =>
+    verifierAssessmentSchema.safeParse(await readEvidence(key, id, "verdict", vote.evidence)))))
+    .flatMap(item => item.success ? [item.data] : []);
   const digest = holdAssessmentDigest(hold, task.holdHash);
   const assessment = digest ? await readEvidence(key, id, "verdict", digest) : null;
   return {
@@ -29,9 +37,13 @@ export async function chainProof(id: string): Promise<ProofBundle | null> {
     network: { ...network(), rpc: head.rpc },
     task,
     feeBps: config.feeBps,
-    evidence: { rubric, submission, hold, verdict, assessment, proposal, dispute },
-    receipts: events.filter(receipt => matchesProofEvent(task, receipt, workflow)).slice(0, proofReceiptLimit),
+    evidence: {
+      rubric, submission, hold, verdict: task.method === "quorum" ? transcript : verdict,
+      assessment, proposal: transcript ?? proposal, dispute,
+    },
+    receipts: events.filter(receipt => matchesProofEvent(task, receipt, workflow, quorum)).slice(0, proofReceiptLimit),
     ...(workflow ? { workflow } : {}),
+    ...(quorum ? { quorum, quorumAssessments } : {}),
     reviewActivity: [
       ...notes.map((note) => ({ ...note, kind: "note" as const })),
       ...requests.map((request) => ({ ...request, kind: "dispute" as const })),
@@ -42,13 +54,15 @@ export async function chainProof(id: string): Promise<ProofBundle | null> {
 export async function proofReference(id: string) {
   const task = await getTask(id);
   if (!task) return null;
-  const [head, config, cached, workflow] = await Promise.all([
+  const [head, config, cached, workflow, quorum] = await Promise.all([
     chainHead(), getSettings(), receipts(scope(), id), task.participation ? getWorkflow(id) : null,
+    task.quorumThreshold ? getVerifierQuorum(id) : null,
   ]);
-  const hints = Array.from(new Set(cached.filter(receipt => matchesProofEvent(task, receipt, workflow)).map(receipt => receipt.hash)));
+  const hints = Array.from(new Set(cached.filter(receipt => matchesProofEvent(task, receipt, workflow, quorum)).map(receipt => receipt.hash)));
   const events = [];
   for (let offset = 0; offset < Math.min(hints.length, proofReceiptLimit); offset += 5)
-    events.push(...(await Promise.all(hints.slice(offset, offset + 5).map(hash => confirmReceipts(task, hash, workflow)))).flat());
+    events.push(...(await Promise.all(hints.slice(offset, offset + 5).map(hash => confirmReceipts(task, hash, workflow, quorum)))).flat());
   const { realm, chainId } = network();
-  return { realm, chainId, block: head.height, feeBps: config.feeBps, task, receipts: events.slice(0, proofReceiptLimit), ...(workflow ? { workflow } : {}) };
+  return { realm, chainId, block: head.height, feeBps: config.feeBps, task, receipts: events.slice(0, proofReceiptLimit),
+    ...(workflow ? { workflow } : {}), ...(quorum ? { quorum } : {}) };
 }

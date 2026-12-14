@@ -42,6 +42,7 @@ export function operator(request: Request) {
 
 export async function verify(id: string) {
   const key = scope();
+  if ((await getTask(id))?.quorumThreshold) return "This bounty uses independent on-chain verifier votes.";
   await enqueue(key, id);
   const lease = await acquireLease(key);
   if (!lease) return "A verifier run is already in progress.";
@@ -79,6 +80,10 @@ async function evaluate(id: string, key: string, renew: () => Promise<boolean>, 
     if (!task || task.status !== "SUBMITTED") {
       await clearAttempt(key, id);
       return "The submission is no longer awaiting the verifier.";
+    }
+    if (task.quorumThreshold) {
+      await clearAttempt(key, id);
+      return "This bounty uses independent on-chain verifier votes.";
     }
     const config = await getSettings();
     const now = await chainTime();

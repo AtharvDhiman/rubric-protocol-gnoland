@@ -1,5 +1,5 @@
 import { readFile, stat } from "node:fs/promises";
-import { parseBundle, verifyBundle, verifyReviewActivity } from "../lib/proof";
+import { parseBundle, verifyBundle, verifyQuorumEvidence, verifyReviewActivity } from "../lib/proof";
 
 async function main() {
   const path = process.argv[2];
@@ -10,6 +10,8 @@ async function main() {
   const results = verifyBundle(bundle);
   console.table(results);
   const trail = verifyReviewActivity(bundle);
+  const quorum = verifyQuorumEvidence(bundle);
+  if (bundle.task.quorumThreshold) console.log(quorum ? "Matching quorum commitments." : "Quorum commitments do not verify.");
   if (trail.length) {
     console.table(
       trail.map(({ record, signature }) => ({
@@ -24,7 +26,7 @@ async function main() {
   );
   if (
     results.some((item) => item.status === "mismatch" || item.status === "missing") ||
-    trail.some((item) => !item.signature)
+    trail.some((item) => !item.signature) || !quorum
   )
     process.exitCode = 2;
 }

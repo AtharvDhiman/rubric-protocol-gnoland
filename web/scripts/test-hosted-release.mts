@@ -12,6 +12,7 @@ const proofId = "c9290d29d5304349a18bd709e74a9262";
 const publicReads = [
   "/api/v2/agents", "/api/v2/metrics?days=7", "/api/v2/podium", "/api/v2/recommendations",
   "/api/v2/github/events?repo=AtharvDhiman/rubric-protocol-gnoland",
+  "/api/v2/quorum",
 ];
 const privateReads = ["/api/v2/activity", "/api/v2/teams", "/api/v2/runs?id=" + proofId];
 const pages = ["/", "/workbench", "/garage", "/evidence", "/workflows", "/activity", "/teams", "/telemetry",
@@ -25,6 +26,12 @@ assert.equal(health.database, "connected");
 assert.equal(health.network, "onyx-1");
 assert.equal(health.callable, true);
 assert.equal(health.realmStatus, "active");
+const quorum = await fetch(origin + "/api/v2/quorum", { signal: AbortSignal.timeout(20000) }).then(r => r.json());
+assert.equal(quorum.network.realm, health.realm);
+assert.ok(quorum.version === null || quorum.version === "rubric-quorum-v1");
+const localExample = parseBundle(await fetch(origin + "/examples/local-quorum-proof.json").then(r => r.json()));
+assert.equal(localExample?.network.chainId, "dev");
+assert.equal(localExample?.quorum?.threshold, 2);
 
 for (const pathname of publicReads) {
   const result = await fetch(origin + pathname, { signal: AbortSignal.timeout(20000) });
@@ -51,6 +58,10 @@ for (const [engine, width] of [[chromium, 1440], [firefox, 390]] as const) {
       await page.locator("h1").first().waitFor();
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), path + " horizontal overflow");
     }
+    await page.goto(origin + "/proof", { waitUntil: "domcontentloaded" });
+    await page.getByRole("button", { name: "Load a local quorum example" }).click();
+    await page.getByText("The supplied quorum commitments match.").waitFor();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "imported quorum proof overflow");
     assert.deepEqual(errors, []);
     for (const pathname of privateReads) assert.equal((await context.request.get(origin + pathname)).status(), 401, pathname);
     if (engine === chromium) {

@@ -28,12 +28,13 @@ const bootstrapAdmin = "g1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsqf5"
 const packagePath = "gno.land/r/demo/proofcircuit"
 
 var (
-	admin              = address(bootstrapAdmin)
-	verifier           = admin
-	feeRecipient       = admin
-	reviewers          = make(map[address]bool)
-	capAmount    int64 = 50000000
-	paused       bool
+	admin                = address(bootstrapAdmin)
+	verifier             = admin
+	feeRecipient         = admin
+	reviewers            = make(map[address]bool)
+	quorumRegistry       = make(map[address]*verifierStats)
+	capAmount      int64 = 50000000
+	paused         bool
 
 	tasks                                                                                           = make(map[string]*task)
 	projects                                                                                        = make(map[string]*project)
@@ -57,6 +58,200 @@ type task struct {
 	sequence                                int
 	panel                                   *reviewPanel
 	workflow                                *bountyWorkflow
+	quorum                                  *verificationQuorum
+}
+
+type verificationQuorum struct {
+	members   []address
+	threshold int
+	ends      int64
+	window    int64
+	votes     map[address]*verifierVote
+	verdict   string
+}
+
+type verifierVote struct {
+	evidence   string
+	approved   bool
+	confidence int64
+}
+
+type verifierStats struct {
+	active                               bool
+	votes, approvals, decisive, lastVote int64
+}
+
+const quorumHoldReason = "The sealed verifier agreement was not reached. An independent reviewer must decide."
+
+func SetQuorumVerifier(cur realm, account address, active bool) {
+	runtime.AssertOriginCall()
+	onlyAdmin(cur)
+	requireAccount(account, cur.Address())
+	entry := quorumRegistry[account]
+	if entry == nil {
+		entry = &verifierStats{}
+		quorumRegistry[account] = entry
+	}
+	entry.active = active
+}
+
+func quorumContains(q *verificationQuorum, account address) bool {
+	if q != nil {
+		for _, member := range q.members {
+			if member == account {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// SealWithQuorum snapshots eligible addresses and enforces a challenge window after agreement.
+func SealWithQuorum(cur realm, id, rubric string, deadline, bounty int64, members string, threshold int, window int64) {
+	runtime.AssertOriginCall()
+	poster := cur.Previous().Address()
+	if len(members) != 122 || (threshold != 2 && threshold != 3) || window < 6*3600 || window > 48*3600 {
+		panic("quorum requires three distinct members and a threshold of two or three")
+	}
+	addresses := strings.Split(members, ",")
+	if len(addresses) != 3 {
+		panic("invalid quorum members")
+	}
+	q := &verificationQuorum{threshold: threshold, window: window, votes: make(map[address]*verifierVote)}
+	for _, raw := range addresses {
+		account := address(raw)
+		entry := quorumRegistry[account]
+		if !account.IsValid() || account == poster || account == admin || account == verifier ||
+			account == feeRecipient || entry == nil || !entry.active || quorumContains(q, account) {
+			panic("invalid or interested quorum member")
+		}
+		q.members = append(q.members, account)
+	}
+	seal(cur, id, rubric, deadline, bounty, true)
+	tasks[id].quorum = q
+}
+
+func quorumCounts(q *verificationQuorum) (int, int) {
+	yes, no := 0, 0
+	for _, member := range q.members {
+		if vote := q.votes[member]; vote != nil {
+			if vote.approved {
+				yes++
+			} else {
+				no++
+			}
+		}
+	}
+	return yes, no
+}
+
+func quorumVotes(q *verificationQuorum) string {
+	votes := make([]string, 0, 3)
+	for _, member := range q.members {
+		if vote := q.votes[member]; vote != nil {
+			votes = append(votes, `{"approved":`+strconv.FormatBool(vote.approved)+
+				`,"confidence":`+number(vote.confidence)+`,"evidence":`+quote(vote.evidence)+
+				`,"verifier":`+quote(string(member))+"}")
+		}
+	}
+	return "[" + strings.Join(votes, ",") + "]"
+}
+
+func quorumTranscript(t *task, approved bool) string {
+	q := t.quorum
+	return `{"approved":` + strconv.FormatBool(approved) + `,"id":` + quote(t.id) +
+		`,"policy":"rubric-quorum-v1","realm":` + quote(packagePath) + `,"rubric":` + quote(t.rubric) +
+		`,"submission":` + quote(t.submission) + `,"threshold":` + strconv.Itoa(q.threshold) +
+		`,"votes":` + quorumVotes(q) + "}"
+}
+
+func CastVerifierVote(cur realm, id, submission, evidence string, approved bool, confidence int64) {
+	runtime.AssertOriginCall()
+	caller := actor(cur)
+	t := lookup(id)
+	q := t.quorum
+	now := time.Now().Unix()
+	if t.status != "SUBMITTED" || !quorumContains(q, caller) || now >= q.ends ||
+		q.votes[caller] != nil || t.submission != submission || !validHex(evidence, 64) ||
+		confidence < 70 || confidence > 100 {
+		panic("verifier vote rejected")
+	}
+	q.votes[caller] = &verifierVote{evidence: evidence, approved: approved, confidence: confidence}
+	profile := quorumRegistry[caller]
+	profile.votes++
+	profile.lastVote = now
+	if approved {
+		profile.approvals++
+	}
+	chain.Emit("CastVerifierVote", "id", id, "reasoning", evidence, "signer", string(caller))
+	yes, no := quorumCounts(q)
+	if yes < q.threshold && no < q.threshold {
+		return
+	}
+	var minimum int64 = 100
+	for _, vote := range q.votes {
+		if vote.approved == approved && vote.confidence < minimum {
+			minimum = vote.confidence
+		}
+	}
+	profile.decisive++
+	wallet(caller).evaluated++
+	q.verdict = quorumTranscript(t, approved)
+	digest := sha256.Sum256([]byte(q.verdict))
+	t.proposedHash, t.proposedSigner, t.proposedApproved = hex.EncodeToString(digest[:]), caller, approved
+	t.challengeUntil, t.confidence, t.status = now+q.window, minimum, "PROPOSED"
+	submittedCount--
+	proposedCount++
+	chain.Emit("ProposeVerdict", "id", id, "reasoning", t.proposedHash, "signer", string(caller))
+}
+
+func canReferQuorum(t *task, now int64) bool {
+	if t.status != "SUBMITTED" || t.quorum == nil || now >= t.deadline+grace {
+		return false
+	}
+	q := t.quorum
+	yes, no := quorumCounts(q)
+	unused := len(q.members) - yes - no
+	return now >= q.ends || (yes+unused < q.threshold && no+unused < q.threshold)
+}
+
+func ReferVerifierQuorum(cur realm, id string) {
+	runtime.AssertOriginCall()
+	caller := actor(cur)
+	t := lookup(id)
+	if !canReferQuorum(t, time.Now().Unix()) {
+		panic("quorum can still decide")
+	}
+	digest := sha256.Sum256([]byte(`{"hold":` + quote(quorumHoldReason) + `,"v":1}`))
+	t.hold, t.status = hex.EncodeToString(digest[:]), "HELD"
+	submittedCount--
+	heldCount++
+	chain.Emit("RecordHold", "id", id, "reason", t.hold, "signer", string(caller))
+}
+
+func QueryVerifierQuorum(id string) string {
+	t := tasks[id]
+	if t == nil || t.quorum == nil {
+		return "null"
+	}
+	q := t.quorum
+	members := make([]string, 0, 3)
+	for _, member := range q.members {
+		members = append(members, quote(string(member)))
+	}
+	return `{"members":[` + strings.Join(members, ",") + `],"threshold":` + strconv.Itoa(q.threshold) +
+		`,"voteUntil":` + number(q.ends) + `,"votes":` + quorumVotes(q) +
+		`,"challengeSeconds":` + number(q.window) +
+		`,"referable":` + strconv.FormatBool(canReferQuorum(t, time.Now().Unix())) + "}"
+}
+
+func QueryQuorumVerifier(account address) string {
+	entry := quorumRegistry[account]
+	if entry == nil {
+		return "null"
+	}
+	return `{"active":` + strconv.FormatBool(entry.active) + `,"votes":` + number(entry.votes) + `,"approvals":` + number(entry.approvals) +
+		`,"decisive":` + number(entry.decisive) + `,"lastVote":` + number(entry.lastVote) + "}"
 }
 
 type bountyWorkflow struct {
@@ -522,10 +717,14 @@ func SubmitWork(cur realm, id, submission string) {
 	t := lookup(id)
 	if t.status != "OPEN" || t.poster == caller || time.Now().Unix() >= t.deadline ||
 		!validHex(submission, 64) || !milestoneOpen(t) || inPanel(t.panel, caller) ||
+		quorumContains(t.quorum, caller) ||
 		!canSubmitForWorkflow(t.workflow, caller, time.Now().Unix()) {
 		panic("cannot submit work")
 	}
 	t.worker, t.submission, t.status = caller, submission, "SUBMITTED"
+	if t.quorum != nil {
+		t.quorum.ends = time.Now().Unix() + challengeWindow
+	}
 	wallet(caller).worked++
 	openCount--
 	submittedCount++
@@ -536,7 +735,7 @@ func RecordHold(cur realm, id, submission, reason string) {
 	runtime.AssertOriginCall()
 	caller := actor(cur)
 	t := lookup(id)
-	if !independentHolder(caller, t) || t.status != "SUBMITTED" ||
+	if t.quorum != nil || !independentHolder(caller, t) || t.status != "SUBMITTED" ||
 		t.submission != submission || !validHex(reason, 64) || time.Now().Unix() >= t.deadline+grace {
 		panic("cannot place a hold")
 	}
@@ -554,7 +753,7 @@ func RecordVerdict(cur realm, id, submission, reasoning string, approved bool, c
 	caller := actor(cur)
 	t := lookup(id)
 	revisionReview := t.workflow != nil && t.workflow.maxRevisions > 0
-	ai := t.status == "SUBMITTED" && !revisionReview && caller == verifier && caller != t.poster && caller != t.worker &&
+	ai := t.quorum == nil && t.status == "SUBMITTED" && !revisionReview && caller == verifier && caller != t.poster && caller != t.worker &&
 		!onTeam(t.workflow, caller)
 	human := t.status == "HELD" && (!revisionReview || caller != verifier &&
 		(!revisionPending(t.workflow) || !approved && time.Now().Unix() >= t.workflow.revisionUntil)) &&
@@ -734,6 +933,9 @@ func FinalizeVerdict(cur realm, id, proposal string) {
 	}
 	proposedCount--
 	t.method = "ai"
+	if t.quorum != nil {
+		t.method = "quorum"
+	}
 	settle(cur, t, t.proposedSigner, t.proposedHash, t.proposedApproved, t.confidence)
 }
 
@@ -869,6 +1071,7 @@ func independentHolder(caller address, t *task) bool {
 
 func independentReviewer(caller address, t *task) bool {
 	return reviewers[caller] && caller != t.poster && caller != t.worker && !onTeam(t.workflow, caller) &&
+		!quorumContains(t.quorum, caller) &&
 		(!t.challenge || caller != verifier && caller != t.proposedSigner && caller != t.autoHolder)
 }
 
@@ -919,6 +1122,9 @@ func taskJSON(t *task) string {
 		panel = len(t.panel.members)
 	}
 	extras := ""
+	if t.quorum != nil {
+		extras += `,"quorumThreshold":` + strconv.Itoa(t.quorum.threshold)
+	}
 	if t.workflow != nil {
 		extras = `,"revisionLimit":` + strconv.Itoa(t.workflow.maxRevisions) + `,"participation":` + quote(t.workflow.mode)
 		if len(t.workflow.splits) > 0 {
@@ -1051,6 +1257,22 @@ func sharesJSON(shares []paymentShare) string {
 }
 
 func Render(path string) string {
+	if path == "quorum-version" {
+		return quote("rubric-quorum-v1")
+	}
+	if strings.HasPrefix(path, "quorum/") {
+		return QueryVerifierQuorum(strings.TrimPrefix(path, "quorum/"))
+	}
+	if strings.HasPrefix(path, "verifier/") {
+		return QueryQuorumVerifier(address(strings.TrimPrefix(path, "verifier/")))
+	}
+	if strings.HasPrefix(path, "quorumverdict/") {
+		t := tasks[strings.TrimPrefix(path, "quorumverdict/")]
+		if t == nil || t.quorum == nil || t.quorum.verdict == "" {
+			return "null"
+		}
+		return t.quorum.verdict
+	}
 	if path == "workflow-version" {
 		return quote(GetWorkflowVersion())
 	}

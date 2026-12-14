@@ -78,7 +78,8 @@ export function Telemetry({
         <>
           <Metrics
             rows={[
-              ["Bounties", a.total],
+              ["Indexed bounties", a.total],
+              ["Active bounties", stats.open + stats.submitted + stats.held + (stats.proposed ?? 0) + (stats.disputed ?? 0)],
               ["Posters", a.posters],
               ["Workers", a.workers],
               ["Open", stats.open],
@@ -89,21 +90,24 @@ export function Telemetry({
               ["Paid", stats.settled],
               ["Refunded", stats.refunded],
               ["Expired and reclaimed", a.expired],
+              ["Cancelled", a.cancelled],
               ["Funded GNOT", gnot(a.volume)],
               ["Locked GNOT", gnot(stats.locked)],
               ["Worker payouts · GNOT", gnot(stats.paid)],
               ["Refunds · GNOT", gnot(stats.returned ?? a.returned)],
               ["Fees · GNOT", gnot(stats.fees ?? a.fees)],
               ["Verdict approval", a.approval === null ? "—" : a.approval + "%"],
+              ["Verdict rejection", a.approval === null ? "—" : (100 - a.approval) + "%"],
               ["AI decisions", a.ai],
               ["Human decisions", a.humans],
               ["Mean AI confidence", a.confidence === null ? "—" : a.confidence + "%"],
-              ["Mean submission to verdict", a.meanVerdictMs === null ? "—" : (a.meanVerdictMs / 1000).toFixed(1) + " s"],
+              ["Mean submission to initial verdict", a.meanVerdictMs === null ? "—" : (a.meanVerdictMs / 1000).toFixed(1) + " s"],
+              ["Mean funding to settlement or refund", a.meanSettlementMs === null ? "—" : (a.meanSettlementMs / 1000).toFixed(1) + " s"],
             ]}
           />
-          {a.verdictTimingSamples > 0 && (
+          {(a.verdictTimingSamples > 0 || a.settlementTimingSamples > 0) && (
             <p className="message">
-              Timing uses {a.verdictTimingSamples} recent verdicts with both submission and verdict receipts indexed.
+              Timing uses {a.verdictTimingSamples} verdicts and {a.settlementTimingSamples} settlements or refunds with matching indexed receipt pairs.
             </p>
           )}
           <section className="panel detail">

@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
 import { addressPattern, hashPattern, idPattern, type Receipt, type Task } from "../circuit";
-import { blockHeight, getTask, getWorkflow, network, rpcRead, scope } from "./chain";
+import { blockHeight, getTask, getVerifierQuorum, getWorkflow, network, rpcRead, scope } from "./chain";
 import { projectTask } from "./task-index";
 import { checkpoint, monitorState, putReceipt } from "./storage";
 import type { Workflow } from "../workflow";
+import type { VerifierQuorum } from "../quorum";
 
 type ChainEvent = { "@type": string; type: string; pkg_path: string; attrs: { key: string; value: string }[] };
 type Result = { ResponseBase?: { Error: unknown; Events?: ChainEvent[] | null } };
@@ -16,7 +17,7 @@ export function eventRecords(result: Result, realm: string) {
     if (
       e["@type"] !== "/tm.Event" ||
       e.pkg_path !== realm ||
-      !["Seal", "SubmitWork", "RequestRevision", "SubmitRevision", "RecordHold", "ProposeVerdict", "OpenDispute", "RecordVerdict", "Reclaim", "CancelBounty"].includes(e.type)
+      !["Seal", "SubmitWork", "RequestRevision", "SubmitRevision", "CastVerifierVote", "RecordHold", "ProposeVerdict", "OpenDispute", "RecordVerdict", "Reclaim", "CancelBounty"].includes(e.type)
     )
       return [];
     const attrs = Object.fromEntries(e.attrs.map(({ key, value }) => [key, value]));
@@ -24,7 +25,7 @@ export function eventRecords(result: Result, realm: string) {
     if (
       !idPattern.test(attrs.id) ||
       (!["Reclaim", "CancelBounty"].includes(e.type) && !hashPattern.test(commitment)) ||
-      (["RecordHold", "ProposeVerdict", "OpenDispute", "RequestRevision", "SubmitRevision"].includes(e.type) && !addressPattern.test(attrs.signer))
+      (["RecordHold", "ProposeVerdict", "OpenDispute", "RequestRevision", "SubmitRevision", "CastVerifierVote"].includes(e.type) && !addressPattern.test(attrs.signer))
     )
       return [];
     return [{ task: attrs.id, method: e.type, signer: attrs.signer ?? "", commitment }];
@@ -57,7 +58,9 @@ export function matchesEvent(t: Task, r: Receipt) {
   }
 }
 
-export function matchesProofEvent(t: Task, r: Receipt, workflow?: Workflow | null) {
+export function matchesProofEvent(t: Task, r: Receipt, workflow?: Workflow | null, quorum?: VerifierQuorum | null) {
+  if (r.method === "CastVerifierVote")
+    return r.task === t.id && Boolean(quorum?.votes.some(vote => vote.verifier === r.signer && vote.evidence === r.commitment));
   if (r.task !== t.id || !workflow?.revisions.length) return matchesEvent(t, r);
   if (r.method === "RequestRevision")
     return workflow.revisions.some(entry => entry.detail === r.commitment && entry.reviewer === r.signer);
@@ -92,18 +95,19 @@ async function atHeight(height: number) {
 }
 
 // Wallet hashes serve only as lookup hints. Trust successful events from the configured realm.
-export async function confirmReceipts(task: Task, hash: string, workflow?: Workflow | null) {
+export async function confirmReceipts(task: Task, hash: string, workflow?: Workflow | null, quorum?: VerifierQuorum | null) {
   if (!hashPattern.test(hash)) return [];
   const tx = await rpcRead<{ height: string }>("tx?hash=0x" + hash);
   const height = Number(tx.height);
   if (!Number.isSafeInteger(height) || height < 1) return [];
   const records = await atHeight(height);
-  return records.filter((r) => r.hash === hash && matchesProofEvent(task, r, workflow));
+  return records.filter((r) => r.hash === hash && matchesProofEvent(task, r, workflow, quorum));
 }
 
 export async function capture(task: Task, hash: string, workflow?: Workflow | null) {
   const plan = workflow === undefined && (task.revisionLimit ?? 0) > 0 ? await getWorkflow(task.id) : workflow;
-  const matching = await confirmReceipts(task, hash, plan);
+  const quorum = task.quorumThreshold ? await getVerifierQuorum(task.id) : null;
+  const matching = await confirmReceipts(task, hash, plan, quorum);
   const key = scope();
   await Promise.all(matching.map((r) => putReceipt(key, r)));
   if (matching.length) await projectTask(task, key);

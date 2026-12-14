@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { DashboardHeader } from "@/components/DashboardHeader";
 import { GitHubActivity } from "@/components/GitHubActivity";
+import { VerifierJobs } from "@/components/VerifierJobs";
 import { publicRepository } from "@/lib/public-demo";
 
 export const metadata = { title: "Developer Hub / Rubric" };
@@ -21,6 +22,7 @@ export default function DeveloperHub() {
         <a href={publicRepository + "/blob/main/docs/FINAL_API_REFERENCE.md"}>Read request and response examples</a>
       </section>
       <GitHubActivity />
+      <VerifierJobs />
       <section className="panel form">
         <h2>SDKs and agents</h2>
         <p>Reference workers check JSON, CSV or exact text against a sealed bounty and return an unsigned submission.</p>

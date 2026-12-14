@@ -4,6 +4,7 @@ import { hashSubmissionHex } from "@/lib/hash";
 import { readBoundedJson } from "@/lib/server/bounded-json";
 import {
   chainTime, getMilestones, getPanel, getSettings, getTask, getWorkflow, isReviewer, network, scope, workflowVersion,
+  getVerifierQuorum, quorumVersion,
 } from "@/lib/server/chain";
 import { mutationError, throttle } from "@/lib/server/request-policy";
 import { readEvidence, saveEvidence } from "@/lib/server/storage";
@@ -43,10 +44,10 @@ export async function GET(request: Request) {
       const [milestones, config, now] = await Promise.all([getMilestones(project), getSettings(), chainTime()]);
       return milestones ? reply({ version, network: net, config, now, project: milestones }) : reply({ error: "Project not found." }, 404);
     }
-    const [workflow, task, config, now, reviewer] = await Promise.all([
+    const [workflow, task, config, now, reviewer, quorumCapability] = await Promise.all([
       id ? getWorkflow(id) : null,
       id ? getTask(id) : null,
-      getSettings(), chainTime(), viewer ? isReviewer(viewer) : false,
+      getSettings(), chainTime(), viewer ? isReviewer(viewer) : false, quorumVersion(),
     ]);
     if (id && !task) return reply({ error: "Bounty not found." }, 404);
     if (id && hash) {
@@ -55,7 +56,8 @@ export async function GET(request: Request) {
       return reply({ content: await readEvidence(scope(), id, ref.kind, hash) });
     }
     const panel = task?.panelSize && id ? await getPanel(id) : null;
-    return reply({ version, network: net, workflow, task, config, now, reviewer, panel });
+    const quorum = task?.quorumThreshold && id ? await getVerifierQuorum(id) : null;
+    return reply({ version, network: net, workflow, task, config, now, reviewer, panel, quorum, quorumCapability });
   } catch {
     return reply({ error: "The workflow could not be read from the configured realm." }, 503);
   }

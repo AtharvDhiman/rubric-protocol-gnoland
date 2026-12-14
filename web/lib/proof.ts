@@ -11,6 +11,7 @@ import { hashRubricHex, hashSubmissionHex, hashVerdictHex, stableStringify } fro
 import { challengeHash, reviewHoldHash } from "./review";
 import { archivedReviewSchema, verifyArchivedReview } from "./signed-review";
 import { workflowSchema } from "./workflow";
+import { quorumSchema, quorumTranscriptSchema, validateAssessment, verifierAssessmentSchema } from "./quorum";
 
 export const proofNoteLimit = 20;
 export const proofReceiptLimit = 16;
@@ -46,6 +47,8 @@ const bundleSchema = z.object({
   }),
   receipts: z.array(receiptSchema).max(proofReceiptLimit),
   workflow: workflowSchema.optional(),
+  quorum: quorumSchema.optional(),
+  quorumAssessments: z.array(verifierAssessmentSchema).max(3).optional(),
   reviewActivity: z
     .array(archivedReviewSchema)
     .max(proofNoteLimit + 2)
@@ -126,6 +129,7 @@ const chainReferenceSchema = z.object({
   task: taskSchema,
   receipts: z.array(receiptSchema).max(proofReceiptLimit),
   workflow: workflowSchema.optional(),
+  quorum: quorumSchema.optional(),
 });
 
 export function verifyChainReference(bundle: ProofBundle, reference: unknown) {
@@ -137,7 +141,9 @@ export function verifyChainReference(bundle: ProofBundle, reference: unknown) {
   }
   const evidence = verifyBundle({ ...bundle, task: chain.task });
   const stateMatches = chain.feeBps === bundle.feeBps && stableStringify(chain.task) === stableStringify(bundle.task) &&
-    stableStringify(chain.workflow) === stableStringify(bundle.workflow);
+    stableStringify(chain.workflow) === stableStringify(bundle.workflow) &&
+    stableStringify(chain.quorum && { ...chain.quorum, referable: false }) ===
+      stableStringify(bundle.quorum && { ...bundle.quorum, referable: false });
   const receiptsMatch = bundle.receipts.every(saved => chain.receipts.some(current =>
     current.hash === saved.hash && current.method === saved.method && current.height === saved.height &&
     current.task === saved.task && current.time === saved.time && current.commitment === saved.commitment &&
@@ -161,6 +167,13 @@ export function verifyChainReference(bundle: ProofBundle, reference: unknown) {
       missingReceipts.push("SubmitRevision");
   }
   const invalidReview = verifyReviewActivity(bundle).some(review => !review.signature);
+  const quorum = chain.quorum;
+  const invalidQuorum = !verifyQuorumEvidence(bundle);
+  for (const vote of quorum?.votes ?? []) {
+    if (!chain.receipts.some(receipt => receipt.method === "CastVerifierVote" &&
+      receipt.signer === vote.verifier && receipt.commitment === vote.evidence))
+      missingReceipts.push("CastVerifierVote");
+  }
   return {
     block: chain.block,
     evidence,
@@ -168,9 +181,27 @@ export function verifyChainReference(bundle: ProofBundle, reference: unknown) {
     receiptsMatch,
     missingReceipts,
     invalidReview,
-    verified: stateMatches && receiptsMatch && !missingReceipts.length && !invalidReview &&
+    invalidQuorum,
+    verified: stateMatches && receiptsMatch && !missingReceipts.length && !invalidReview && !invalidQuorum &&
       evidence.every(check => check.status === "matching" || check.status === "uncommitted"),
   };
+}
+
+export function verifyQuorumEvidence(bundle: ProofBundle) {
+  const { quorum, task, network, evidence } = bundle;
+  if (!task.quorumThreshold) return !quorum && !bundle.quorumAssessments?.length;
+  if (!quorum || quorum.threshold !== task.quorumThreshold) return false;
+  if (bundle.quorumAssessments?.some(assessment => !validateAssessment(assessment, {
+    chainId: network.chainId, realm: network.realm, bounty: task.id, rubric: task.rubricHash, submission: task.submissionHash,
+  }, quorum))) return false;
+  if (!task.proposedHash) return !evidence.proposal;
+  const result = quorumTranscriptSchema.safeParse(evidence.proposal);
+  return result.success && result.data.id === task.id && result.data.realm === network.realm &&
+    result.data.rubric === task.rubricHash && result.data.submission === task.submissionHash &&
+    result.data.threshold === quorum.threshold && result.data.approved === task.proposedApproved &&
+    result.data.votes.filter(vote => vote.approved === result.data.approved).length >= quorum.threshold &&
+    stableStringify(result.data.votes) === stableStringify(quorum.votes) &&
+    hashVerdictHex(result.data) === task.proposedHash;
 }
 
 export function verifyReviewActivity(bundle: ProofBundle) {

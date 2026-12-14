@@ -22,9 +22,10 @@ export async function publishCircuit(payload: unknown) {
 }
 
 export function WorkflowFunding({
-  network, wallet, config, now, onFunded,
+  network, wallet, config, now, onFunded, quorumAvailable,
 }: {
   network: CircuitNetwork; wallet: string; config: RealmConfig; now: number;
+  quorumAvailable?: boolean;
   onFunded: (id: string, project: boolean, message: string) => void;
 }) {
   const [mode, setMode] = useState("selection");
@@ -63,6 +64,12 @@ export function WorkflowFunding({
         method = "SealProject";
         const plan = milestones.map(entry => `${entry.id}:${entry.hash}:${entry.deadline}:${entry.bounty}`).join(",");
         args = [id, plan, String(fields.has("sequential")), String(fields.has("challenge"))];
+      } else if (mode === "quorum") {
+        const members = value("verifiers").split(/[,\s]+/).filter(Boolean);
+        if (!quorumAvailable || members.length !== 3 || members.some(member => !addressPattern.test(member)) ||
+          new Set(members).size !== 3) throw new Error("Provide three distinct registered verifier wallets.");
+        method = "SealWithQuorum";
+        args.push(members.join(","), value("threshold"), String(Number(value("window")) * 3600));
       } else if (mode === "panel") {
         method = "SealWithPanel";
         const members = value("reviewers").split(/[,\s]+/).filter(Boolean);
@@ -126,6 +133,7 @@ export function WorkflowFunding({
         <option value="team">Team with exact payout splits</option>
         <option value="milestones">Milestone project</option>
         <option value="panel">Bounty with a fixed dispute panel</option>
+        {quorumAvailable && <option value="quorum">Bounty with independent verifier signatures</option>}
       </select></label>
       <label>Category<select name="category">{categories.map(category => <option key={category}>{category}</option>)}</select></label>
       {project && <>
@@ -147,7 +155,12 @@ export function WorkflowFunding({
         <label>Three to five approved reviewer wallets<input name="reviewers" maxLength={220} required /></label>
         <label>Required majority<input name="quorum" type="number" min={2} max={5} defaultValue={2} required /></label>
       </>}
-      {!project && mode !== "panel" && <details>
+      {mode === "quorum" && <>
+        <label>Three registered verifier wallets<input name="verifiers" maxLength={135} required /></label>
+        <label>Agreement threshold<select name="threshold"><option value="2">Two of three</option><option value="3">Three of three</option></select></label>
+        <label>Challenge window<select name="window" defaultValue="24"><option value="6">6 hours</option><option value="24">24 hours</option><option value="48">48 hours</option></select></label>
+      </>}
+      {!project && mode !== "panel" && mode !== "quorum" && <details>
         <summary>Optional independent revisions</summary>
         <label>Maximum revisions<select name="revisions" defaultValue="0">{[0, 1, 2, 3].map(n => <option key={n}>{n}</option>)}</select></label>
         <label>Revision deadline (local time)<input name="revisionDeadline" type="datetime-local" /></label>

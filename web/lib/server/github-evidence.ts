@@ -3,7 +3,7 @@ import type { ClauseRuling } from "../verifier";
 
 const repository = "[a-zA-Z0-9_.-]{1,100}/[a-zA-Z0-9_.-]{1,100}";
 const rulePattern = new RegExp(
-  `^GitHub (merged pull request|closes issue|passing checks|changed file): (${repository})(?:[# ](.+))?$`,
+  `^GitHub (merged pull request|closes issue|passing checks|changed file|pinned pull head|pull adds|pull includes commit): (${repository})(?:[# ](.+))?$`,
 );
 const refPattern = new RegExp(
   `^GitHub pull request: https://github\\.com/(${repository})/pull/([1-9][0-9]{0,8})$`,
@@ -21,14 +21,32 @@ const pullSchema = z.object({
   merge_commit_sha: sha.nullable(),
   head: z.object({ sha }),
   changed_files: z.number().int().nonnegative(),
+  commits: z.number().int().nonnegative().optional(),
 });
+const pullFiles = z.array(z.object({
+  filename: z.string().max(500), additions: z.number().int().nonnegative().optional(), patch: z.string().optional(),
+})).max(30);
 
-async function publicGitHub<T>(path: string, schema: z.ZodType<T>, fetcher: typeof fetch) {
+function addedLines(patch: string) {
+  const diff = patch.split("\n");
+  if (!diff[0]?.startsWith("@@ ")) return null;
+  const rows: string[] = [];
+  for (const line of diff) {
+    if (line.startsWith("+")) rows.push(line.slice(1));
+    else if (line !== "" && !/^(?:@@ |[ \-\\])/.test(line)) return null;
+  }
+  return rows;
+}
+
+async function readGitHub<T>(path: string, schema: z.ZodType<T>, fetcher: typeof fetch, token?: string) {
   const response = await fetcher("https://api.github.com" + path, {
     cache: "no-store",
     redirect: "error",
     signal: AbortSignal.timeout(4000),
-    headers: { accept: "application/vnd.github+json", "user-agent": "Rubric-Proof-Circuit" },
+    headers: {
+      accept: "application/vnd.github+json", "user-agent": "Rubric-Proof-Circuit",
+      ...(token ? { authorization: "Bearer " + token } : {}),
+    },
   });
   if (!response.ok || !response.body) throw new Error("GitHub evidence unavailable.");
   const reader = response.body.getReader();
@@ -48,6 +66,23 @@ async function publicGitHub<T>(path: string, schema: z.ZodType<T>, fetcher: type
     await reader.cancel().catch(() => undefined);
     reader.releaseLock();
   }
+}
+
+const visibility = z.object({ full_name: z.string(), visibility: z.literal("public"), private: z.literal(false) });
+
+async function publicGitHub<T>(path: string, schema: z.ZodType<T>, fetcher: typeof fetch) {
+  const token = process.env.RUBRIC_GITHUB_EVIDENCE_TOKEN?.trim();
+  const name = new RegExp("^/repos/(" + repository + ")/").exec(path)?.[1]?.toLowerCase();
+  const allowed = process.env.RUBRIC_GITHUB_EVIDENCE_REPOS?.toLowerCase().split(",").map(item => item.trim());
+  if (!token || !name || !allowed?.includes(name)) return readGitHub(path, schema, fetcher);
+  const confirmPublic = async () => {
+    const repo = await readGitHub("/repos/" + name, visibility, fetcher, token);
+    if (repo.full_name.toLowerCase() !== name) throw new Error("GitHub repository identity changed.");
+  };
+  await confirmPublic();
+  const evidence = await readGitHub(path, schema, fetcher, token);
+  await confirmPublic();
+  return evidence;
 }
 
 export async function publicIssue(reference: string, fetcher = fetch) {
@@ -154,19 +189,60 @@ export async function githubCriteria(clauses: string[], submission: string, fetc
   const repo = reference[1].toLowerCase();
   const base = "/repos/" + repo;
   const pr = base + "/pulls/" + reference[2];
+  const pins = [...submission.matchAll(/^GitHub pull head: ([a-f0-9]{40})$/gm)];
+  const pin = pins.length === 1 ? pins[0][1] : undefined;
+  const suppliedPin = /^GitHub pull head:/m.test(submission);
+  const readPull = () => publicGitHub(pr, pullSchema, fetcher);
   let details: z.infer<typeof pullSchema> | undefined;
   let checks:
     | Promise<{ total_count: number; check_runs: { status: string; conclusion: string | null }[] }>
     | undefined;
-  let files: Promise<{ filename: string }[]> | undefined;
+  let files: Promise<z.infer<typeof pullFiles>> | undefined;
+  const readFiles = () => (files ??= publicGitHub(pr + "/files?per_page=30", pullFiles, fetcher));
+  let commits: Promise<{ sha: string }[]> | undefined;
+  const unchanged = async () => (await readPull()).head.sha === pin;
   for (const { index, rule } of matches) {
     if (!rule || rule[2].toLowerCase() !== repo) {
       set(index, "uncertain", "The supplied pull request is outside the sealed repository.");
       continue;
     }
     try {
-      details ??= await publicGitHub(pr, pullSchema, fetcher);
+      details ??= await readPull();
+      if (suppliedPin && (!pin || details.head.sha !== pin)) {
+        set(index, "uncertain", "The pull request head differs from the single submitted full SHA.");
+        continue;
+      }
       switch (rule[1]) {
+        case "pinned pull head":
+          set(index, pin && !rule[3] ? "pass" : "uncertain",
+            pin && !rule[3] ? "GitHub confirms the current head equals the submitted immutable SHA." :
+              "Include a single GitHub pull head line with the full SHA.", pin);
+          break;
+        case "pull adds": {
+          const match = /^(.{1,250}) :: (.{1,400})$/.exec(rule[3] ?? "");
+          if (!pin || !match) throw new Error("A pinned head, path and exact line are required.");
+          const page = await readFiles();
+          const file = page.find(entry => entry.filename === match[1]);
+          if (!await unchanged()) throw new Error("The pull request head changed during inspection.");
+          const added = file?.patch === undefined ? null : addedLines(file.patch);
+          const complete = added !== null && added.length === file?.additions;
+          const found = complete && added.includes(match[2]);
+          set(index, found ? "pass" : complete || !file && page.length === details.changed_files ? "fail" : "uncertain",
+            found ? "The pinned diff adds the exact sealed line." :
+              "The exact line was absent or GitHub did not provide a complete patch.", pin);
+          break;
+        }
+        case "pull includes commit": {
+          if (!pin || !sha.safeParse(rule[3]).success) throw new Error("A pinned head and full commit SHA are required.");
+          commits ??= publicGitHub(pr + "/commits?per_page=30", z.array(z.object({ sha })).max(30), fetcher);
+          const page = await commits;
+          if (!await unchanged()) throw new Error("The pull request head changed during inspection.");
+          const found = page.some(entry => entry.sha === rule[3]);
+          set(index, found ? "pass" : page.length === details.commits ? "fail" : "uncertain",
+            found ? "GitHub confirms the commit in the pinned pull request history." :
+              "The commit was absent or the pull request history exceeded the inspection limit.", pin);
+          break;
+        }
         case "merged pull request":
           set(
             index,
@@ -206,12 +282,8 @@ export async function githubCriteria(clauses: string[], submission: string, fetc
           break;
         }
         case "changed file": {
-          files ??= publicGitHub(
-            pr + "/files?per_page=30",
-            z.array(z.object({ filename: z.string().max(500) })).max(30),
-            fetcher,
-          );
-          const page = await files;
+          const page = await readFiles();
+          if (pin && !await unchanged()) throw new Error("The pull request head changed during inspection.");
           const file = page.find((file) => file.filename === rule[3]);
           set(
             index,

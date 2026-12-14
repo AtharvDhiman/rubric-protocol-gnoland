@@ -47,6 +47,7 @@ case "$chain" in
     fi
     ;;
   gnoland-1)
+    gas_wanted=85000000
     case "$remote" in
       https://rpc.gno.land|https://rpc.gno.land/|https://rpc.gno.land:443|https://rpc.gno.land:443/) remote=https://rpc.gno.land ;;
       *) echo "Use the official Gno.land mainnet RPC at https://rpc.gno.land." >&2; exit 2 ;;
@@ -142,6 +143,13 @@ if [[ $chain == gnoland-1 || $chain == onyx-1 && -n $onyx_version ]]; then
   fi
 fi
 
-gnokey maketx addpkg "${home[@]}" "${simulation[@]}" -pkgdir "$stage" -pkgpath "$pkg" \
-  -gas-fee "${gas_fee}ugnot" -gas-wanted "$gas_wanted" -max-deposit "${max_deposit}ugnot" \
-  -chainid "$chain" -remote "$remote" "$key"
+addpkg=(maketx addpkg "${home[@]}" "${simulation[@]}" -pkgdir "$stage" -pkgpath "$pkg"
+  -gas-fee "${gas_fee}ugnot" -gas-wanted "$gas_wanted" -max-deposit "${max_deposit}ugnot"
+  -chainid "$chain" -remote "$remote")
+if [[ $chain == dev && -n ${RUBRIC_DEV_KEY_PASSWORD:-} ]]; then
+  [[ ${remote%/} =~ ^http://(127\.0\.0\.1|localhost):[1-9][0-9]{0,4}$ ]] ||
+    { echo "Automated signing requires a loopback dev RPC." >&2; exit 2; }
+  printf '%s\n' "$RUBRIC_DEV_KEY_PASSWORD" | gnokey "${addpkg[@]}" -insecure-password-stdin "$key"
+else
+  gnokey "${addpkg[@]}" "$key"
+fi

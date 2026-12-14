@@ -9,6 +9,15 @@ export const templates = [
     ],
   },
   {
+    name: "Pinned GitHub change",
+    title: "Deliver a change at a pinned pull request head",
+    clauses: [
+      "GitHub pinned pull head: owner/repository",
+      "GitHub changed file: owner/repository README.md",
+      "GitHub pull adds: owner/repository README.md :: Run the tests",
+    ],
+  },
+  {
     name: "Pull request review",
     title: "Review a pull request",
     clauses: [

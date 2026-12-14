@@ -19,3 +19,11 @@ This is testnet software. The chain is authoritative for escrow balances, author
 ## Public evidence and credentials
 
 Only publish material intended to be public. Store no personal information, passwords or secrets in a rubric, submission or review. Database URLs, service keys, wallet mnemonics and operator tokens must remain in server-side secrets. Rotate credentials through the provider if exposed. Supply a sanitized testnet task ID and transaction hash when reporting a fault.
+
+## Quorum trust and authorization
+
+- A quorum vote is a Gno transaction from a named wallet. The on-chain caller, sealed membership, task, exact submission hash, one-vote limit and voting window bind it to the bounty. The published report additionally binds the chain ID, realm, rubric, outcome, confidence and policy. The API validates the report digest against the confirmed vote before storing it.
+- The poster and settlement operators are excluded when the roster is sealed. A member cannot submit work or resolve a dispute for its own quorum bounty. Two or three matching votes start the sealed challenge period. Conflicting or late votes cannot release funds.
+- The realm admin approves who can join future rosters. Distinct wallet signatures establish distinct keys. Operational independence depends on who controls those keys and how each report is produced. Verifiers can all choose the same Gemini provider. Confidence describes the assessment and carries no cryptographic assurance of its correctness.
+- Authenticated GitHub reads are optional and limited to configured public repositories. The API checks public visibility around each authenticated read and fails closed on a mismatch. Never use a token with access to private data.
+- The dependency and secret scans run in CI. A full historical scan flagged a removed CoinGecko token-like value in an old README. Its validity is unverified. The original repository and its history were left intact.

@@ -90,7 +90,7 @@ const checkBrowser = async (browserType, options, width) => {
         .getByRole("navigation", { name: "Circuit tools" })
         .getByRole("link", { name: "Telemetry", exact: true })
         .click();
-      await page.getByText("Mean submission to verdict", { exact: true }).waitFor();
+      await page.getByText("Mean submission to initial verdict", { exact: true }).waitFor();
       await page.getByRole("link", { name: "New bounty" }).click();
       await page.getByLabel("Start from a template").selectOption({ label: "Documentation" });
       assert.match(await page.getByLabel("Task title").inputValue(), /setup guide/i);
@@ -137,6 +137,10 @@ const checkBrowser = async (browserType, options, width) => {
     });
     await page.getByText("Signature could not be verified against this bounty.").waitFor();
     assert.equal(await page.getByText("The archive was altered.").count(), 0);
+    await page.getByRole("button", { name: "Load a local quorum example" }).click();
+    await page.getByText("The supplied quorum commitments match.").waitFor();
+    await page.getByText("2 of 3 sealed verifier wallets · 2 recorded votes").waitFor();
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
 
     await visit("/demo");
     await page.getByRole("button", { name: "Live Testnet Mode" }).click();

@@ -1,5 +1,6 @@
-"""Read-only Rubric client with independent rubric and work digest checks."""
+"""Read-only Rubric client with offline digests and direct Gno RPC checks."""
 
+import base64
 import hashlib
 import json
 import re
@@ -57,6 +58,12 @@ class RubricClient:
             raise ValueError("Invalid category.")
         return self._read("/api/v2/podium", {"category": category} if category else {})
 
+    def stats(self):
+        return self._read("/api/circuit", {"view": "stats"})["stats"]
+
+    def quorum(self, bounty_id):
+        return self._read("/api/v2/quorum", {"id": _bounty_id(bounty_id)})
+
 
 def _bounty_id(value):
     if not re.fullmatch(r"[a-f0-9]{32}", value):
@@ -71,8 +78,24 @@ def _rubric_text(value):
     return _JS_SPACES.sub(" ", unicodedata.normalize("NFC", value)).strip(" ")
 
 
-def _sha256(value):
-    return hashlib.sha256(json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
+def _sha256(value, *, sorted_keys=False):
+    canonical = json.dumps(value, ensure_ascii=False, separators=(",", ":"), sort_keys=sorted_keys, allow_nan=False)
+    return hashlib.sha256(canonical.encode()).hexdigest()
+
+
+def rubric_hash(rubric):
+    """Return the legacy V1 or category-bound V2 criteria commitment."""
+    canonical = {"v": 2, "category": rubric["category"]} if "category" in rubric else {"v": 1}
+    canonical["title"] = _rubric_text(rubric["title"])
+    canonical["clauses"] = list(filter(None, map(_rubric_text, rubric["clauses"])))
+    return _sha256(canonical)
+
+
+def submission_hash(submission):
+    """Return the digest for normalized UTF-8 work evidence."""
+    content = unicodedata.normalize("NFC", submission).replace("\r\n", "\n").replace("\r", "\n")
+    edges = re.compile(r"^(?:" + _JS_SPACES.pattern + r")|(?:" + _JS_SPACES.pattern + r")$")
+    return _sha256({"v": 1, "submission": edges.sub("", content)})
 
 
 def verify_evidence(bundle):
@@ -84,12 +107,95 @@ def verify_evidence(bundle):
     submission = evidence.get("submission")
     result = {"rubric": None, "submission": None}
     if rubric is not None:
-        canonical = {"v": 2, "category": rubric["category"]} if "category" in rubric else {"v": 1}
-        canonical["title"] = _rubric_text(rubric["title"])
-        canonical["clauses"] = list(filter(None, map(_rubric_text, rubric["clauses"])))
-        result["rubric"] = _sha256(canonical) == task["rubricHash"]
+        result["rubric"] = rubric_hash(rubric) == task["rubricHash"]
     if submission is not None:
-        content = unicodedata.normalize("NFC", submission).replace("\r\n", "\n").replace("\r", "\n")
-        edges = re.compile(r"^(?:" + _JS_SPACES.pattern + r")|(?:" + _JS_SPACES.pattern + r")$")
-        result["submission"] = _sha256({"v": 1, "submission": edges.sub("", content)}) == task["submissionHash"]
+        result["submission"] = submission_hash(submission) == task["submissionHash"]
     return result
+
+
+def verify_quorum(bundle):
+    """Check a V1 quorum transcript and supplied reports against bundle commitments."""
+    task = bundle["task"]
+    threshold = task.get("quorumThreshold")
+    quorum = bundle.get("quorum")
+    reports = bundle.get("quorumAssessments", [])
+    if threshold is None:
+        return quorum is None and not reports
+    if not isinstance(quorum, dict) or threshold not in (2, 3) or quorum.get("threshold") != threshold:
+        return False
+    members, votes = quorum.get("members", []), quorum.get("votes", [])
+    actors = [vote["verifier"] for vote in votes]
+    if len(members) != 3 or len(set(members)) != 3 or len(set(actors)) != len(actors) or set(actors) - set(members):
+        return False
+    network = bundle["network"]
+    binding = {"policy": "rubric-quorum-v1", "chainId": network["chainId"], "realm": network["realm"],
+               "bounty": task["id"], "rubric": task["rubricHash"], "submission": task["submissionHash"]}
+    for report in reports:
+        if any(report.get(key) != value for key, value in binding.items()) or not any(
+            vote["evidence"] == _sha256(report, sorted_keys=True) and
+            all(vote[key] == report.get(key) for key in ("verifier", "approved", "confidence"))
+            for vote in votes
+        ):
+            return False
+    proposal = bundle["evidence"].get("proposal")
+    if not task.get("proposedHash"):
+        return proposal is None
+    approved = task.get("proposedApproved")
+    transcript = {"id": task["id"], "policy": binding["policy"], "realm": binding["realm"], "rubric": binding["rubric"],
+                  "submission": binding["submission"], "approved": approved, "threshold": threshold, "votes": votes}
+    return (proposal == transcript and sum(vote["approved"] is approved for vote in votes) >= threshold
+            and _sha256(transcript, sorted_keys=True) == task["proposedHash"])
+
+
+def verify_chain_state(bundle, trusted_rpc):
+    """Compare a bundle with a trusted RPC selected by the caller.
+
+    This checks realm state and commitments. Use the application receipt reference
+    or check the transactions separately to establish transaction provenance.
+    """
+    if bundle.get("version") != 1:
+        raise ValueError("Unsupported bundle format.")
+    rpc = RubricClient(trusted_rpc)
+    network, task = bundle["network"], bundle["task"]
+    realm = network["realm"]
+    if not re.fullmatch(r"gno\.land/r/[a-z0-9][a-z0-9_]*(?:/[a-z][a-z0-9_]*)+", realm):
+        raise ValueError("Invalid Gno realm.")
+    status = rpc._read("/status", {})["result"]
+    sync = status["sync_info"]
+    if status["node_info"]["network"] != network["chainId"] or sync["catching_up"] is not False:
+        raise ValueError("RPC does not match the proof network or is still synchronizing.")
+    height = int(sync["latest_block_height"])
+    if height < 1:
+        raise ValueError("RPC did not return a confirmed block.")
+
+    def render(key):
+        source = (realm + ":" + key).encode().hex()
+        data = rpc._read("/abci_query", {"path": '"vm/qrender"', "data": "0x" + source})["result"]["response"]
+        envelope = data.get("ResponseBase", data)
+        if envelope.get("Error") or envelope.get("error") or int(envelope.get("code", 0)):
+            raise ValueError("Realm query failed.")
+        return json.loads(base64.b64decode(envelope.get("Data") or envelope["data"], validate=True))
+
+    bounty = _bounty_id(task["id"])
+    current = render("task/" + bounty)
+    # RPC may include new fields omitted by older proof exports. Compare every
+    # field in the archive and explicitly require the financial commitments.
+    required = {"id", "amount", "poster", "worker", "rubricHash", "submissionHash", "verdictHash", "status", "method"}
+    matches = bool(current is not None and required.issubset(task)
+                   and all(current.get(key) == value for key, value in task.items()))
+    if matches and task.get("quorumThreshold"):
+        expected = bundle.get("quorum") or {}
+        observed = render("quorum/" + bounty) or {}
+        matches = all(expected.get(key) == observed.get(key)
+                      for key in ("members", "threshold", "votes", "voteUntil", "challengeSeconds"))
+    checks = verify_evidence(bundle)
+    evidence_matches = all(value is not False for value in checks.values()) and all(
+        not task[key] or checks[entry] is True for key, entry in (("rubricHash", "rubric"), ("submissionHash", "submission"))
+    )
+    evidence = bundle["evidence"]
+    if task.get("verdictHash"):
+        evidence_matches = (evidence_matches and isinstance(evidence.get("verdict"), dict)
+                            and _sha256(evidence["verdict"], sorted_keys=True) == task["verdictHash"])
+    finalized = matches and current["status"] in ("SETTLED", "REFUNDED")
+    return {"block": height, "state_matches": matches, "terminal_state": finalized,
+            "evidence_matches": evidence_matches and verify_quorum(bundle)}

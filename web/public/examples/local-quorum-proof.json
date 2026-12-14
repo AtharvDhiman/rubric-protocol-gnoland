@@ -1,0 +1,224 @@
+{
+  "version": 1,
+  "generatedAt": "2026-12-14T11:36:09.841Z",
+  "network": {
+    "chainId": "dev",
+    "rpc": "http://127.0.0.1:26657",
+    "realm": "gno.land/r/g1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsqf5/proofcircuit/v24",
+    "explorer": ""
+  },
+  "task": {
+    "id": "21d72625cc1955ab0669e6f6ee56d010",
+    "poster": "g1kvavhj73dh43du7kl3h9rvvtkz0zfv3dvmxutn",
+    "worker": "g1fkcyul5ask57yk27djm2atttne4fsepal8zs38",
+    "signer": "g1lyvju7gq5pvwxatqc2nuvtja5xgq0c9gzf78el",
+    "rubricHash": "ebd593fd1ae1f3f7187a4cafd342397de4e03d8353acce133a775585aa89ef13",
+    "submissionHash": "649f027ec507c942b694fe60458e26be4cb63f8c39b181c9753ffb50e538a667",
+    "holdHash": "",
+    "verdictHash": "f509c6c907a15139ce649092c9a00a38f5311fe3439a986cdbb8d9b31c0558a1",
+    "amount": 100000,
+    "deadline": 1797250775,
+    "decidedAt": 1797247255,
+    "confidence": 100,
+    "status": "SETTLED",
+    "method": "human",
+    "quorumThreshold": 2,
+    "panelSize": 0,
+    "challenge": true,
+    "challengeUntil": 1797268845,
+    "proposedHash": "80f0f2f78dac292bd000831c3b691be33844bfbc2bc8d9fad42e163fc2dffd09",
+    "proposedSigner": "g1x8zde4a9j5z9czms7hmqv0fumt63lknm2n8twf",
+    "proposedApproved": true,
+    "disputeHash": "7908ff974025e2b180192ca3fd07bd2d5b6643e4ff97a1b7ff05a18a635696bd",
+    "challenger": "g1kvavhj73dh43du7kl3h9rvvtkz0zfv3dvmxutn"
+  },
+  "feeBps": 200,
+  "evidence": {
+    "rubric": {
+      "title": "Confirm release marker",
+      "clauses": [
+        "Contains exact text: READY FOR RELEASE"
+      ]
+    },
+    "submission": "Status: READY FOR RELEASE",
+    "hold": null,
+    "verdict": {
+      "outcome": "approved",
+      "approved": true,
+      "confidence": 100,
+      "clauses": [
+        {
+          "index": 0,
+          "passed": true,
+          "reason": "The attached text matches."
+        }
+      ],
+      "summary": "The release marker is present.",
+      "model": "human:g1lyvju7gq5pvwxatqc2nuvtja5xgq0c9gzf78el",
+      "rubricTitle": "Confirm release marker",
+      "clauseCount": 1
+    },
+    "assessment": null,
+    "proposal": {
+      "approved": true,
+      "id": "21d72625cc1955ab0669e6f6ee56d010",
+      "policy": "rubric-quorum-v1",
+      "realm": "gno.land/r/g1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsqf5/proofcircuit/v24",
+      "rubric": "ebd593fd1ae1f3f7187a4cafd342397de4e03d8353acce133a775585aa89ef13",
+      "submission": "649f027ec507c942b694fe60458e26be4cb63f8c39b181c9753ffb50e538a667",
+      "threshold": 2,
+      "votes": [
+        {
+          "approved": true,
+          "confidence": 100,
+          "evidence": "22803376a104e1b64c7fb33b4a340bb7f78da17b33f3c025c5c0ba75162ed472",
+          "verifier": "g1x8zde4a9j5z9czms7hmqv0fumt63lknm2n8twf"
+        },
+        {
+          "approved": true,
+          "confidence": 100,
+          "evidence": "e2b1f0d7fa6a61a2ae4c8f0f097e29646317d1446c1adcd1aa2bde0e8e474de7",
+          "verifier": "g1ds2sap9mfy57e6mkeu5kukw2t6rtrjc4un7cg8"
+        }
+      ]
+    },
+    "dispute": "Please have a separate reviewer verify the release marker."
+  },
+  "receipts": [
+    {
+      "task": "21d72625cc1955ab0669e6f6ee56d010",
+      "method": "Seal",
+      "hash": "d25ab5cbb69da3558b1d2cdd869e446b3e13ae3fc8a4420b12d7c38dda00e5cf",
+      "height": 1976,
+      "time": 1797247230165,
+      "signer": "",
+      "commitment": "ebd593fd1ae1f3f7187a4cafd342397de4e03d8353acce133a775585aa89ef13"
+    },
+    {
+      "task": "21d72625cc1955ab0669e6f6ee56d010",
+      "method": "SubmitWork",
+      "hash": "cb29904bf8663111bad71c103ab475a4ea722bc734bbde690d578fc21add6f8e",
+      "height": 1977,
+      "time": 1797247235212,
+      "signer": "",
+      "commitment": "649f027ec507c942b694fe60458e26be4cb63f8c39b181c9753ffb50e538a667"
+    },
+    {
+      "task": "21d72625cc1955ab0669e6f6ee56d010",
+      "method": "CastVerifierVote",
+      "hash": "cb1eddbc4b4091148c0ddff68b711e5137780755d910d1b0e1ae07962f57b213",
+      "height": 1978,
+      "time": 1797247240250,
+      "signer": "g1ds2sap9mfy57e6mkeu5kukw2t6rtrjc4un7cg8",
+      "commitment": "e2b1f0d7fa6a61a2ae4c8f0f097e29646317d1446c1adcd1aa2bde0e8e474de7"
+    },
+    {
+      "task": "21d72625cc1955ab0669e6f6ee56d010",
+      "method": "CastVerifierVote",
+      "hash": "3a84fa67ae6f884e517fc9b0520f3b1d6c63d42dbdc46b711d2e9d83915c11ce",
+      "height": 1979,
+      "time": 1797247245293,
+      "signer": "g1x8zde4a9j5z9czms7hmqv0fumt63lknm2n8twf",
+      "commitment": "22803376a104e1b64c7fb33b4a340bb7f78da17b33f3c025c5c0ba75162ed472"
+    },
+    {
+      "task": "21d72625cc1955ab0669e6f6ee56d010",
+      "method": "ProposeVerdict",
+      "hash": "3a84fa67ae6f884e517fc9b0520f3b1d6c63d42dbdc46b711d2e9d83915c11ce",
+      "height": 1979,
+      "time": 1797247245293,
+      "signer": "g1x8zde4a9j5z9czms7hmqv0fumt63lknm2n8twf",
+      "commitment": "80f0f2f78dac292bd000831c3b691be33844bfbc2bc8d9fad42e163fc2dffd09"
+    },
+    {
+      "task": "21d72625cc1955ab0669e6f6ee56d010",
+      "method": "OpenDispute",
+      "hash": "db5d448573aef5b3eee46b0b5146cbe68559320f6e96c8231530bde016416700",
+      "height": 1980,
+      "time": 1797247250330,
+      "signer": "g1kvavhj73dh43du7kl3h9rvvtkz0zfv3dvmxutn",
+      "commitment": "7908ff974025e2b180192ca3fd07bd2d5b6643e4ff97a1b7ff05a18a635696bd"
+    },
+    {
+      "task": "21d72625cc1955ab0669e6f6ee56d010",
+      "method": "RecordVerdict",
+      "hash": "d661474a12469756a938206e30c15d28028cfe778c891e8cfce6794a304bbb7b",
+      "height": 1981,
+      "time": 1797247255374,
+      "signer": "",
+      "commitment": "f509c6c907a15139ce649092c9a00a38f5311fe3439a986cdbb8d9b31c0558a1"
+    }
+  ],
+  "quorum": {
+    "members": [
+      "g1x8zde4a9j5z9czms7hmqv0fumt63lknm2n8twf",
+      "g1ds2sap9mfy57e6mkeu5kukw2t6rtrjc4un7cg8",
+      "g1wr4pkpfvj7jm7pqdpqwyznp975zg0n6pl06q8a"
+    ],
+    "threshold": 2,
+    "votes": [
+      {
+        "approved": true,
+        "confidence": 100,
+        "evidence": "22803376a104e1b64c7fb33b4a340bb7f78da17b33f3c025c5c0ba75162ed472",
+        "verifier": "g1x8zde4a9j5z9czms7hmqv0fumt63lknm2n8twf"
+      },
+      {
+        "approved": true,
+        "confidence": 100,
+        "evidence": "e2b1f0d7fa6a61a2ae4c8f0f097e29646317d1446c1adcd1aa2bde0e8e474de7",
+        "verifier": "g1ds2sap9mfy57e6mkeu5kukw2t6rtrjc4un7cg8"
+      }
+    ],
+    "voteUntil": 1797333635,
+    "challengeSeconds": 21600,
+    "referable": false
+  },
+  "quorumAssessments": [
+    {
+      "policy": "rubric-quorum-v1",
+      "evaluationPolicy": "rubric-hybrid-v2.1",
+      "chainId": "dev",
+      "realm": "gno.land/r/g1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsqf5/proofcircuit/v24",
+      "bounty": "21d72625cc1955ab0669e6f6ee56d010",
+      "rubric": "ebd593fd1ae1f3f7187a4cafd342397de4e03d8353acce133a775585aa89ef13",
+      "submission": "649f027ec507c942b694fe60458e26be4cb63f8c39b181c9753ffb50e538a667",
+      "verifier": "g1x8zde4a9j5z9czms7hmqv0fumt63lknm2n8twf",
+      "approved": true,
+      "confidence": 100,
+      "evaluatedAt": "2026-12-14T11:20:46.428Z",
+      "model": "exact-text-v1",
+      "clauses": [
+        {
+          "index": 0,
+          "passed": true,
+          "reason": "The submitted text contains the sealed literal.",
+          "evidence": "READY FOR RELEASE"
+        }
+      ]
+    },
+    {
+      "policy": "rubric-quorum-v1",
+      "evaluationPolicy": "rubric-hybrid-v2.1",
+      "chainId": "dev",
+      "realm": "gno.land/r/g1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsqf5/proofcircuit/v24",
+      "bounty": "21d72625cc1955ab0669e6f6ee56d010",
+      "rubric": "ebd593fd1ae1f3f7187a4cafd342397de4e03d8353acce133a775585aa89ef13",
+      "submission": "649f027ec507c942b694fe60458e26be4cb63f8c39b181c9753ffb50e538a667",
+      "verifier": "g1ds2sap9mfy57e6mkeu5kukw2t6rtrjc4un7cg8",
+      "approved": true,
+      "confidence": 100,
+      "evaluatedAt": "2026-12-14T11:20:41.443Z",
+      "model": "exact-text-v1",
+      "clauses": [
+        {
+          "index": 0,
+          "passed": true,
+          "reason": "The submitted text contains the sealed literal.",
+          "evidence": "READY FOR RELEASE"
+        }
+      ]
+    }
+  ],
+  "reviewActivity": []
+}

@@ -91,3 +91,15 @@ Proof Circuit was adapted from the supplied HTML sketch and the pacing of the Su
 [Circuit Workbench](https://rubric-protocol-gnoland.vercel.app/workbench) prepares editable acceptance criteria and privately audits worker drafts. [Proof Explorer](https://rubric-protocol-gnoland.vercel.app/proof) shows the receipt timeline, chain verification and public wallet profiles.
 
 [V2 architecture](docs/V2_ARCHITECTURE.md) · [Evidence adapters](docs/EVIDENCE_ENGINE.md) · [Native integration](docs/GNO_SDK.md) · [Feature matrix](docs/HACKATHON_FEATURE_MATRIX.md) · [Development report](RUBRIC_V2_FINAL_REPORT.md)
+
+### Independent verifier release
+
+The candidate realm supports three sealed verifier wallets and a 2-of-3 or 3-of-3 voting threshold. Verifiers discover their jobs in Developer Hub, prepare a report and sign the resulting vote with their own wallet. A matching verdict starts a challenge window. Split votes or a voting timeout route the bounty to independent review.
+
+Run the signed validator suite from the repository root after building `web` and installing Gno v1.8.1. Set `GNOROOT` to the matching source tree and put `gno`, `gnokey` and `gnoland` on `PATH`. The suite creates its own local wallets, validator and SQLite database.
+
+```sh
+bash scripts/test-quorum-stack.sh
+```
+
+[Development report](DEVELOPMENT_REPORT.md) · [Public API](API.md) · [Testnet deployment](TESTNET_DEPLOYMENT.md) · [Technical demo](HACKATHON_DEMO.md)

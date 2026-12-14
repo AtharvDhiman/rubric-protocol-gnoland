@@ -142,6 +142,7 @@ const schema = `
     CREATE INDEX IF NOT EXISTS evidence_hash ON evidence(scope,hash);
     CREATE INDEX IF NOT EXISTS receipts_hash ON receipts(scope,hash);
     CREATE INDEX IF NOT EXISTS receipts_recent_method ON receipts(scope,method,height DESC);
+    CREATE INDEX IF NOT EXISTS verifier_vote_time ON revision_receipts(scope,method,time);
     CREATE INDEX IF NOT EXISTS hold_signer ON notes(scope,signer,task);
 
 `;
@@ -470,11 +471,14 @@ export function enqueue(scope: string, task: string) {
 
 export async function dueSubmissions(scope: string, limit: number) {
   const now = Date.now();
+  const { dialect } = await database();
+  const quorum = dialect === "postgres" ? "t.body::jsonb->>'quorumThreshold'" : "json_extract(t.body,'$.quorumThreshold')";
   // Migrate evidence from pre-queue deployments, while preserving existing completed attempts.
   await run(`INSERT INTO verification_jobs(scope,task,status,queued_at,due_at,updated_at)
     SELECT e.scope,e.task,'queued',?,COALESCE(a.retry_at,?),? FROM evidence e
     LEFT JOIN attempts a ON a.scope=e.scope AND a.task=e.task
     WHERE e.scope=? AND e.kind='submission' AND (a.retry_at IS NULL OR a.retry_at < 8640000000000000)
+    AND NOT EXISTS (SELECT 1 FROM task_index t WHERE t.scope=e.scope AND t.id=e.task AND ${quorum} IS NOT NULL)
     AND NOT EXISTS (SELECT 1 FROM verification_jobs j WHERE j.scope=e.scope AND j.task=e.task)
     ORDER BY e.task LIMIT ? ON CONFLICT(scope,task) DO NOTHING`,
     now, now, now, scope, limit * 4);
@@ -498,9 +502,11 @@ export async function claimJob(scope: string, task: string) {
       return run("UPDATE verification_jobs SET lease_until=? WHERE scope=? AND task=? AND lease_token=? AND lease_until>?",
         time + jobLease, scope, task, token, time);
     },
-    finish: (status: "completed" | "retry" | "dead", detail: string, dueAt = 0) =>
-      run(`UPDATE verification_jobs SET status=?,detail=?,due_at=?,updated_at=?,lease_token=NULL,lease_until=NULL
-        WHERE scope=? AND task=? AND lease_token=?`, status, detail, dueAt, Date.now(), scope, task, token),
+    finish: (status: "completed" | "retry" | "dead", detail: string, dueAt = 0) => {
+      const time = Date.now();
+      return run(`UPDATE verification_jobs SET status=?,detail=?,due_at=?,updated_at=?,lease_token=NULL,lease_until=NULL
+        WHERE scope=? AND task=? AND lease_token=? AND lease_until>?`, status, detail, dueAt, time, scope, task, token, time);
+    },
   };
 }
 
@@ -526,7 +532,7 @@ export function clearAttempt(scope: string, task: string) {
 }
 
 export function putReceipt(scope: string, r: Receipt) {
-  if (r.method === "SubmitRevision" || r.method === "RequestRevision")
+  if (r.method === "SubmitRevision" || r.method === "RequestRevision" || r.method === "CastVerifierVote")
     return run("INSERT INTO revision_receipts VALUES (?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING",
       scope, r.task, r.method, r.hash, r.height, r.time, r.signer, r.commitment);
   return run(
@@ -645,7 +651,7 @@ export function indexTask(scope: string, task: Task, category: string | null) {
 }
 
 type TaskFilter = {
-  status?: string; reviewQueue?: boolean; category?: string; viewer?: string; role?: string;
+  status?: string; reviewQueue?: boolean; quorumOnly?: boolean; category?: string; viewer?: string; role?: string;
   cursor?: string; page?: number; search?: string; limit?: number;
   title?: string; minimum?: number; dueBefore?: number; dueAfter?: number; sort?: "reward" | "deadline";
 };
@@ -663,6 +669,10 @@ export async function taskPage(scope: string, options: TaskFilter = {}) {
   else if (options.category) filter("t.category=?", options.category);
   const { dialect } = await database();
   const deadline = dialect === "postgres" ? "CAST(t.body::jsonb->>'deadline' AS BIGINT)" : "json_extract(t.body,'$.deadline')";
+  if (options.quorumOnly) {
+    const threshold = dialect === "postgres" ? "t.body::jsonb->>'quorumThreshold'" : "json_extract(t.body,'$.quorumThreshold')";
+    filter(threshold + " IS NOT NULL");
+  }
   if (options.minimum !== undefined) filter("t.amount>=?", options.minimum);
   if (options.dueBefore !== undefined) filter(deadline + "<=?", options.dueBefore);
   if (options.dueAfter !== undefined) filter(deadline + ">?", options.dueAfter);
@@ -683,10 +693,13 @@ export async function taskPage(scope: string, options: TaskFilter = {}) {
   }
   if (options.search) {
     const search = options.search;
-    filter(`(t.id=? OR t.poster=? OR t.worker=? OR t.signer=? OR t.rubric_hash=? OR t.verdict_hash=?
+    const submission = dialect === "postgres" ? "t.body::jsonb->>'submissionHash'" : "json_extract(t.body,'$.submissionHash')";
+    filter(`(t.id=? OR t.poster=? OR t.worker=? OR t.signer=? OR t.rubric_hash=? OR t.verdict_hash=? OR ${submission}=?
       OR EXISTS(SELECT 1 FROM receipts r WHERE r.scope=t.scope AND r.task=t.id AND (r.hash=? OR r.signer=?))
+      OR EXISTS(SELECT 1 FROM revision_receipts r WHERE r.scope=t.scope AND r.task=t.id AND (r.hash=? OR r.signer=?
+        OR (r.method='SubmitRevision' AND r.commitment=?)))
       OR EXISTS(SELECT 1 FROM notes n WHERE n.scope=t.scope AND n.task=t.id AND n.signer=?))`,
-      search, search, search, search, search, search, search, search, search);
+      search, search, search, search, search, search, search, search, search, search, search, search, search);
   }
   const conditions = where.join(" AND ");
   const limit = options.limit ?? 12;
@@ -721,32 +734,52 @@ export function saveSnapshotProgress(scope: string, count: number) {
 export async function indexAnalytics(scope: string, feeBps: number) {
   const projection = await first<{
     total:number; volume:number; returned:number; fees:number; posters:number; workers:number;
-    ai:number; humans:number; expired:number; decided:number; paid_count:number; confidence:number|null;
+    ai:number; humans:number; expired:number; cancelled:number; decided:number; paid_count:number; confidence:number|null;
   }>(`SELECT COUNT(*) AS total, COALESCE(SUM(amount),0) AS volume,
     COALESCE(SUM(CASE WHEN state='REFUNDED' THEN amount ELSE 0 END),0) AS returned,
     COALESCE(SUM(CASE WHEN state='SETTLED' THEN (amount * ?) / 10000 ELSE 0 END),0) AS fees,
     COUNT(DISTINCT poster) AS posters, COUNT(DISTINCT NULLIF(worker,'')) AS workers,
     COUNT(CASE WHEN method='ai' THEN 1 END) AS ai, COUNT(CASE WHEN method='human' THEN 1 END) AS humans,
-    COUNT(CASE WHEN method='expiry' THEN 1 END) AS expired, COUNT(CASE WHEN verdict_hash<>'' THEN 1 END) AS decided,
+    COUNT(CASE WHEN method='expiry' THEN 1 END) AS expired,
+    COUNT(CASE WHEN method='cancel' THEN 1 END) AS cancelled,
+    COUNT(CASE WHEN verdict_hash<>'' THEN 1 END) AS decided,
     COUNT(CASE WHEN state='SETTLED' THEN 1 END) AS paid_count,
     AVG(CASE WHEN method='ai' THEN confidence END) AS confidence FROM task_index WHERE scope=?`, feeBps, scope);
   if (!projection) throw new Error("Task projection unavailable.");
-  const [buckets, timing] = await Promise.all([
+  const [buckets, timing, settlement] = await Promise.all([
     rows<{label:string; count:number}>(`SELECT COALESCE(category,'Uncategorized') AS label,COUNT(*) AS count
       FROM task_index WHERE scope=? GROUP BY COALESCE(category,'Uncategorized')`, scope),
     first<{samples:number; mean_ms:number|null}>(`WITH recent_verdicts AS (
-      SELECT task,time FROM receipts WHERE scope=? AND method='RecordVerdict' ORDER BY height DESC LIMIT 100
+      SELECT task,MIN(time) AS time FROM receipts WHERE scope=? AND method IN ('ProposeVerdict','RecordVerdict')
+      GROUP BY task ORDER BY MAX(height) DESC LIMIT 100
     )
     SELECT COUNT(*) AS samples, AVG(v.time-s.time) AS mean_ms
     FROM recent_verdicts v JOIN receipts s ON s.scope=? AND s.task=v.task AND s.method='SubmitWork'
     WHERE v.time>=s.time`, scope, scope),
+    first<{samples:number; mean_ms:number|null}>(`WITH recent_settlements AS (
+      SELECT task,time FROM receipts WHERE scope=? AND method IN ('RecordVerdict','Reclaim','CancelBounty')
+      ORDER BY height DESC LIMIT 100
+    )
+    SELECT COUNT(*) AS samples, AVG(r.time-s.time) AS mean_ms
+    FROM recent_settlements r JOIN receipts s ON s.scope=? AND s.task=r.task AND s.method='Seal'
+    WHERE r.time>=s.time`, scope, scope),
   ]);
   const numberFields = Object.fromEntries(Object.entries(projection).map(([key,value])=>[key,Number(value)])) as typeof projection;
   return {...numberFields, confidence: projection.confidence == null ? null : Math.round(Number(projection.confidence)),
     approval: projection.decided ? Math.round(Number(projection.paid_count) * 100 / Number(projection.decided)) : null,
     meanVerdictMs: timing?.mean_ms == null ? null : Math.round(Number(timing.mean_ms)),
     verdictTimingSamples: Number(timing?.samples ?? 0),
+    meanSettlementMs: settlement?.mean_ms == null ? null : Math.round(Number(settlement.mean_ms)),
+    settlementTimingSamples: Number(settlement?.samples ?? 0),
     categories: buckets.map(row => [row.label, row.count] as [string,number])};
+}
+
+export async function quorumVoteAnalytics(scope: string, since: number) {
+  const stats = await first<{votes: number; verifiers: number; latest: number | null}>(
+    `SELECT COUNT(*) AS votes, COUNT(DISTINCT signer) AS verifiers, MAX(time) AS latest
+      FROM revision_receipts WHERE scope=? AND method='CastVerifierVote' AND time>=?`, scope, since);
+  return { votes: Number(stats?.votes ?? 0), verifiers: Number(stats?.verifiers ?? 0),
+    latest: stats?.latest == null ? null : Number(stats.latest) };
 }
 
 export function disputes(scope: string, task: string) {

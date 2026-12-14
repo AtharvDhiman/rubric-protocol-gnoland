@@ -9,6 +9,7 @@ import { workbenchDraftKey } from "@/lib/workbench";
 import { connectWallet, currentAccount, callRealm, signNote } from "@/lib/adena";
 import { Telemetry, type Report } from "./Telemetry";
 import { DashboardHeader } from "./DashboardHeader";
+import type { VerifierQuorum } from "@/lib/quorum";
 import {
   noteText,
   disputeText,
@@ -66,6 +67,7 @@ type State = Partial<Report> & {
   stats: Stats | null;
   config: RealmConfig | null;
   reviewer: boolean;
+  quorum?: VerifierQuorum;
 };
 type Evidence = { tx?: string; action: string; id: string; address?: string; value: unknown };
 const statusLabels = {
@@ -424,6 +426,7 @@ export function Circuit() {
   const tasks = state?.tasks ?? [];
   const receipt = state?.receipts?.find((r) => r.task === id && r.hash === params.get("tx"));
   const holdReceipt = state?.receipts?.find((r) => r.task === id && r.method === "RecordHold");
+  const isSealedVerifier = Boolean(state?.quorum?.members.includes(address));
   const now = state?.serverTime ?? 0;
   const reclaimable =
     !readOnly &&
@@ -438,8 +441,9 @@ export function Circuit() {
     state?.reviewer &&
     address !== task.poster &&
     address !== task.worker &&
+    !isSealedVerifier &&
     (!task.challenge || (address !== state.config?.verifier && address !== task.proposedSigner)) &&
-    (task.status === "SUBMITTED" || task.status === "HELD" || task.status === "DISPUTED") &&
+    (task.status === "SUBMITTED" && !task.quorumThreshold || task.status === "HELD" || task.status === "DISPUTED") &&
     now < task.deadline + (state.config?.grace ?? 0);
 
   return (
@@ -901,7 +905,7 @@ export function Circuit() {
             <Digest label="Rubric hash" value={task.rubricHash} />
             <Digest label="Submission hash" value={task.submissionHash} />
             <Digest label="Hold hash" value={task.holdHash} />
-            {(task.participation || task.panelSize) && <Link href={`/workflows?id=${task.id}`}>Open workflow controls</Link>}
+            {(task.participation || task.panelSize || task.quorumThreshold) && <Link href={`/workflows?id=${task.id}`}>Open workflow controls</Link>}
             <Digest label="Verdict hash" value={task.verdictHash} />
             <h3>Transaction receipts</h3>
             {receipt && (
@@ -948,7 +952,7 @@ export function Circuit() {
               </a>
             )}
           </section>
-          {!readOnly && task.status === "OPEN" && now < task.deadline && address !== task.poster && (
+          {!readOnly && task.status === "OPEN" && now < task.deadline && address !== task.poster && !isSealedVerifier && (
             <form className="panel form" onSubmit={submit}>
               <h2>Submit work</h2>
               <label>
@@ -1109,7 +1113,7 @@ export function Circuit() {
           )}
           {task.proposedHash && (
             <section className="panel detail">
-              <h3>Automated verdict proposal</h3>
+              <h3>{task.quorumThreshold ? "Verifier quorum proposal" : "Automated verdict proposal"}</h3>
               <p>{task.proposedApproved ? "Approval proposed" : "Rejection proposed"} · Challenge cutoff {new Date((task.challengeUntil ?? 0) * 1000).toLocaleString()}</p>
               <Digest label="Proposal commitment" value={task.proposedHash} />
               {task.proposal && <p>{task.proposal.summary}</p>}
