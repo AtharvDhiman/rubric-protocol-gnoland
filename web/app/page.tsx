@@ -69,7 +69,7 @@ export default function Home() {
           </Link>
         </div>
         <div className="proof-feature-art">
-          <Image src="/garage-rollout-poster.webp" alt="" fill sizes="(max-width: 760px) 100vw, 60vw" />
+          <Image src="/garage-centered.webp" alt="" fill sizes="(max-width: 850px) 100vw, 60vw" />
         </div>
       </section>
 

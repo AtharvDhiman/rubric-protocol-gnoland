@@ -241,7 +241,7 @@
 
 .proof-feature-art img {
   object-fit: cover;
-  object-position: 63% 56%;
+  object-position: 62% center;
 }
 
 .proof-feature-art::after {
@@ -593,6 +593,16 @@
   }
 }
 
+@media (max-width: 850px) {
+  .proof-feature {
+    grid-template-columns: 1fr;
+  }
+  .proof-feature-art {
+    min-height: 0;
+    aspect-ratio: 1.6;
+  }
+}
+
 @media (max-width: 760px) {
   .top-inner {
     min-height: 62px;
@@ -663,7 +673,6 @@
     height: 38px;
   }
   .proof-feature {
-    grid-template-columns: 1fr;
     margin-block: 46px;
   }
   .proof-feature h2 {
@@ -671,10 +680,6 @@
   }
   .proof-feature-copy {
     padding: 29px 24px;
-  }
-  .proof-feature-art {
-    min-height: 0;
-    aspect-ratio: 1.6;
   }
   .finish-inner {
     grid-template-columns: 1fr;
