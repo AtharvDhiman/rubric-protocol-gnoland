@@ -121,8 +121,10 @@ async function indexWindow(first: number, last: number) {
   const { chainId } = network();
   const batch = await rpcRead<BlockHeaders>(`blockchain?minHeight=${first}&maxHeight=${last}`);
   const headers = batch.block_metas.map(meta => meta.header);
-  const heights = new Set(headers.filter(h => h.chain_id === chainId).map(h => Number(h.height)));
-  if (heights.size !== last - first + 1 || !heights.has(first) || !heights.has(last))
+  const heights = new Set(headers.map(h => Number(h.height)));
+  if (headers.length !== last - first + 1 || heights.size !== headers.length ||
+      headers.some(h => h.chain_id !== chainId) ||
+      [...heights].some(h => !Number.isSafeInteger(h) || h < first || h > last))
     throw new Error("Incomplete block metadata range.");
   const nonempty = headers.filter(h => {
     const count = Number(h.num_txs);
@@ -136,7 +138,7 @@ async function indexWindow(first: number, last: number) {
   return events;
 }
 
-export async function indexBlocks() {
+export async function indexBlocks(deadline = Infinity) {
   const key = scope();
   const latest = await blockHeight();
   const local = network().chainId === "dev";
@@ -148,7 +150,7 @@ export async function indexBlocks() {
   const max = Number(process.env.RUBRIC_INDEX_BLOCKS ?? (local ? 200 : 1800));
   if (!Number.isSafeInteger(max) || max < 20 || max > 4000) throw new Error("Invalid index batch.");
   const end = Math.min(latest, lastIndexed + max);
-  const budgetEnds = Date.now() + 42_000;
+  const budgetEnds = Math.min(deadline, Date.now() + 42_000);
   for (let next = lastIndexed + 1; next <= end && Date.now() < budgetEnds; next += 120) {
     const last = Math.min(next + 119, end);
     const ranges = Array.from({ length: Math.ceil((last - next + 1) / 20) }, (_, i) => {

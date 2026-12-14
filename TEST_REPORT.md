@@ -1,5 +1,14 @@
 # Release validation
 
+## 15 December 2026 (IST) / V24 integration audit
+
+- Exercised 14 V24 pages against a local production build on Chrome at 1440 px and Firefox at 390 px, including workflow funding controls, developer sign-in, passport, telemetry and evidence routes. The server read the public Onyx RPC. These checks did not submit transactions.
+- Replayed the local wallet-authentication, account ownership, public artifact, accessibility and browser suites. The V24 session has an independent cookie. Cross-site requests and signed webhook replays between realms are rejected.
+- Checked category-filtered protocol statistics against SQLite and an isolated PostgreSQL 18 database. Added regression cases for per-task fee rounding and timing windows.
+- Checked historical proof exports, required receipt coverage, repeated and reordered events, AI inspection referrals, retry grounding, and separate receipt checkpoints. The Python suite passed all 20 cases. The Python client checks receipt consistency. Use Proof Explorer for independent transaction lookup.
+- The Onyx recheck covered five existing certificates and fourteen supporting transactions. The original index caught up at block 1,861,975. This is a point-in-time measurement. See the [current V24 index](https://rubric-protocol-gnoland.vercel.app/api/v24/metrics?days=7) for the latest lag.
+- The [hosted regression](web/scripts/test-hosted-release.mts) uses a temporary key for web authentication only. It checks cookie isolation, logout and replay rejection without giving the test wallet funds or signing an escrow transaction.
+
 ## 15 December 2026 (IST) · Onyx V24 visual review
 
 The [homepage screenshot bounty](https://rubric-protocol-gnoland.vercel.app/v24/proof/c71da121c4964185aec5e8afa42cea84) ran on the hosted site using separate creator, worker and reviewer test wallets in Adena 1.24.0. The worker submitted only a digest. The visual input check recorded a [hold at 1,860,741](https://rpc.onyx.testnets.gno.land/tx?hash=0x391df4b642b4c6fc9a9894cbe39eab3b36e9def143fa567e0606e4be31aa89c5) before any model call. The worker had received nothing at this point.

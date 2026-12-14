@@ -1,5 +1,7 @@
 "use client";
 
+import { useRealmPaths } from "@/lib/use-realm-paths";
+import { assertRouteNetwork } from "@/lib/realm-paths";
 import { useState, type FormEvent } from "react";
 import { gnot, maxDeposit, parseRubric, toUgnot, type CircuitNetwork, type RealmConfig } from "@/lib/circuit";
 import { callRealm, checkFunds, UnknownTransactionError, validGnoAddress } from "@/lib/adena";
@@ -8,11 +10,11 @@ import { requestJson } from "@/lib/wallet-web";
 
 const newId = () => crypto.randomUUID().replaceAll("-", "");
 
-export async function publishCircuit(payload: unknown) {
+export async function publishCircuit(endpoint: string, payload: unknown) {
   let failure: unknown;
   for (let attempt = 0; attempt < 4; attempt++) {
     try {
-      return await requestJson("/api/circuit", { payload });
+      return await requestJson(endpoint, { payload });
     } catch (error) {
       failure = error;
       if (attempt < 3) await new Promise(resolve => setTimeout(resolve, 1250));
@@ -28,6 +30,7 @@ export function WorkflowFunding({
   quorumAvailable?: boolean;
   onFunded: (id: string, project: boolean, message: string) => void;
 }) {
+  const { circuitApi, v24 } = useRealmPaths();
   const [mode, setMode] = useState("selection");
   const [count, setCount] = useState(2);
   const [busy, setBusy] = useState(false);
@@ -48,6 +51,7 @@ export function WorkflowFunding({
     let transaction: string | undefined;
     let saved = false;
     try {
+      assertRouteNetwork(network, v24);
       if (localStorage.getItem(recoveryKey))
         throw new Error("A previous funding request is unresolved. Recover its criteria or check the transaction before clearing the saved copy.");
       const length = project ? count : 1;
@@ -113,7 +117,7 @@ export function WorkflowFunding({
       localStorage.setItem(recoveryKey, JSON.stringify({ id, project, milestones, transaction }));
       setMessage(`Checking transaction ${transaction} and publishing the criteria…`);
       for (const entry of milestones)
-        await publishCircuit({ action: "rubric", id: entry.id, value: entry.rubric, tx: transaction });
+        await publishCircuit(circuitApi, { action: "rubric", id: entry.id, value: entry.rubric, tx: transaction });
       localStorage.removeItem(recoveryKey);
       setMessage("");
       onFunded(id, project, `Escrow confirmed and criteria published. Transaction ${transaction}`);
@@ -130,10 +134,11 @@ export function WorkflowFunding({
     if (busy) return;
     setBusy(true);
     try {
+      assertRouteNetwork(network, v24);
       const previous = JSON.parse(localStorage.getItem(recoveryKey) || "null");
       if (!previous) throw new Error("No saved funding draft is available on this device.");
       for (const item of previous.milestones)
-        await publishCircuit({ action: "rubric", id: item.id, value: item.rubric, tx: previous.transaction });
+        await publishCircuit(circuitApi, { action: "rubric", id: item.id, value: item.rubric, tx: previous.transaction });
       localStorage.removeItem(recoveryKey);
       setMessage("");
       onFunded(previous.id, previous.project, "Recovered criteria matching the confirmed on-chain commitments.");

@@ -480,7 +480,7 @@ export function upsertGitHubSubscription(
   );
 }
 
-export async function listGitHubSubscriptions(scope: string) {
+export async function listGitHubSubscriptions(scope: string, repository?: string) {
   type Row = {
     repository: string;
     owner_wallet: string;
@@ -495,8 +495,8 @@ export async function listGitHubSubscriptions(scope: string) {
   const rows = await dbRows<Row>(
     `SELECT repository, owner_wallet, track_issues, track_prs, track_workflows, active,
        last_delivery_at, last_error, updated_at
-     FROM github_subscriptions WHERE scope=? ORDER BY updated_at DESC LIMIT 30`,
-    scope,
+     FROM github_subscriptions WHERE scope=?${repository ? " AND repository=?" : ""} ORDER BY updated_at DESC LIMIT 30`,
+    scope, ...(repository ? [repository] : []),
   );
   return rows.map((r) => ({
     repository: r.repository,

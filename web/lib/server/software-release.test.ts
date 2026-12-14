@@ -7,7 +7,7 @@ import {
   completeVerificationRun, revokeWalletSession, teamContributions,
   acceptTeamMembership, createTeam, inviteTeamMember, leaveTeam, listTeams, removeTeamMember,
 } from "./storage";
-import { verifyGitHubDelivery } from "./github-webhook";
+import { tracksDelivery, verifyGitHubDelivery } from "./github-webhook";
 import { artifactManifest, checkCsvCriterion, parseCsv, readJsonPointer } from "../artifact-data";
 import { hashRubricHex } from "../hash";
 import { runVerification } from "./verification-policy";
@@ -92,6 +92,21 @@ describe("software release boundaries", () => {
     await completeVerificationRun(testScope, run, { outcome: decision.outcome, model: decision.model, trace: decision.published.trace });
     expect((await recentVerificationRuns(testScope, id))[0].result?.trace?.findings?.length).toBeGreaterThan(3);
     expect(await verificationMetrics(testScope, 0)).toMatchObject([{ count: 1, outcome: "needs_manual_review" }]);
+  });
+
+  it("checks signed issue payloads against the enabled notification channels", () => {
+    const secret = crypto.randomUUID();
+    const body = Buffer.from(JSON.stringify({ action: "opened", repository: { full_name: "Example/Test", private: false }, issue: { number: 7 } }));
+    const headers = new Headers({ "x-github-delivery": crypto.randomUUID(), "x-github-event": "issues",
+      "x-hub-signature-256": "sha256=" + createHmac("sha256", secret).update(body).digest("hex") });
+    expect(verifyGitHubDelivery(body, headers, secret)?.resource).toBe("https://github.com/example/test/issues/7");
+    headers.set("x-github-event", "pull_request");
+    expect(verifyGitHubDelivery(body, headers, secret)).toBeNull();
+    const sub = { active: true, trackIssues: true, trackPrs: false, trackWorkflows: true };
+    expect(tracksDelivery(sub, "issues")).toBe(true);
+    expect(tracksDelivery(sub, "pull_request")).toBe(false);
+    expect(tracksDelivery(sub, "workflow_run")).toBe(true);
+    expect(tracksDelivery({ ...sub, active: false }, "issues")).toBe(false);
   });
 
   it("verifies raw GitHub deliveries and ignores body replay with a changed delivery header", async () => {

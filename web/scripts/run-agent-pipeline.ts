@@ -2,6 +2,7 @@ import { readFile, stat } from "node:fs/promises";
 import { AGENT_CAPABILITIES, type AgentCapability, runBoundedAgentPipeline } from "../lib/agents/pipeline";
 import { matchesRubric, parseRubric } from "../lib/circuit";
 import { RubricClient } from "../lib/agent-sdk";
+import { cliDeployment } from "./cli-deployment";
 
 function flag(name: string): string | undefined {
   const prefix = `--${name}=`;
@@ -10,6 +11,7 @@ function flag(name: string): string | undefined {
 }
 
 async function main() {
+  const { version } = cliDeployment(process.argv.slice(2));
   const mode = (flag("mode") ?? "json-schema") as AgentCapability;
   const origin = flag("origin");
   const bounty = flag("bounty");
@@ -18,7 +20,7 @@ async function main() {
 
   if (!AGENT_CAPABILITIES.includes(mode) || !origin || !bounty || !filePath) {
     throw new Error(
-      `Usage: tsx scripts/run-agent-pipeline.ts --mode=<${AGENT_CAPABILITIES.join("|")}> --origin=<url> --bounty=<task-id> --file=<path> [--wallet=<g1...>]`,
+      `Usage: tsx scripts/run-agent-pipeline.ts [--v24] --mode=<${AGENT_CAPABILITIES.join("|")}> --origin=<url> --bounty=<task-id> --file=<path> [--wallet=<g1...>]`,
     );
   }
 
@@ -27,7 +29,7 @@ async function main() {
     throw new Error("Supply a local evidence file between 1 byte and 64,000 bytes.");
   }
   const evidenceText = await readFile(filePath, "utf8");
-  const client = new RubricClient(origin);
+  const client = new RubricClient(origin, fetch, { version });
   const { task, ready } = await client.status(bounty);
   const rubric = parseRubric(task?.rubric);
   if (!ready || task?.id !== bounty || task.status !== "OPEN" || !rubric || !matchesRubric(task, rubric))

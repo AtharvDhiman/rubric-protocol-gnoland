@@ -1,3 +1,4 @@
+import { verifierResources } from "@/lib/server/realm-context";
 import * as z from "zod";
 import { createGeminiAdapter } from "@/lib/ai/providers";
 import { dailyLimit } from "@/lib/circuit";
@@ -36,10 +37,10 @@ export async function POST(request: Request) {
     if (!adapter.isConfigured() || !adapter.analyzeImage) {
       return reply({ error: "Gemini vision is unavailable. Local browser OCR remains available." }, 503);
     }
-    const key = scope();
+    const quota = verifierResources(scope());
     const ok =
-      (await consumeDailyQuota(key + ":vision:" + session.wallet, 2)) &&
-      (await consumeDailyQuota(key, dailyLimit));
+      (await consumeDailyQuota(quota + ":vision:" + session.wallet, 2)) &&
+      (await consumeDailyQuota(quota, dailyLimit));
     if (!ok) {
       return reply({ error: "Free daily vision quota reached. Local browser OCR remains available." }, 429);
     }

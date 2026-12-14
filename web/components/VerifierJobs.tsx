@@ -1,5 +1,6 @@
 "use client";
 
+import { useRealmPaths } from "@/lib/use-realm-paths";
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { RubricClient } from "@/lib/agent-sdk";
@@ -7,6 +8,7 @@ import { RubricClient } from "@/lib/agent-sdk";
 type Jobs = Awaited<ReturnType<RubricClient["getVerifierJobs"]>>;
 
 export function VerifierJobs() {
+  const { v24, prefix } = useRealmPaths();
   const [wallet, setWallet] = useState("");
   const [result, setResult] = useState<Jobs>();
   const [notice, setNotice] = useState("");
@@ -17,7 +19,7 @@ export function VerifierJobs() {
     setNotice("");
     if (!cursor) setResult(undefined);
     try {
-      const data = await new RubricClient(window.location.origin).getVerifierJobs(address, cursor);
+      const data = await new RubricClient(window.location.origin, fetch, v24 ? { version: "V24" } : {}).getVerifierJobs(address, cursor);
       setWallet(address);
       setResult(data);
     } catch (error) {
@@ -42,7 +44,7 @@ export function VerifierJobs() {
     {notice && <p role="status">{notice}</p>}
     {result && !result.jobs && <p role="status">The configured realm has no quorum voting support.</p>}
     {result?.jobs && (result.jobs.length ? <ul>{result.jobs.map(job =>
-      <li key={job.id}><Link href={`/workflows?id=${job.id}`}>Bounty {job.id.slice(0, 8)}</Link> · Vote by{" "}
+      <li key={job.id}><Link href={`${prefix}/workflows?id=${job.id}`}>Bounty {job.id.slice(0, 8)}</Link> · Vote by{" "}
         <time dateTime={new Date(job.voteUntil * 1000).toISOString()}>{new Date(job.voteUntil * 1000).toLocaleString()}</time>
       </li>)}</ul> : <p role="status">No pending assignments on this page.</p>)}
     {result?.nextCursor && <button className="button outline" disabled={busy}

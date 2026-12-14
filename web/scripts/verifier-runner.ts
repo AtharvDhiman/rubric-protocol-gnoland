@@ -21,6 +21,7 @@ import { readBoundedJson } from "../lib/server/bounded-json";
 import { keyAddress, runKey, type KeyNames } from "../lib/server/gnokey";
 import { trustedRulings, verificationPolicy } from "../lib/server/verification-policy";
 import { assignmentPage, checkEvidence, checkNetwork, currentAssignment, verifierNetwork, type Assignment } from "../lib/server/verification-policy-vote";
+import { checkVerifierDeployment, cliDeployment } from "./cli-deployment";
 
 function argValue(flag: string, fallback = ""): string {
   const prefix = `--${flag}=`;
@@ -45,6 +46,7 @@ const observed = new Map<string, number>();
 
 async function processCycle(config: {
   net: CircuitNetwork;
+  routes: Pick<ReturnType<typeof cliDeployment>, "quorumApi" | "circuitApi">;
   origin: string;
   key: KeyNames;
   wallet: string;
@@ -61,7 +63,7 @@ async function processCycle(config: {
     if (cursors.has(cursor) || cursors.size >= 16) throw new Error("Invalid or excessive assignment pagination.");
     cursors.add(cursor);
     const page = assignmentPage.parse(await fetchJson(
-      `${config.origin}/api/v2/quorum?wallet=${config.wallet}&jobs=1${cursor ? "&cursor=" + cursor : ""}`,
+      `${config.origin}${config.routes.quorumApi}?wallet=${config.wallet}&jobs=1${cursor ? "&cursor=" + cursor : ""}`,
     ));
     checkNetwork(net, page.network);
     if (!page.version) {
@@ -87,7 +89,7 @@ async function processCycle(config: {
     let task, evidence;
     try {
       ({ task } = await currentAssignment(net, job.id, config.wallet, job));
-      evidence = checkEvidence(net, task, await fetchJson(`${config.origin}/api/circuit?id=${job.id}`));
+      evidence = checkEvidence(net, task, await fetchJson(`${config.origin}${config.routes.circuitApi}?id=${job.id}`));
     } catch {
       console.warn(JSON.stringify({ verifier: config.wallet, bounty: job.id, status: "skipped", reason: "Unconfirmed assignment or evidence." }));
       continue;
@@ -182,7 +184,7 @@ async function processCycle(config: {
     if (!tx || !/^OK!$/m.test(output)) throw new Error("Failed to broadcast CastVerifierVote.");
 
     console.log(JSON.stringify({ status: "broadcast", tx, digest }));
-    const published = await fetchJson(`${config.origin}/api/v2/quorum`, {
+    const published = await fetchJson(config.origin + config.routes.quorumApi, {
       method: "POST",
       headers: { "content-type": "application/json", origin: config.origin },
       body: JSON.stringify({ assessment, tx }),
@@ -208,6 +210,7 @@ async function processCycle(config: {
 }
 
 async function main() {
+  const routes = cliDeployment(process.argv.slice(2));
   const origin = argValue("origin", process.env.RUBRIC_APP_ORIGIN || "http://127.0.0.1:3100").replace(/\/$/, "");
   const home = argValue("home", process.env.RUBRIC_GNOKEY_HOME || "");
   const keyName = argValue("key", process.env.RUBRIC_VERIFIER_KEY || "");
@@ -221,10 +224,11 @@ async function main() {
   const outputDir = argValue("out", "");
 
   if (!home || !keyName || (autoVote && (!password || !outputDir)) || !Object.hasOwn(getProviderRegistry(), provider)) {
-    throw new Error("Usage: tsx scripts/verifier-runner.ts --origin=<url> --home=<dir> --key=<name> [--provider=deterministic|gemini|ollama|openai-compatible] [--auto-vote --out=<dir>] [--once]");
+    throw new Error("Usage: tsx scripts/verifier-runner.ts [--v24] --origin=<url> --home=<dir> --key=<name> [--provider=deterministic|gemini|ollama|openai-compatible] [--auto-vote --out=<dir>] [--once]");
   }
 
   const net = verifierNetwork(autoVote);
+  checkVerifierDeployment(net, routes.version);
   const url = new URL(origin);
   if (url.origin !== origin || (url.protocol !== "https:" && !(url.protocol === "http:" && ["127.0.0.1", "localhost"].includes(url.hostname)))) {
     throw new Error("Origin must be HTTPS or loopback HTTP.");
@@ -235,7 +239,7 @@ async function main() {
   if (!wallet) throw new Error(`Wallet key ${keyName} not found in ${home}.`);
 
   do {
-    await processCycle({ origin: url.origin, net, key, wallet, password, provider, autoVote, outputDir });
+    await processCycle({ origin: url.origin, net, routes, key, wallet, password, provider, autoVote, outputDir });
     if (!once) await new Promise((r) => setTimeout(r, pollMs));
   } while (!once);
 }

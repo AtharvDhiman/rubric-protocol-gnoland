@@ -3,19 +3,44 @@ import { criterionKind } from "./v2-evidence";
 
 export type Requirement = { index: number; adapter: ReturnType<typeof criterionKind>; mandatory: true; issues: string[] };
 
-// The semantic verifier sees text only. A quoted statement about an image
-// cannot establish what is visible in the image. Written reports about the
-// process and machine-readable criteria remain independently assessable.
+// A text model cannot inspect the bytes behind a filename, URL or digest.
+// Keep explicit machine checks and requests for written instructions separate.
+const image = /\b(?:images?|photos?|photographs?|screen[ -]?shots?|scans?|pictures?|pngs?|jpe?gs?)\b/u;
+const file = /\b(?:pdfs?|spreadsheets?|videos?|screen[ -]?recordings?|audio (?:clips?|recordings?))\b/u;
+const delivery = /\b(?:attach|upload|supply|provide|deliver|include|submit|inspect|examine|open|view|verify) (?:(?:an?|the|each|every|all|at least|one|two|three|four|five|\d+|clear|legible|original|actual|linked|attached|submitted|high-resolution|full[- ]page|mobile|desktop|final) ){0,5}$/u;
+const written = /^(?:state|explain|describe|document|summarize|report|write|list|outline)\b/u;
+
+export function inspectionKind(clause: string): "visual" | "external file" | "website" | undefined {
+  if (criterionKind(clause) !== "semantic") return;
+  const text = normalizeText(clause.normalize("NFKC").replace(/\p{Cf}/gu, "")).toLowerCase();
+  const howTo = /^(?:explain|describe|document|outline) how (?:to |you )/u.test(text);
+  for (const [pattern, kind] of [[image, "visual"], [file, "external file"]] as const) {
+    for (const match of text.matchAll(new RegExp(pattern.source, "gu"))) {
+      const before = text.slice(0, match.index);
+      const after = text.slice(match.index + match[0].length);
+      // "Explain how to upload a screenshot" asks for text. A separate
+      // instruction to include a screenshot still needs the actual image.
+      if (howTo && !/\b(?:and|then) (?:attach|upload|submit|provide|include|deliver)\b/u.test(before)) continue;
+      if (delivery.test(before) && !/^ (?:urls?|links?|filenames?|names?|hash(?:es)?|digests?|count|descriptions?|captions?|alt text)\b/u.test(after))
+        return kind;
+      if (written.test(text)) continue;
+      if (/^ (?:of [^.,;]{1,100} )?(?:must be |should be |is |are )?(?:attached|submitted|uploaded|provided|included|required)\b/u.test(after) ||
+          /^ (?:must |should |clearly )?(?:displays?|shows?|depicts?|contains?|includes?)\b/u.test(after)) return kind;
+    }
+  }
+  if (!written.test(text) && (image.test(text) || /\bbarcodes?\b/u.test(text)) &&
+      /\b(?:legible|readable|in focus|sharp|blurry|blurred|uncropped|visible|shows?|depicts?|resolution|pixels?)\b/u.test(text))
+    return "visual";
+  // A link can itself be the requested text. A claim that the link responds
+  // successfully or displays particular content requires a separate check.
+  if (!written.test(text) && (
+    /\b(?:open|visit|inspect|browse|load|fetch) (?:the |a )?(?:submitted |linked |provided )?(?:url|link|website|web page|site)\b/u.test(text) ||
+    /\b(?:url|link|website|web page|site) (?:must |should )?(?:loads?|opens?|displays?|shows?|returns? (?:an? )?(?:http|[1-5]\d\d)|(?:is|be) (?:live|reachable|accessible))\b/u.test(text)
+  )) return "website";
+}
+
 export function needsVisualInspection(clause: string) {
-  if (criterionKind(clause) !== "semantic") return false;
-  const text = normalizeText(clause).toLowerCase();
-  const visual = /\b(?:images?|photos?|photographs?|screenshots?|barcodes?|scans?|pictures?)\b/u;
-  if (!visual.test(text)) return false;
-  const attachment = /\b(?:attach|upload|supply|provide|deliver|include|submit|inspect|examine) (?:(?:an?|the|each|every|all|at least|one|two|three|four|five|\d+|clear|legible|original|actual|attached|submitted|high-resolution) ){0,4}(?:images?|photos?|photographs?|screenshots?|scans?|pictures?)\b/u;
-  if (/^(?:explain|describe|document|outline) how (?:to |you )/u.test(text) && !/\band (?:attach|upload|submit)\b/u.test(text)) return false;
-  if (attachment.test(text)) return true;
-  if (/^(?:state|explain|describe|document|summarize|report|write|list|outline)\b/u.test(text)) return false;
-  return /\b(?:legible|readable|in focus|sharp|blurry|blurred|uncropped|visible|shows?|depicts?|resolution|pixels?)\b/u.test(text);
+  return inspectionKind(clause) === "visual";
 }
 
 export function analyzeRequirements(clauses: string[]): Requirement[] {
@@ -27,7 +52,8 @@ export function analyzeRequirements(clauses: string[]): Requirement[] {
     const key = normalized.toLowerCase();
     const adapter = criterionKind(clause);
     const row: Requirement = { index, adapter, mandatory: true, issues: [] };
-    if (needsVisualInspection(clause)) row.issues.push("A reviewer must inspect the visual evidence.");
+    const inspection = inspectionKind(clause);
+    if (inspection) row.issues.push("A reviewer must inspect the " + inspection + " evidence.");
     if (seen.has(key)) row.issues.push("Duplicates an earlier criterion.");
     seen.set(key, row);
     if (/\b(?:good|nice|robust|seamless|high[- ]quality|production[- ]ready|as needed)\b/u.test(key))

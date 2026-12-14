@@ -22,10 +22,8 @@ export function network(): CircuitNetwork {
 }
 
 /** Only the explicit V24 routes can select the second realm. No caller-supplied path or RPC. */
-export async function withOnyxV24(handler: () => Promise<Response>) {
+export async function inOnyxV24<T>(handler: () => Promise<T>, disabled: () => T): Promise<T> {
   const net = configuredNetwork();
-  const disabled = () => Response.json({ error: "This deployment does not support the Onyx V24 realm." },
-    { status: 503, headers: { "Cache-Control": "no-store" } });
   if (process.env.RUBRIC_CHAIN_ID !== "onyx-1" || ![legacyRealm, onyxV24Realm].includes(net.realm) ||
       net.explorer.replace(/\/$/, "") !== "https://onyx.testnets.gno.land") return disabled();
   try {
@@ -34,6 +32,15 @@ export async function withOnyxV24(handler: () => Promise<Response>) {
     return disabled();
   }
   return scopedNetwork.run(Object.freeze({ ...net, realm: onyxV24Realm }), handler);
+}
+
+export function withOnyxV24(handler: () => Promise<Response>) {
+  return inOnyxV24(handler, () => Response.json({ error: "This deployment does not support the Onyx V24 realm." },
+    { status: 503, headers: { "Cache-Control": "no-store" } }));
+}
+
+export function onyxV24Route(handler: (request: Request) => Promise<Response>) {
+  return (request: Request) => withOnyxV24(() => handler(request));
 }
 
 /** Next's after() may invoke this callback outside the route's async context. */

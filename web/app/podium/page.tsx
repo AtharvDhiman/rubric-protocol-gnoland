@@ -1,5 +1,6 @@
 "use client";
 
+import { useRealmPaths } from "@/lib/use-realm-paths";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { DashboardHeader } from "@/components/DashboardHeader";
@@ -14,13 +15,14 @@ type Data = {
 };
 
 export default function Podium() {
+  const { api, prefix } = useRealmPaths();
   const [category, setCategory] = useState("");
   const [data, setData] = useState<Data>();
   const [notice, setNotice] = useState("");
 
   useEffect(() => {
     const controller = new AbortController();
-    requestJson<Data>("/api/v2/podium" + (category ? "?category=" + encodeURIComponent(category) : ""), {
+    requestJson<Data>(api + "/podium" + (category ? "?category=" + encodeURIComponent(category) : ""), {
       signal: controller.signal,
     })
       .then(setData)
@@ -28,7 +30,7 @@ export default function Podium() {
         if (!controller.signal.aborted) setNotice(error.message);
       });
     return () => controller.abort();
-  }, [category]);
+  }, [api, category]);
 
   return (
     <div className="wrap dashboard">
@@ -72,7 +74,7 @@ export default function Podium() {
             {data.entries.map((entry) => (
               <li key={entry.wallet} className="viz-card">
                 <div className="badge-row" style={{ justifyContent: "space-between" }}>
-                  <Link className="artifact-digest" href={`/passport/${entry.wallet}`}>
+                  <Link className="artifact-digest" href={`${prefix}/passport/${entry.wallet}`}>
                     {entry.wallet}
                   </Link>
                   {typeof entry.score === "number" && <span className="pill lime">Score {entry.score}/100</span>}

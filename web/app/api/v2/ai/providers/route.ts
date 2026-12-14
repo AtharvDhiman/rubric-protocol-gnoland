@@ -7,6 +7,7 @@ import { getProviderRegistry, type AIProviderId } from "@/lib/ai/providers";
 import { sharedCircuitBreaker } from "@/lib/ai/resilience";
 import { trustedRulings } from "@/lib/server/verification-policy";
 import { getTask, scope } from "@/lib/server/chain";
+import { verifierResources } from "@/lib/server/realm-context";
 import { readBoundedJson } from "@/lib/server/bounded-json";
 import { mutationError, throttle } from "@/lib/server/request-policy";
 import { currentWalletSession, sessionMutationError } from "@/lib/server/session";
@@ -101,8 +102,9 @@ export async function POST(request: Request) {
         const registry = getProviderRegistry();
         if (providers.some(id => id !== "deterministic" && !registry[id].isConfigured()))
           return reply({ error: "A selected model is not configured." }, 503);
-        if (!(await consumeDailyQuota(key + ":compare:" + session.wallet, 3)) ||
-            !(await consumeDailyQuota(key, dailyLimit)))
+        const quota = verifierResources(key);
+        if (!(await consumeDailyQuota(quota + ":compare:" + session.wallet, 3)) ||
+            !(await consumeDailyQuota(quota, dailyLimit)))
           return reply({ error: "Daily comparison quota exhausted. Deterministic checks remain available." }, 429);
       }
     }

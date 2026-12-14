@@ -10,7 +10,7 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 3
     env:
       WORKER_TOKEN: ${{ secrets.RUBRIC_CRON_SECRET }}
     steps:
@@ -29,8 +29,9 @@ jobs:
           verify_pid=$!
           (
             index=$(curl -fsS --max-time 55 -H "Authorization: Bearer $WORKER_TOKEN" "$origin/api/circuit/monitor?work=index")
-            remaining=$(jq -r '.index.remaining // 0' <<< "$index")
-            if [ "$remaining" -gt 120 ]; then
+            remaining=$(jq -r '[(.index.remaining // 0), (.v24.index.remaining // 0)] | max' <<< "$index")
+            deferred=$(jq -r '.deferred or .v24.deferred' <<< "$index")
+            if [ "$remaining" -gt 120 ] || [ "$deferred" = true ]; then
               echo "Continuing the confirmed block index from its saved checkpoint."
               curl -fsS --max-time 54 -H "Authorization: Bearer $WORKER_TOKEN" "$origin/api/circuit/monitor?work=index" > /dev/null
             fi

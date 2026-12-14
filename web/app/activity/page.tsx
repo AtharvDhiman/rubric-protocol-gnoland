@@ -1,5 +1,6 @@
 "use client";
 
+import { useRealmPaths } from "@/lib/use-realm-paths";
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { DashboardHeader } from "@/components/DashboardHeader";
@@ -9,9 +10,10 @@ import { categories } from "@/lib/hash";
 import { requestJson, useWalletWebSession } from "@/lib/wallet-web";
 
 type Feed = { entries: Notice[]; next: string | null; preferences: ActivityPreferences };
-const path = "/api/v2/activity";
 
 export default function ActivityCenter() {
+  const { api, prefix } = useRealmPaths();
+  const path = api + "/activity";
   const session = useWalletWebSession();
   const { wallet } = session;
   const [snapshot, setSnapshot] = useState<{ wallet: string; feed: Feed } | null>(null);
@@ -40,7 +42,7 @@ export default function ActivityCenter() {
     void update();
     const timer = window.setInterval(update, 90_000);
     return () => { controller.abort(); window.clearInterval(timer); };
-  }, [wallet]);
+  }, [path, wallet]);
 
   async function mutate(payload: unknown, notice: string) {
     if (!wallet || busy) return;
@@ -91,7 +93,7 @@ export default function ActivityCenter() {
     {!wallet ? <section className="panel form">
       <h2>Private notifications</h2>
       <p>Sign in with Adena to read your wallet’s notifications and manage preferences.</p>
-      <Link href="/workbench">Open public Workbench activity</Link>
+      <Link href={prefix + "/workbench"}>Open public Workbench activity</Link>
     </section> : <div className="dash-grid">
       <section className="panel form">
         <h2>Notifications</h2>
@@ -101,7 +103,7 @@ export default function ActivityCenter() {
           {feed.entries.map(entry => <li key={entry.id}>
             <strong>{activityKinds[entry.kind]}</strong> · {entry.read_at ? "Read" : "Unread"}
             <p><time dateTime={new Date(entry.delivered_at).toISOString()}>{new Date(entry.delivered_at).toLocaleString()}</time></p>
-            <Link href={`/circuit?id=${entry.task}`}>View bounty</Link>
+            <Link href={`${prefix}/circuit?id=${entry.task}`}>View bounty</Link>
             {!entry.read_at && <button className="button outline" type="button" disabled={busy}
               onClick={() => void mutate({ action: "read", id: entry.id }, "Notification marked read.")}>Mark read</button>}
           </li>)}

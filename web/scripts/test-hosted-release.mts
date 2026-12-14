@@ -20,6 +20,13 @@ const privateReads = ["/api/v2/activity", "/api/v2/teams", "/api/v2/runs?id=" + 
 const pages = ["/", "/workbench", "/garage", "/evidence", "/workflows", "/activity", "/teams", "/telemetry",
   "/podium", "/developers", "/pit-wall", "/proof", "/proof/" + proofId, "/v24/circuit?view=create", "/v24/proof"];
 
+const v24Proof = onyxProofs.find(item => item.version === "V24" && item.status === "SETTLED")!;
+const v24Tools = ["workflows", "teams", "workbench", "activity", "verifiers", "podium", "developers",
+  "garage", "safety-car", "evidence", "telemetry", "pit-wall"];
+pages.push(...v24Tools.map(name => "/v24/" + name));
+privateReads.push(...privateReads.map(path => path.replace("/api/v2/", "/api/v24/")));
+publicReads.push(...publicReads.map(path => path.replace("/api/v2/", "/api/v24/")));
+
 const headers = { Origin: origin, "Content-Type": "application/json" };
 const response = await fetch(origin + "/api/circuit/health", { signal: AbortSignal.timeout(20000) });
 const health = await response.json();
@@ -45,6 +52,19 @@ assert.equal(candidate.database, "connected");
 assert.equal(v24.network.realm, onyxV24Realm);
 assert.equal(original.network.realm, health.realm);
 assert.equal(v24.config.verifier, original.config.verifier);
+const v24Capabilities = await scoped("/api/v24/workflows");
+assert.equal(v24Capabilities.network.realm, onyxV24Realm);
+assert.equal(v24Capabilities.version, "rubric-workflow-v1");
+assert.equal(v24Capabilities.quorumCapability, "rubric-quorum-v1");
+const paid = parseBundle((await scoped("/api/v24/proof?id=" + v24Proof.id)).proof);
+assert.ok(paid && paid.network.realm === onyxV24Realm && paid.task.worker);
+const passport = await scoped("/api/v24/passport?wallet=" + paid.task.worker);
+assert.equal(passport.passport.realm, onyxV24Realm);
+assert.equal(passport.passport.wallet, paid.task.worker);
+pages.push("/v24/passport/" + paid.task.worker);
+const badge = await fetch(origin + "/api/v24/proof-badge?id=" + paid.task.id, { signal: AbortSignal.timeout(30000) });
+assert.equal(badge.status, 200);
+assert.match(badge.headers.get("content-type") ?? "", /image\/png/);
 console.log("PASS live V24 and original Onyx network isolation");
 const quorum = await fetch(origin + "/api/v2/quorum", { signal: AbortSignal.timeout(20000) }).then(r => r.json());
 assert.equal(quorum.network.realm, health.realm);
@@ -77,6 +97,13 @@ for (const [engine, width] of [[chromium, 1440], [firefox, 390]] as const) {
       assert.equal(result?.status(), 200, path);
       await page.locator("h1").first().waitFor();
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), path + " horizontal overflow");
+      if (path.startsWith("/v24/")) {
+        const exits = await page.locator("header.topbar a, footer.site-footer a").evaluateAll(links =>
+          links.map(a => a.getAttribute("href") ?? "").filter(h => h.startsWith("/") && h !== "/" && !h.startsWith("/v24/")));
+        assert.deepEqual(exits, [], path + " crossed into legacy navigation");
+      }
+      if (path === "/v24/workflows") await page.getByRole("heading", { name: "Fund a workflow" }).waitFor();
+      if (path === "/v24/circuit?view=create") await page.locator('main a[href="/v24/workflows"]').first().waitFor();
       if (path === "/proof" || path === "/v24/proof") {
         const archive = page.locator("#onyx");
         await archive.getByRole("heading", { name: "Onyx testnet proofs" }).waitFor();
@@ -104,27 +131,38 @@ for (const [engine, width] of [[chromium, 1440], [firefox, 390]] as const) {
       const key = secp256k1.utils.randomSecretKey();
       const pub = secp256k1.getPublicKey(key);
       const wallet = bech32.encode("g", bech32.toWords(ripemd160(sha256(pub))));
-      const api = origin + "/api/v2/session";
-      const challenge = await (await context.request.post(api, { headers, data: { action: "challenge", wallet } })).json();
-      const signed = signDoc(health.network, origin, wallet, challenge.data, challenge.purpose);
-      const proof = {
-        signed, signature: {
-          pubKey: { typeUrl: "/tm.PubKeySecp256k1", value: base64.encode(pub) },
-          signature: base64.encode(secp256k1.sign(canonicalBytes(signed), key)),
-        },
-      };
-      const data = { action: "sign-in", wallet, nonce: challenge.nonce, expires: challenge.expires, proof };
-      assert.equal((await context.request.post(api, { headers, data })).status(), 200);
-      try {
+      async function login(prefix: string, realm: string, suffix: string) {
+        const api = origin + prefix + "/session";
+        const challenge = await (await context.request.post(api, { headers, data: { action: "challenge", wallet } })).json();
+        assert.ok(challenge.data.includes("Realm " + realm + " |"));
+        const signed = signDoc(health.network, origin, wallet, challenge.data, challenge.purpose);
+        const proof = {
+          signed, signature: {
+            pubKey: { typeUrl: "/tm.PubKeySecp256k1", value: base64.encode(pub) },
+            signature: base64.encode(secp256k1.sign(canonicalBytes(signed), key)),
+          },
+        };
+        const data = { action: "sign-in", wallet, nonce: challenge.nonce, expires: challenge.expires, proof };
+        assert.equal((await context.request.post(api, { headers, data })).status(), 200);
         assert.equal((await context.request.post(api, { headers, data })).status(), 403);
-        const cookie = (await context.cookies()).find(entry => entry.name === "__Host-rubric_session");
+        const cookie = (await context.cookies()).find(entry => entry.name === "__Host-rubric_session" + suffix);
         assert.ok(cookie?.secure && cookie.httpOnly && cookie.sameSite === "Strict");
-        assert.equal((await context.request.get(origin + "/api/v2/activity")).status(), 200);
-        assert.equal((await context.request.get(origin + "/api/v2/runs?id=" + proofId)).status(), 404);
-      } finally {
-        assert.equal((await context.request.post(api, { headers, data: { action: "sign-out" } })).status(), 200);
+        assert.equal((await context.request.get(origin + prefix + "/activity")).status(), 200);
+        assert.equal((await context.request.get(origin + prefix + "/runs?id=" + proofId)).status(), 404);
       }
-      assert.equal((await context.request.get(origin + "/api/v2/activity")).status(), 401);
+      async function logout(prefix: string) {
+        const res = await context.request.post(origin + prefix + "/session", { headers, data: { action: "sign-out" } });
+        assert.equal(res.status(), 200);
+        assert.equal((await context.request.get(origin + prefix + "/activity")).status(), 401);
+      }
+      try {
+        await login("/api/v2", health.realm, "");
+        assert.equal((await context.request.get(origin + "/api/v24/activity")).status(), 401);
+        try { await login("/api/v24", onyxV24Realm, "_v24"); }
+        finally { await logout("/api/v24"); }
+        assert.equal((await context.request.get(origin + "/api/v2/activity")).status(), 200);
+      } finally { await logout("/api/v2"); }
+      console.log("PASS isolated V1 and V24 web sessions and replay rejection");
     }
     console.log(`PASS live ${engine.name()} at ${width}px, public API, hosted routes and private access checks`);
   } finally {

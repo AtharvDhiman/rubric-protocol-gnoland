@@ -882,38 +882,45 @@ export function saveSnapshotProgress(scope: string, count: number) {
     WHERE task_snapshot.initialized_count < excluded.initialized_count`, scope, count);
 }
 
-export async function indexAnalytics(scope: string, feeBps: number) {
+export async function indexAnalytics(scope: string, feeBps: number, cohort?: { category?: string }) {
+  const filter = cohort?.category ? " AND category=?" : "";
+  const args = cohort?.category ? [scope, cohort.category] : [scope];
+  // Telemetry samples must belong to the selected task index before the 100-event cap.
+  // The circuit overview also reports receipt pairs while its task index is catching up.
+  const taskJoin = cohort ? "JOIN task_index t ON t.scope=r.scope AND t.id=r.task" : "";
   const projection = await first<{
     total:number; volume:number; returned:number; fees:number; posters:number; workers:number;
     ai:number; humans:number; expired:number; cancelled:number; decided:number; paid_count:number; confidence:number|null;
   }>(`SELECT COUNT(*) AS total, COALESCE(SUM(amount),0) AS volume,
     COALESCE(SUM(CASE WHEN state='REFUNDED' THEN amount ELSE 0 END),0) AS returned,
-    COALESCE(SUM(CASE WHEN state='SETTLED' THEN (amount * ?) / 10000 ELSE 0 END),0) AS fees,
+    COALESCE(SUM(CASE WHEN state='SETTLED' THEN (amount * CAST(? AS BIGINT)) / 10000 ELSE 0 END),0) AS fees,
     COUNT(DISTINCT poster) AS posters, COUNT(DISTINCT NULLIF(worker,'')) AS workers,
     COUNT(CASE WHEN method='ai' THEN 1 END) AS ai, COUNT(CASE WHEN method='human' THEN 1 END) AS humans,
     COUNT(CASE WHEN method='expiry' THEN 1 END) AS expired,
     COUNT(CASE WHEN method='cancel' THEN 1 END) AS cancelled,
     COUNT(CASE WHEN verdict_hash<>'' THEN 1 END) AS decided,
     COUNT(CASE WHEN state='SETTLED' THEN 1 END) AS paid_count,
-    AVG(CASE WHEN method='ai' THEN confidence END) AS confidence FROM task_index WHERE scope=?`, feeBps, scope);
+    AVG(CASE WHEN method='ai' THEN confidence END) AS confidence FROM task_index WHERE scope=?${filter}`, feeBps, ...args);
   if (!projection) throw new Error("Task projection unavailable.");
   const [buckets, timing, settlement] = await Promise.all([
     rows<{label:string; count:number}>(`SELECT COALESCE(category,'Uncategorized') AS label,COUNT(*) AS count
-      FROM task_index WHERE scope=? GROUP BY COALESCE(category,'Uncategorized')`, scope),
+      FROM task_index WHERE scope=?${filter} GROUP BY COALESCE(category,'Uncategorized')`, ...args),
     first<{samples:number; mean_ms:number|null}>(`WITH recent_verdicts AS (
-      SELECT task,MIN(time) AS time FROM receipts WHERE scope=? AND method IN ('ProposeVerdict','RecordVerdict')
-      GROUP BY task ORDER BY MAX(height) DESC LIMIT 100
+      SELECT r.task,MIN(r.time) AS time FROM receipts r ${taskJoin}
+      WHERE r.scope=? AND r.method IN ('ProposeVerdict','RecordVerdict')${filter}
+      GROUP BY r.task ORDER BY MAX(r.height) DESC,r.task DESC LIMIT 100
     )
     SELECT COUNT(*) AS samples, AVG(v.time-s.time) AS mean_ms
     FROM recent_verdicts v JOIN receipts s ON s.scope=? AND s.task=v.task AND s.method='SubmitWork'
-    WHERE v.time>=s.time`, scope, scope),
+    WHERE v.time>=s.time`, ...args, scope),
     first<{samples:number; mean_ms:number|null}>(`WITH recent_settlements AS (
-      SELECT task,time FROM receipts WHERE scope=? AND method IN ('RecordVerdict','Reclaim','CancelBounty')
-      ORDER BY height DESC LIMIT 100
+      SELECT r.task,r.time FROM receipts r ${taskJoin}
+      WHERE r.scope=? AND r.method IN ('RecordVerdict','Reclaim','CancelBounty')${filter}
+      ORDER BY r.height DESC,r.task DESC LIMIT 100
     )
     SELECT COUNT(*) AS samples, AVG(r.time-s.time) AS mean_ms
     FROM recent_settlements r JOIN receipts s ON s.scope=? AND s.task=r.task AND s.method='Seal'
-    WHERE r.time>=s.time`, scope, scope),
+    WHERE r.time>=s.time`, ...args, scope),
   ]);
   const numberFields = Object.fromEntries(Object.entries(projection).map(([key,value])=>[key,Number(value)])) as typeof projection;
   return {...numberFields, confidence: projection.confidence == null ? null : Math.round(Number(projection.confidence)),

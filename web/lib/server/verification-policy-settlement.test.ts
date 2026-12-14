@@ -8,6 +8,7 @@ import { chainHead, chainTime, getSettings, getTask, isReviewer, network, scope,
 import { keyAddress, signingKey, verifierConfigured } from "./gnokey";
 import { chainProof } from "./proof";
 import { capture } from "./receipts";
+import { runVerification } from "./verification-policy";
 import { dbRun, indexAnalytics, jobStatus, judgeAttempt, readEvidence, saveAttempt, saveEvidence } from "./storage";
 import { authorized, verify } from "./verify";
 
@@ -220,6 +221,26 @@ describe("Settlement queue with an in-memory database and isolated signer", () =
     await saveEvidence(key, target.id, "verdict", pending.hash, report);
     await verify(target.id);
     expect(signSettlement).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["RELEASE", "invented excerpt", ""])("rechecks a saved semantic excerpt against the committed text: %j", async evidence => {
+    const task = await fixture(semantic);
+    const { published } = await runVerification(semantic, { content: "RELEASE", workerAddress: task.worker }, {
+      ask: async () => ({ kind: "ok", value: {
+        approved: true, confidence: 100, summary: "Release noted.",
+        clauses: [{ index: 0, passed: true, reason: "The release is documented.", evidence: "RELEASE" }],
+      } }),
+    });
+    Object.assign(published.trace!, { scope: key, bounty: task.id });
+    published.clauses[0].evidence = evidence;
+    published.criteria![0].evidence = evidence;
+    const hash = hashVerdictHex(published);
+    await saveEvidence(key, task.id, "verdict", hash, published);
+    await saveAttempt(key, task.id, "Awaiting signature", 0, {
+      method: "RecordVerdict", hash, args: [task.id, task.submissionHash, hash, "true", "100"],
+    });
+    await verify(task.id);
+    expect(signSettlement).toHaveBeenCalledTimes(evidence === "RELEASE" ? 1 : 0);
   });
 
   it("preserves the original assessment when the authorized signer temporarily goes offline", async () => {

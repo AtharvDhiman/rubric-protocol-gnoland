@@ -1,6 +1,28 @@
 # Public API and SDK
 
-The active deployment uses Onyx. Reads need no wallet. Writes publish supporting evidence after the matching commitment appears on-chain. Adena or the authorized verifier signs the actual realm transaction.
+The active deployment uses Onyx. Public bounty reads require no wallet. Private activity and writes to a wallet profile require an authenticated web session. Evidence publishing checks commitments on-chain. A web session cannot authorize an escrow transfer.
+
+## Selecting an Onyx realm
+
+Unversioned routes serve the original deployment. On the hosted site the V24 endpoints use a fixed Onyx realm and reject unsupported configurations with HTTP 503. No URL parameter selects an RPC or changes the configured realm.
+
+| Original path | V24 path |
+| --- | --- |
+| /api/circuit and /api/circuit/health | /api/v24/circuit and /api/v24/circuit/health |
+| /api/proof | /api/v24/proof |
+| /api/v2/ followed by a resource listed below | /api/v24/ followed by the same resource |
+
+Shared resource names include workflows, quorum, verifiers, agents, agents/jobs, session, activity, teams, passport, podium, proof-badge, recommendations, risk, metrics, runs, ai/providers, evidence/manifests, audit, vision, github/subscriptions and github/events. Public issue import and rubric drafting continue to use their original URLs. Sign in separately for each realm. In production the V24 browser cookie is `__Host-rubric_session_v24`. Sign-out affects only that realm.
+
+In TypeScript use `new RubricClient(origin, fetch, { version: "V24" })`. In [Python](sdk/python/README.md) use `RubricClient(origin, version="V24")`. Omitting the option preserves the original endpoints. Add `--v24` to the agent preparation, pipeline, discovery or verifier CLI commands for V24. The verifier also checks its independently configured network and realm. The flag never enables voting. Public GitHub subscriptions share the repository allowlist. Supported events are issues, pull_request and workflow_run. Subscription owners can pause notifications or select individual event types. Configure a distinct `RUBRIC_GITHUB_WEBHOOK_SECRET_V24` for deliveries to /api/v24/github/events. The endpoint rejects a missing secret or one reused from the original webhook. Public snapshots and subscription management work independently of webhook configuration.
+
+## Running the Onyx monitor
+
+Authenticated GET /api/circuit/monitor?work=index advances receipt checkpoints without running the verifier. Use the existing scheduler credential only on the server. Hosted Onyx with the original pinned realm enables V24 indexing by default. `RUBRIC_MONITOR_V24` accepts off, index or both. Only both enables scheduled V24 verification retries. The work query can narrow the enabled operations. A verifier and its daily provider budget are shared across the two queues. Jobs and evidence remain separate.
+
+The original response stays at the top level. A secondary run adds a v24 object. Look at index.remaining and deferred for each realm. HTTP 503 can indicate a partial failure. Resume from the durable checkpoints after the service recovers. A receipt checkpoint measures indexed blocks. A verifier heartbeat records queue health separately.
+
+## Original endpoints
 
 | Request | Result |
 | --- | --- |

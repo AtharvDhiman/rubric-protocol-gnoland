@@ -1,5 +1,5 @@
 import { hashSubmissionHex } from "./hash";
-import { needsVisualInspection } from "./requirement-analysis";
+import { inspectionKind } from "./requirement-analysis";
 /**
  * The judge.
  *
@@ -336,9 +336,21 @@ export function requiresPromptReview(rubric: RubricInput, content: string) {
 export function inputReviewReason(rubric: RubricInput, content: string) {
   if (requiresPromptReview(rubric, content))
     return "The submission or rubric triggered a security check and requires independent review.";
-  const visual = rubric.clauses.findIndex(needsVisualInspection);
-  if (visual >= 0)
-    return `Criterion ${visual + 1} requires visual inspection. A reviewer must check the original evidence before settlement.`;
+  for (const [index, clause] of rubric.clauses.entries()) {
+    const inspection = inspectionKind(clause);
+    if (inspection)
+      return `Criterion ${index + 1} requires ${inspection} inspection. A reviewer must check the original evidence before settlement.`;
+  }
+}
+
+const hasVisibleText = (text: string) => Boolean(text.replace(/\p{Cf}/gu, "").trim());
+
+// Use the same quote check for initial decisions, corroboration and retries.
+// An absent criterion can fail without a quote. Fabricated quotes never count.
+export function groundedRuling(clause: ClauseRuling, content: string, requireExcerpt: boolean) {
+  const quote = clause.evidence;
+  if (!quote) return !requireExcerpt || !clause.passed;
+  return typeof quote === "string" && hasVisibleText(quote) && content.includes(quote);
 }
 
 // ---------------------------------------------------------------------------
@@ -395,8 +407,10 @@ export function applyVerdictGuards(
 
   // The confidence gate. Applies to approvals and rejections alike - a
   // low-confidence refund is just as wrong as a low-confidence payout.
-  if (!payload.summary.trim() || payload.clauses.some(c => !c.reason.trim() ||
+  if (!hasVisibleText(payload.summary) || payload.clauses.some(c => !hasVisibleText(c.reason) ||
+      (c.evidence && !hasVisibleText(c.evidence)) ||
       c.status === "uncertain" || (c.status !== undefined && (c.status === "pass") !== c.passed) ||
+      (c.passed && c.missing?.trim() && !/^(?:none|n\/?a|nothing|not applicable)\.?$/iu.test(c.missing.trim())) ||
       (c.confidence !== undefined && c.confidence < threshold))) {
     return { outcome: "needs_manual_review", heldReason: "A criterion lacked a confident, consistent explanation." };
   }
@@ -791,7 +805,7 @@ export async function runVerdict(
   const payload = {...raw,clauses,approved};
   const uncertain = clauses.some(clause =>
     clause.status === "uncertain" || (clause.status !== undefined && (clause.status === "pass") !== clause.passed) ||
-    (!options.trustedCriteria?.has(clause.index) && clause.evidence && !submission.content.includes(clause.evidence)) ||
+    (!deterministic[clause.index] && !groundedRuling(clause, submission.content, Boolean(options.requireGrounding))) ||
     (clause.confidence !== undefined && clause.confidence < threshold) ||
     (options.requireGrounding && clause.passed && !clause.evidence?.trim())
   );
@@ -806,8 +820,7 @@ export async function runVerdict(
     if (!second || second.kind !== "ok" ||
       applyVerdictGuards(second.value,rubric.clauses.length,threshold).outcome !== decision.outcome ||
       second.value.clauses.some(clause=>payload.clauses.find(item=>item.index===clause.index)?.passed!==clause.passed ||
-        (!deterministic[clause.index] && ((options.requireGrounding && clause.passed && !clause.evidence?.trim()) ||
-          (clause.evidence && !submission.content.includes(clause.evidence)))))) {
+        (!deterministic[clause.index] && !groundedRuling(clause, submission.content, Boolean(options.requireGrounding))))) {
       const held = publishMetadata(finalize(payload,"needs_manual_review","A secondary evaluation could not corroborate the result.",
         answeredBy,rubric),rubric,submission,provider,"model",options.now);
       if (options.deterministicName) held.published.critic = "uncorroborated";

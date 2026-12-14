@@ -1,5 +1,6 @@
 "use client";
 
+import { useRealmPaths } from "@/lib/use-realm-paths";
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { DashboardHeader } from "@/components/DashboardHeader";
@@ -88,6 +89,7 @@ const defaultAgents: PipelineStage[] = [
 ];
 
 export default function PitWall() {
+  const { api, prefix } = useRealmPaths();
   const session = useWalletWebSession();
   const [report, setReport] = useState<{ wallet: string; value: Report } | null>(null);
   const [providers, setProviders] = useState<ProviderHealth[]>([]);
@@ -110,7 +112,7 @@ export default function PitWall() {
         circuitBreakers: BreakerSnapshot[];
         telemetry: TelemetryRow[];
         limits: { freeTierNote: string };
-      }>("/api/v2/ai/providers");
+      }>(api + "/ai/providers");
       setProviders(res.providers);
       setBreakers(res.circuitBreakers);
       setTelemetry(res.telemetry);
@@ -127,7 +129,7 @@ export default function PitWall() {
       circuitBreakers: BreakerSnapshot[];
       telemetry: TelemetryRow[];
       limits: { freeTierNote: string };
-    }>("/api/v2/ai/providers", { signal: controller.signal })
+    }>(api + "/ai/providers", { signal: controller.signal })
       .then((res) => {
         setProviders(res.providers);
         setBreakers(res.circuitBreakers);
@@ -136,7 +138,7 @@ export default function PitWall() {
       })
       .catch(() => undefined);
     return () => controller.abort();
-  }, []);
+  }, [api]);
 
   async function load(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -151,7 +153,7 @@ export default function PitWall() {
     setReport(null);
     setMessage("");
     try {
-      setReport({ wallet, value: await requestJson<Report>("/api/v2/runs?id=" + id) });
+      setReport({ wallet, value: await requestJson<Report>(api + "/runs?id=" + id) });
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Could not load runs.");
     } finally {
@@ -193,7 +195,7 @@ export default function PitWall() {
             providers: selectedProviders,
             consent,
           };
-      const res = await requestJson<{ report: ComparisonReport }>("/api/v2/ai/providers", { payload });
+      const res = await requestJson<{ report: ComparisonReport }>(api + "/ai/providers", { payload });
       setComparison(res.report);
       await refreshProviders();
     } catch (err) {
@@ -348,7 +350,7 @@ export default function PitWall() {
               )}
             </>
           )}
-          <Link href="/proof">Browse public proofs</Link>
+          <Link href={prefix + "/proof"}>Browse public proofs</Link>
         </section>
 
         <section className="panel form">

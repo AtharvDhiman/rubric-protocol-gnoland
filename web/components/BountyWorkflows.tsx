@@ -1,5 +1,8 @@
 "use client";
 
+import { useRealmPaths } from "@/lib/use-realm-paths";
+import { assertRouteNetwork } from "@/lib/realm-paths";
+import { onyxV24Realm } from "@/lib/onyx-v24";
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { callRealm, connectWallet, validGnoAddress } from "@/lib/adena";
@@ -21,10 +24,11 @@ type State = {
   quorumCapability?: string | null;
   quorum?: VerifierQuorum | null;
 };
-const endpoint = "/api/v2/workflows";
 const timestamp = (seconds: number) => seconds ? new Date(seconds * 1000).toLocaleString() : "Awaiting chain state";
 
 export function BountyWorkflows({ initialId }: { initialId: string }) {
+  const { api, prefix, circuitApi, v24 } = useRealmPaths();
+  const endpoint = api + "/workflows";
   const [id, setId] = useState(initialId);
   const [state, setState] = useState<State | null>(null);
   const [address, setAddress] = useState("");
@@ -38,16 +42,21 @@ export function BountyWorkflows({ initialId }: { initialId: string }) {
     const query = new URLSearchParams();
     if (ref) query.set(project ? "project" : "id", ref);
     if (viewer) query.set("viewer", viewer);
-    setState(await requestJson<State>(endpoint + "?" + query));
+    const result = await requestJson<State>(endpoint + "?" + query);
+    assertRouteNetwork(result.network, v24);
+    setState(result);
   }
 
   useEffect(() => {
     const controller = new AbortController();
     requestJson<State>(initialId ? endpoint + "?id=" + initialId : endpoint, { signal: controller.signal })
-      .then(setState)
+      .then(result => {
+        assertRouteNetwork(result.network, v24);
+        if (!controller.signal.aborted) setState(result);
+      })
       .catch(error => { if (!controller.signal.aborted) setNotice(error.message); });
     return () => controller.abort();
-  }, [initialId]);
+  }, [initialId, endpoint, v24]);
 
   async function run(operation: () => Promise<void>) {
     if (busy) return;
@@ -76,7 +85,7 @@ export function BountyWorkflows({ initialId }: { initialId: string }) {
     setNotice(`Transaction ${tx} sent. Check the updated bounty state before signing again.`);
     if (method === "SubmitRevision" || method === "RevealPanelVote") {
       try {
-        await publishCircuit(method === "SubmitRevision"
+        await publishCircuit(circuitApi, method === "SubmitRevision"
           ? { action: "submission", id: task.id, value: evidence, tx }
           : { action: "receipt", id: task.id, tx });
       } catch {
@@ -110,7 +119,7 @@ export function BountyWorkflows({ initialId }: { initialId: string }) {
       if (type === "recover") {
         await requestJson(endpoint, { payload: { id: task.id, content: text } });
         if (hashSubmissionHex(text) === task.submissionHash)
-          await publishCircuit({ action: "submission", id: task.id, value: text });
+          await publishCircuit(circuitApi, { action: "submission", id: task.id, value: text });
         setNotice("Published evidence matching the chain commitment.");
         return;
       }
@@ -202,7 +211,7 @@ export function BountyWorkflows({ initialId }: { initialId: string }) {
         ]);
       }
       try {
-        await requestJson("/api/v2/quorum", { payload: { assessment, tx } });
+        await requestJson(api + "/quorum", { payload: { assessment, tx } });
         setNotice("The report matches the on-chain vote and has been published.");
       } catch (error) {
         if (!tx) throw error;
@@ -226,7 +235,10 @@ export function BountyWorkflows({ initialId }: { initialId: string }) {
     {state && !state.version && <section className="panel form">
       <h2>Workflows require the versioned realm</h2>
       <p>The configured {state.network.chainId} realm supports the standard bounty flow.</p>
-      <Link href="/circuit" className="button primary">Open live bounties</Link>
+      {!v24 && state.network.chainId === "onyx-1" && state.network.realm + "/v24" === onyxV24Realm && (
+        <Link href="/v24/workflows" className="button primary">Open Onyx V24 workflows</Link>
+      )}
+      <Link href={prefix + "/circuit"} className="button primary">Open live bounties</Link>
     </section>}
     {state?.version && <div className="dash-grid">
       <div className="form">
@@ -237,7 +249,7 @@ export function BountyWorkflows({ initialId }: { initialId: string }) {
             setOpened({ id: ref, project });
             void refresh(ref, project).then(() => setNotice(message))
               .catch(error => setNotice(`${message} ${error.message}`));
-          }} /> : <section className="panel form"><h2>Fund a workflow</h2><p>Connect Adena on a writable candidate realm to approve escrow.</p></section>}
+          }} /> : <section className="panel form"><h2>Fund a workflow</h2><p>{live ? "Connect Adena to create a project, assign contributors or fund a bounty." : "Funding is unavailable on this read-only realm."}</p></section>}
         <section className="panel form">
           <h2>Look up a project or bounty</h2>
           <form className="form" onSubmit={e => load(e, false)}>
@@ -264,14 +276,14 @@ export function BountyWorkflows({ initialId }: { initialId: string }) {
             }))}
           />
           <ol>{state.project.milestones.map(part => <li key={part.id}>
-            <Link href={`/circuit?id=${part.id}`}>{part.status} · {gnot(part.amount)} GNOT</Link>
+            <Link href={`${prefix}/circuit?id=${part.id}`}>{part.status} · {gnot(part.amount)} GNOT</Link>
             <p>Due {timestamp(part.deadline)}</p>
           </li>)}</ol>
         </section>}
         {task && <section className="panel form">
           <h2>{workflow ? "Bounty workflow" : "Bounty"}</h2>
           <p>{task.status} · {gnot(task.amount)} GNOT · Due {timestamp(task.deadline)}</p>
-          <Link href={`/circuit?id=${task.id}`}>Open standard evidence and settlement controls</Link>
+          <Link href={`${prefix}/circuit?id=${task.id}`}>Open standard evidence and settlement controls</Link>
           {quorum && <section className="form">
             <h3>Verifier quorum</h3>
             <QuorumProgressViz
@@ -284,14 +296,14 @@ export function BountyWorkflows({ initialId }: { initialId: string }) {
             <ul>{quorum.members.map(wallet => {
               const verdict = quorum.votes.find(vote => vote.verifier === wallet);
               return <li key={wallet} className="artifact-digest">
-                <Link href={`/api/v2/quorum?wallet=${wallet}`}>{wallet}</Link> · {verdict ? verdict.approved ? "Approved" : "Rejected" : "Awaiting vote"}
+                <Link href={`${api}/quorum?wallet=${wallet}`}>{wallet}</Link> · {verdict ? verdict.approved ? "Approved" : "Rejected" : "Awaiting vote"}
               </li>;
             })}</ul>
-            <Link href={`/api/v2/quorum?id=${task.id}`}>Read committed verifier evidence</Link>
+            <Link href={`${api}/quorum?id=${task.id}`}>Read committed verifier evidence</Link>
             {quorum.referable && live && address && <button className="button outline" type="button" disabled={busy}
               onClick={() => void run(async () => {
                 const tx = await callRealm(state.network, address, "ReferVerifierQuorum", [task.id]);
-                if (tx) await publishCircuit({ action: "receipt", id: task.id, tx });
+                if (tx) await publishCircuit(circuitApi, { action: "receipt", id: task.id, tx });
                 await refresh(task.id, false);
               })}>Refer to independent review</button>}
             {live && quorum.members.includes(address) && task.status === "SUBMITTED" &&
@@ -310,10 +322,10 @@ export function BountyWorkflows({ initialId }: { initialId: string }) {
           {workflow && <>
             <h3>{workflow.mode === "team" ? "Team escrow" : "Participation"}</h3>
             <p>{workflow.mode}</p>
-            {workflow.selected && <p><Link href={`/passport/${workflow.selected}`}>{workflow.selected}</Link> ·
+            {workflow.selected && <p><Link href={`${prefix}/passport/${workflow.selected}`}>{workflow.selected}</Link> ·
               {workflow.accepted ? " accepted" : " awaiting acceptance"} until {timestamp(workflow.reservedUntil)}</p>}
             {workflow.applications.length > 0 && <ul className="form">{workflow.applications.map(app => <li key={app.wallet}>
-              <Link href={`/passport/${app.wallet}`}>{app.wallet}</Link> · {app.status}
+              <Link href={`${prefix}/passport/${app.wallet}`}>{app.wallet}</Link> · {app.status}
               <button className="button outline" type="button" onClick={() => evidence(app.proposal)} disabled={busy}>Read proposal</button>
               {open && address && app.status === "pending" && (poster || app.wallet === address) &&
                 !(reserved && workflow.selected === app.wallet) && <button className="button outline" type="button"
@@ -340,7 +352,7 @@ export function BountyWorkflows({ initialId }: { initialId: string }) {
             {workflow.shares.length > 0 && <>
               <p>All invited contributors must accept their sealed shares before the lead can submit.</p>
               <ul>{workflow.shares.map(share => <li key={share.wallet}>
-                <Link href={`/passport/${share.wallet}`}>{share.wallet}</Link> · {gnot(share.amount)} GNOT ·
+                <Link href={`${prefix}/passport/${share.wallet}`}>{share.wallet}</Link> · {gnot(share.amount)} GNOT ·
                 {workflow.teamAccepted.includes(share.wallet) ? " accepted" : " awaiting consent"}
               </li>)}</ul>
               {open && workflow.shares.some(share => share.wallet === address) &&
@@ -385,7 +397,7 @@ export function BountyWorkflows({ initialId }: { initialId: string }) {
           {panel && <>
             <h3>Stewards Room</h3>
             <p>{panel.quorum} votes required · Commit until {timestamp(panel.commitUntil)} · Reveal until {timestamp(panel.revealUntil)}</p>
-            <ul>{panel.members.map(part => <li key={part.wallet}><Link href={`/passport/${part.wallet}`}>{part.wallet}</Link> ·
+            <ul>{panel.members.map(part => <li key={part.wallet}><Link href={`${prefix}/passport/${part.wallet}`}>{part.wallet}</Link> ·
               {part.revealed ? " revealed" : part.committed ? " committed" : " awaiting commit"}</li>)}</ul>
             {panel.status === "DISPUTED" && member && !member.committed && now < panel.commitUntil &&
               <form className="form" onSubmit={e => panelVote(e, false)}>

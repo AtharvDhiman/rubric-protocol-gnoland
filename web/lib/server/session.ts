@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { cookies } from "next/headers";
 import { sessionProofSchema, sessionPurpose, signDoc, signatureMatches } from "../signed-review";
 import { network, scope } from "./chain";
+import { onyxV24Realm } from "../onyx-v24";
 import { mutationError } from "./request-policy";
 import { claimWalletChallenge, issueWalletChallenge, revokeWalletSession, walletSession } from "./storage";
 
@@ -14,7 +15,10 @@ function security(request: Request) {
   const loopback = /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host) && url.protocol === "http:";
   const origin = process.env.RUBRIC_ORIGIN || (loopback ? `http://${host}` : url.origin);
   const secure = origin.startsWith("https://");
-  const cookie = secure ? "__Host-rubric_session" : "rubric_session";
+  // Each realm has its own challenge, token and sign-out even within a single browser.
+  const net = network();
+  const suffix = net.chainId === "onyx-1" && net.realm === onyxV24Realm ? "_v24" : "";
+  const cookie = (secure ? "__Host-rubric_session" : "rubric_session") + suffix;
   return { origin, secure, cookie };
 }
 

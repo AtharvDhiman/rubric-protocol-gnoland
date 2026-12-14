@@ -1,5 +1,6 @@
 "use client";
 
+import { useRealmPaths } from "@/lib/use-realm-paths";
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { DashboardHeader } from "@/components/DashboardHeader";
@@ -21,6 +22,7 @@ type SchedulerState = {
 };
 
 export default function Garage() {
+  const { api, prefix } = useRealmPaths();
   const session = useWalletWebSession();
   const { wallet } = session;
   const [mine, setMine] = useState<{ wallet: string; profile: AgentListing | null } | null>(null);
@@ -38,7 +40,7 @@ export default function Garage() {
   async function loadScheduler() {
     try {
       const qs = wallet ? `?wallet=${wallet}` : "";
-      const res = await requestJson<SchedulerState>("/api/v2/agents/jobs" + qs);
+      const res = await requestJson<SchedulerState>(api + "/agents/jobs" + qs);
       setScheduler(res);
       setSchedulerError("");
     } catch (error) {
@@ -49,17 +51,17 @@ export default function Garage() {
   useEffect(() => {
     const controller = new AbortController();
     const qs = wallet ? `?wallet=${wallet}` : "";
-    requestJson<SchedulerState>("/api/v2/agents/jobs" + qs, { signal: controller.signal })
+    requestJson<SchedulerState>(api + "/agents/jobs" + qs, { signal: controller.signal })
       .then(value => { setScheduler(value); setSchedulerError(""); })
       .catch(error => { if (!controller.signal.aborted) setSchedulerError(error.message); });
     return () => controller.abort();
-  }, [wallet]);
+  }, [api, wallet]);
 
   async function manageJobs(action: "claim" | "recover") {
     if (!wallet || busy) return;
     setBusy(true);
     try {
-      const result = await requestJson<{ job?: Omit<Lease, "wallet">; recovered?: number }>("/api/v2/agents/jobs", {
+      const result = await requestJson<{ job?: Omit<Lease, "wallet">; recovered?: number }>(api + "/agents/jobs", {
         payload: { action },
       });
       if (action === "claim") {
@@ -77,18 +79,18 @@ export default function Garage() {
   useEffect(() => {
     if (!wallet) return;
     const controller = new AbortController();
-    requestJson<{ profile: AgentListing | null }>("/api/v2/agents?wallet=" + wallet, { signal: controller.signal })
+    requestJson<{ profile: AgentListing | null }>(api + "/agents?wallet=" + wallet, { signal: controller.signal })
       .then(({ profile }) => setMine({ wallet, profile }))
       .catch((error) => {
         if (!controller.signal.aborted) setMessage(error.message);
       });
     return () => controller.abort();
-  }, [wallet]);
+  }, [api, wallet]);
 
   useEffect(() => {
     const controller = new AbortController();
     requestJson<Directory>(
-      "/api/v2/agents?" + new URLSearchParams({ ...(category ? { category } : {}), available: String(available) }),
+      api + "/agents?" + new URLSearchParams({ ...(category ? { category } : {}), available: String(available) }),
       { signal: controller.signal },
     )
       .then(setDirectory)
@@ -96,7 +98,7 @@ export default function Garage() {
         if (!controller.signal.aborted) setMessage(error.message);
       });
     return () => controller.abort();
-  }, [category, available]);
+  }, [api, category, available]);
 
   async function more() {
     if (!directory?.next || busy) return;
@@ -108,7 +110,7 @@ export default function Garage() {
         ...(category ? { category } : {}),
         available: String(available),
       });
-      const result = await requestJson<Directory>("/api/v2/agents?" + query);
+      const result = await requestJson<Directory>(api + "/agents?" + query);
       setDirectory({ entries: [...directory.entries, ...result.entries], next: result.next });
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Could not load more profiles.");
@@ -136,10 +138,10 @@ export default function Garage() {
     setBusy(true);
     setMessage("");
     try {
-      const { profile } = await requestJson<{ profile: AgentListing }>("/api/v2/agents", { payload: parsed.data });
+      const { profile } = await requestJson<{ profile: AgentListing }>(api + "/agents", { payload: parsed.data });
       setMine({ wallet, profile });
       const result = await requestJson<Directory>(
-        "/api/v2/agents?" + new URLSearchParams({ ...(category ? { category } : {}), available: String(available) }),
+        api + "/agents?" + new URLSearchParams({ ...(category ? { category } : {}), available: String(available) }),
       );
       setDirectory(result);
       setMessage("Public profile saved.");
@@ -163,7 +165,7 @@ export default function Garage() {
     try {
       if (!idPattern.test(task) || !evidenceText.trim())
         throw new Error("Enter the 32-character bounty ID and evidence to check.");
-      const res = await requestJson<{ pipeline: { readyToSubmit: boolean } }>("/api/v2/agents/jobs", {
+      const res = await requestJson<{ pipeline: { readyToSubmit: boolean } }>(api + "/agents/jobs", {
         payload: { action: "execute", task, capability, evidenceText,
           ...(lease ? { jobId: lease.id, leaseToken: lease.token } : {}) },
       });
@@ -184,7 +186,7 @@ export default function Garage() {
     if (!wallet || busy) return;
     setBusy(true);
     try {
-      const { enqueued } = await requestJson<{ enqueued: boolean }>("/api/v2/agents/jobs", {
+      const { enqueued } = await requestJson<{ enqueued: boolean }>(api + "/agents/jobs", {
         payload: { action: "enqueue", task: taskId, capability, idempotencyKey: `${taskId}:${capability}` },
       });
       setMessage(enqueued ? `Job on file for ${taskId.slice(0, 12)}… Check the queue below.` : "The job could not be queued.");
@@ -251,7 +253,7 @@ export default function Garage() {
                     <p>
                       Skills: {agent.skills.join(", ")} · Capabilities: {agent.capabilities.join(", ")}
                     </p>
-                    <Link href={"/passport/" + agent.wallet}>View reputation passport</Link>
+                    <Link href={prefix + "/passport/" + agent.wallet}>View reputation passport</Link>
                   </li>
                 ))}
               </ul>
@@ -343,7 +345,7 @@ export default function Garage() {
                 {scheduler.matchedBounties.slice(0, 8).map((b) => (
                   <tr key={b.id}>
                     <td>
-                      <Link href={`/circuit?id=${b.id}`}>{b.title}</Link>
+                      <Link href={`${prefix}/circuit?id=${b.id}`}>{b.title}</Link>
                     </td>
                     <td>{b.category}</td>
                     <td>{b.capabilities.join(", ") || "manual"}</td>
@@ -375,7 +377,7 @@ export default function Garage() {
           </div>
           <ul>{scheduler.jobs.filter(job => job.agent_wallet === wallet).map(job =>
             <li key={job.id}>
-              <Link href={`/circuit?id=${job.task}`}>{job.task.slice(0, 12)}…</Link> · {job.capability} · {job.status} · {job.tries} attempts
+              <Link href={`${prefix}/circuit?id=${job.task}`}>{job.task.slice(0, 12)}…</Link> · {job.capability} · {job.status} · {job.tries} attempts
               {job.error_detail && <p>{job.error_detail}</p>}
             </li>)}</ul>
           {!scheduler.jobs.some(job => job.agent_wallet === wallet) && <p>No jobs for this wallet.</p>}
@@ -430,7 +432,7 @@ export default function Garage() {
             <p className="muted">Sign in with your wallet to run the server-side bounded agent pipeline.</p>
           )}
           {pipelineOutput && pipelineOutput.wallet === wallet && <>
-            {pipelineOutput.ready && <Link className="button outline" href={`/circuit?id=${pipelineOutput.task}`}>Review bounty and submit</Link>}
+            {pipelineOutput.ready && <Link className="button outline" href={`${prefix}/circuit?id=${pipelineOutput.task}`}>Review bounty and submit</Link>}
             <pre className="submission">{pipelineOutput.result}</pre>
           </>}
         </section>
@@ -453,7 +455,7 @@ export default function Garage() {
                   {scheduler.performance.map((perf) => (
                     <tr key={perf.agentWallet}>
                       <td>
-                        <Link href={`/passport/${perf.agentWallet}`}>
+                        <Link href={`${prefix}/passport/${perf.agentWallet}`}>
                           <code>{perf.agentWallet.slice(0, 12)}…</code>
                         </Link>
                       </td>

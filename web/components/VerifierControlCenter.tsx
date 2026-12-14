@@ -1,5 +1,6 @@
 "use client";
 
+import { useRealmPaths } from "@/lib/use-realm-paths";
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { callRealm, UnknownTransactionError } from "@/lib/adena";
@@ -74,6 +75,7 @@ export function VerifierControlCenter() {
 }
 
 function VerifierPanel({ session }: { session: ReturnType<typeof useWalletWebSession> }) {
+  const { api, prefix } = useRealmPaths();
   const { wallet } = session;
   const [data, setData] = useState<Overview | null>(null);
   const [notice, setNotice] = useState("");
@@ -91,7 +93,7 @@ function VerifierPanel({ session }: { session: ReturnType<typeof useWalletWebSes
 
   async function refresh() {
     try {
-      const res = await requestJson<Overview>("/api/v2/verifiers");
+      const res = await requestJson<Overview>(api + "/verifiers");
       setData(res);
     } catch (err) {
       setNotice(err instanceof Error ? err.message : "Verifier network telemetry is unavailable.");
@@ -100,7 +102,7 @@ function VerifierPanel({ session }: { session: ReturnType<typeof useWalletWebSes
 
   useEffect(() => {
     const controller = new AbortController();
-    requestJson<Overview>("/api/v2/verifiers", { signal: controller.signal })
+    requestJson<Overview>(api + "/verifiers", { signal: controller.signal })
       .then(setData)
       .catch((err) => {
         if (!controller.signal.aborted) {
@@ -108,7 +110,7 @@ function VerifierPanel({ session }: { session: ReturnType<typeof useWalletWebSes
         }
       });
     return () => controller.abort();
-  }, []);
+  }, [api]);
 
   async function register(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -131,7 +133,7 @@ function VerifierPanel({ session }: { session: ReturnType<typeof useWalletWebSes
     setBusy(true);
     setNotice("");
     try {
-      await requestJson("/api/v2/verifiers", {
+      await requestJson(api + "/verifiers", {
         payload: {
           action: "register",
           name,
@@ -156,7 +158,7 @@ function VerifierPanel({ session }: { session: ReturnType<typeof useWalletWebSes
     setBusy(true);
     setNotice("");
     try {
-      const res = await requestJson<{ claim: { token: string; tries: number } }>("/api/v2/verifiers", {
+      const res = await requestJson<{ claim: { token: string; tries: number } }>(api + "/verifiers", {
         payload: { action: "claim", taskId },
       });
       setClaims((prev) => ({ ...prev, [taskId]: res.claim }));
@@ -173,7 +175,7 @@ function VerifierPanel({ session }: { session: ReturnType<typeof useWalletWebSes
     if (busy || !writable || !claims[taskId]) return;
     setBusy(true);
     try {
-      await requestJson("/api/v2/verifiers", {
+      await requestJson(api + "/verifiers", {
         payload: { action: "release", taskId, token: claims[taskId].token },
       });
       setNotice("Job lease released.");
@@ -192,7 +194,7 @@ function VerifierPanel({ session }: { session: ReturnType<typeof useWalletWebSes
     setBusy(true);
     setNotice("");
     try {
-      const res = await requestJson<PreparedVote>("/api/v2/verifiers", {
+      const res = await requestJson<PreparedVote>(api + "/verifiers", {
         payload: {
           action: "prepare-vote",
           taskId,
@@ -217,7 +219,7 @@ function VerifierPanel({ session }: { session: ReturnType<typeof useWalletWebSes
 
   async function publishReport(vote: PreparedVote) {
     const { assessment, tx } = vote;
-    const result = await requestJson<{ digest: string; receiptIndexed: boolean }>("/api/v2/quorum", {
+    const result = await requestJson<{ digest: string; receiptIndexed: boolean }>(api + "/quorum", {
       payload: { assessment, tx },
     });
     if (result.digest !== vote.digest) throw new Error("Published digest mismatch. Check the public proof.");
@@ -271,7 +273,7 @@ function VerifierPanel({ session }: { session: ReturnType<typeof useWalletWebSes
     setBusy(true);
     setNotice("");
     try {
-      const res = await requestJson<{ recoveredLeases: number }>("/api/v2/verifiers", {
+      const res = await requestJson<{ recoveredLeases: number }>(api + "/verifiers", {
         payload: { action: "recover-timeouts" },
       });
       setNotice(`Recovered ${res.recoveredLeases} expired verifier job lease(s).`);
@@ -305,7 +307,7 @@ function VerifierPanel({ session }: { session: ReturnType<typeof useWalletWebSes
         </div>
         <p className="muted" style={{ marginTop: 10 }}>
           Each verifier should be operated independently. Sign in with Adena to manage a profile and claim assigned jobs.
-          See the <Link href="/developers">Developer Hub</Link> to run an isolated verifier.
+          See the <Link href={prefix + "/developers"}>Developer Hub</Link> to run an isolated verifier.
         </p>
         {notice && (
           <p className="message" role="status">
@@ -384,7 +386,7 @@ function VerifierPanel({ session }: { session: ReturnType<typeof useWalletWebSes
               <div key={a.taskId} className="viz-card">
                 <div className="badge-row" style={{ justifyContent: "space-between" }}>
                   <strong>
-                    Bounty <Link href={`/proof/${a.taskId}`}>{a.taskId.slice(0, 14)}…</Link>
+                    Bounty <Link href={`${prefix}/proof/${a.taskId}`}>{a.taskId.slice(0, 14)}…</Link>
                   </strong>
                   <span className="pill">
                     Votes cast {a.votesCast}/{a.members.length} {a.referable ? "· Eligible for referral" : ""}
@@ -466,7 +468,7 @@ function VerifierPanel({ session }: { session: ReturnType<typeof useWalletWebSes
                 {data.verifiers.map((v) => (
                   <tr key={v.wallet}>
                     <td>
-                      <Link href={`/passport/${v.wallet}`}>
+                      <Link href={`${prefix}/passport/${v.wallet}`}>
                         <code>{v.wallet.slice(0, 12)}…{v.wallet.slice(-4)}</code>
                       </Link>
                       <div>{v.profile?.name ?? "Unregistered on-chain signer"}</div>
@@ -492,7 +494,7 @@ function VerifierPanel({ session }: { session: ReturnType<typeof useWalletWebSes
                       {v.evidenceRefs.length ? (
                         v.evidenceRefs.slice(0, 3).map((ref) => (
                           <div key={ref.bountyId + ref.txHash}>
-                            <Link href={`/proof/${ref.bountyId}`}>{ref.bountyId.slice(0, 8)}…</Link> (
+                            <Link href={`${prefix}/proof/${ref.bountyId}`}>{ref.bountyId.slice(0, 8)}…</Link> (
                             {ref.approved === null ? "report unavailable" : ref.approved ? "approve" : "reject"})
                           </div>
                         ))

@@ -1,5 +1,7 @@
 "use client";
 
+import { useRealmPaths } from "@/lib/use-realm-paths";
+import { assertRouteNetwork } from "@/lib/realm-paths";
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -12,6 +14,7 @@ import { categories, type Rubric } from "@/lib/hash";
 import { auditDraft, rubricQuality, suggestCriteria, workbenchDraftKey } from "@/lib/workbench";
 
 export default function Workbench() {
+  const { circuitApi, prefix, v24 } = useRealmPaths();
   const router = useRouter();
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState<typeof categories[number]>("Code");
@@ -111,8 +114,9 @@ export default function Workbench() {
     setReading(null);
     setPrevious(null);
     try {
-      const response = await fetch("/api/circuit?id=" + id, { signal: AbortSignal.timeout(12000), cache: "no-store" });
+      const response = await fetch(circuitApi + "?id=" + id, { signal: AbortSignal.timeout(12000), cache: "no-store" });
       const data = await response.json();
+      assertRouteNetwork(data.network, v24);
       const task = taskSchema.safeParse(data.task);
       const evidence = parseRubric(data.task?.rubric);
       if (!response.ok || !task.success || task.data.id !== id || !evidence || !matchesRubric(task.data, evidence))
@@ -178,7 +182,7 @@ export default function Workbench() {
         <label>Optional draft notes, milestones and suggested weights<textarea rows={2} value={optional}
           onChange={e => setOptional(e.target.value)} maxLength={1400} /></label>
         <p>The funded bounty seals the mandatory criteria above. Optional draft notes stay in Workbench.</p>
-        <DraftVersions storageKey="rubric-builder" current={JSON.stringify({ title, category, deliverables, criteria, optional })}
+        <DraftVersions storageKey={"rubric-builder" + prefix} current={JSON.stringify({ title, category, deliverables, criteria, optional })}
           label="Rubric draft" apply={text => {
             const version = JSON.parse(text);
             if (!version || typeof version.title !== "string" || !categories.includes(version.category) ||
@@ -203,8 +207,8 @@ export default function Workbench() {
           const parsed = parseRubric(rubric);
           if (!parsed) return;
           try {
-            sessionStorage.setItem(workbenchDraftKey, JSON.stringify(parsed));
-            router.push("/circuit?view=create");
+            sessionStorage.setItem(workbenchDraftKey + prefix, JSON.stringify(parsed));
+            router.push(prefix + "/circuit?view=create");
           } catch {
             setMessage("Draft transfer is unavailable in this browser. You can copy the criteria into the create form.");
           }
@@ -225,7 +229,7 @@ export default function Workbench() {
           <h3>{sealed.rubric.title}</h3>
           <ol>{sealed.rubric.clauses.map((clause, index) => <li key={index}>{clause}</li>)}</ol>
           <label>Private draft<textarea rows={6} value={draft} onChange={e => setDraft(e.target.value)} maxLength={16000} /></label>
-          <DraftVersions key={sealed.id} storageKey={"work-" + sealed.id} label="Evidence draft" current={draft}
+          <DraftVersions key={sealed.id} storageKey={"work-" + sealed.id + prefix} label="Evidence draft" current={draft}
             apply={text => { setDraft(text.slice(0, 16000)); setPrevious(reading); setReading(auditDraft(sealed.rubric, text.slice(0, 16000))); }} />
           <label>Load a text, JSON or CSV draft from this device<input type="file" accept=".txt,.json,.csv" onChange={async event => {
             const file = event.target.files?.[0];
@@ -240,7 +244,7 @@ export default function Workbench() {
               setLoadStatus("Draft checked locally.");
             } catch (error) { setLoadStatus(error instanceof Error ? error.message : "The file could not be read."); }
           }} /></label>
-          <Link href="/evidence">Inspect document and image attachments in Evidence Lab</Link>
+          <Link href={prefix + "/evidence"}>Inspect document and image attachments in Evidence Lab</Link>
           <button type="button" className="button primary" disabled={!draft.trim()} onClick={() => {
             setPrevious(reading);
             setReading(auditDraft(sealed.rubric, draft));
@@ -254,7 +258,7 @@ export default function Workbench() {
             <button type="button" className="button outline" onClick={exportAudit}>Download audit report</button>
           </>}
           <PrivateDraftReview key={"semantic-" + sealed.id} id={sealed.id} draft={draft} />
-          <Link href={"/circuit?id=" + sealed.id}>Open live bounty</Link>
+          <Link href={prefix + "/circuit?id=" + sealed.id}>Open live bounty</Link>
         </>}
       </section>
     </div>

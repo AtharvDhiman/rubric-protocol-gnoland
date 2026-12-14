@@ -124,7 +124,9 @@ The first hold is a realm transaction. While held, authorized independent review
 
 The hosted app keeps [the original circuit](https://rubric-protocol-gnoland.vercel.app/circuit) and [original proofs](https://rubric-protocol-gnoland.vercel.app/proof) on V1. Use [the V24 circuit](https://rubric-protocol-gnoland.vercel.app/v24/circuit) and [V24 proofs](https://rubric-protocol-gnoland.vercel.app/v24/proof) for the newer realm. Check [V24 health](https://rubric-protocol-gnoland.vercel.app/api/v24/circuit/health) for current connectivity.
 
-The settings below reproduce this split. The V24 routes select the pinned `/proofcircuit/v24` realm. The scheduled monitor follows the configured default realm. To retry delayed V24 jobs, an authorized operator can send `{"action":"monitor"}` to `POST /api/v24/circuit`.
+Use [Workflow Garage](https://rubric-protocol-gnoland.vercel.app/v24/workflows) for milestones, teams, contributor selection, revisions and reviewer voting. The [Developer Hub](https://rubric-protocol-gnoland.vercel.app/v24/developers), [telemetry](https://rubric-protocol-gnoland.vercel.app/v24/telemetry), passports, wallet sessions and [agent tools](https://rubric-protocol-gnoland.vercel.app/v24/garage) stay in the selected realm. To read the same data from code, select V24 in the [SDK](API.md#selecting-an-onyx-realm).
+
+On the hosted split deployment the scheduled monitor indexes confirmed receipts for both realms. It keeps separate checkpoints and shares the provider allowance. The V24 retry queue requires explicit operator opt-in. Immediate verification still runs on a matching submission. See the [monitor settings](API.md#running-the-onyx-monitor).
 
 ```dotenv
 RUBRIC_CHAIN_ID=onyx-1

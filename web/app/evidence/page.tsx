@@ -1,5 +1,6 @@
 "use client";
 
+import { useRealmPaths } from "@/lib/use-realm-paths";
 import { useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { DashboardHeader } from "@/components/DashboardHeader";
@@ -28,6 +29,7 @@ type AvailabilityReport = {
 };
 
 export default function EvidenceLab() {
+  const { api, prefix } = useRealmPaths();
   const session = useWalletWebSession();
   const [report, setReport] = useState<Manifest | null>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -130,7 +132,7 @@ export default function EvidenceLab() {
       let bin = "";
       for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
       const base64Data = btoa(bin);
-      const res = await requestJson<{ vision: { summary?: string } }>("/api/v2/vision", {
+      const res = await requestJson<{ vision: { summary?: string } }>(api + "/vision", {
         payload: { consent: true, mimeType, base64Data },
       });
       setVisionResult(res.vision?.summary ?? JSON.stringify(res.vision));
@@ -162,7 +164,7 @@ export default function EvidenceLab() {
       >
         <div className="actions">
           <WalletWebButton session={session} />
-          <Link className="button outline" href="/workbench">
+          <Link className="button outline" href={prefix + "/workbench"}>
             Open Race Engineer
           </Link>
         </div>
@@ -322,7 +324,7 @@ export default function EvidenceLab() {
   );
 }
 
-const archiveEndpoint = "/api/v2/evidence/manifests";
+
 const byteLength = (data: unknown) => new TextEncoder().encode(JSON.stringify(data)).byteLength;
 
 async function inspectArchive(file: File, task: string): Promise<PortableArchive> {
@@ -343,6 +345,8 @@ async function inspectArchive(file: File, task: string): Promise<PortableArchive
 }
 
 function EvidenceArchive({ report, wallet, pending }: { report: Manifest | null; wallet: string | null; pending: boolean }) {
+  const { api, prefix } = useRealmPaths();
+  const archiveEndpoint = api + "/evidence/manifests";
   const [task, setTask] = useState("");
   const [availability, setAvailability] = useState<AvailabilityReport | null>(null);
   const [archive, setArchive] = useState<PortableArchive | null>(null);
@@ -423,7 +427,7 @@ function EvidenceArchive({ report, wallet, pending }: { report: Manifest | null;
       <p className="muted">{availability.externalReplication.note}</p>
       <a className="button outline" href={url + "&export=1&public=1"} download="rubric-public-archive.json">Export public archive with SHA-256</a>
       {wallet && bounty && <a className="button outline" href={url + "&export=1"} download={`rubric-archive-${task}.json`}>Export permitted records with SHA-256</a>}
-      <small>A digest detects changes to an archive. Use <Link href="/proof">Proof Explorer</Link> to check a settlement.</small>
+      <small>A digest detects changes to an archive. Use <Link href={prefix + "/proof"}>Proof Explorer</Link> to check a settlement.</small>
     </div>}
     {report && <form key={task + report.sha256} className="form" onSubmit={saveReport}>
       <h3>Save a private manifest</h3>

@@ -57,7 +57,7 @@ export async function GET(request: Request) {
       realmStatus(),
       quorumVersion(),
       quorumVoteAnalytics(key, since),
-      indexAnalytics(key, 200),
+      indexAnalytics(key, 200, { category: catParsed.data }),
       advancedAnalyticsSummary(key, since, catParsed.data),
       summarizeProviderTelemetry(key, since),
       agentPerformanceMetrics(key, since),

@@ -1,5 +1,6 @@
 "use client";
 
+import { useRealmPaths } from "@/lib/use-realm-paths";
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { addressPattern, gnot } from "@/lib/circuit";
@@ -9,6 +10,7 @@ import { requestJson } from "@/lib/wallet-web";
 type Recommendation = { id: string; title: string; amount: number; reasons: string[] };
 
 export function WorkbenchActivity() {
+  const { prefix, api } = useRealmPaths();
   const [category, setCategory] = useState("");
   const [phrase, setPhrase] = useState("");
   const [pool, setPool] = useState<Recommendation[] | null>(null);
@@ -26,7 +28,7 @@ export function WorkbenchActivity() {
     setPool(null);
     try {
       const query = new URLSearchParams({ ...(category ? { category } : {}), ...(phrase.trim() ? { q: phrase.trim() } : {}) });
-      const result = await requestJson<{ personalized: boolean; entries: Recommendation[] }>("/api/v2/recommendations?" + query);
+      const result = await requestJson<{ personalized: boolean; entries: Recommendation[] }>(api + "/recommendations?" + query);
       setPool(result.entries);
       setMarketStatus(result.personalized ? "Ranked with your signed-in wallet preferences and eligible history." : "Ranked public bounties with the selected filters.");
     } catch { setMarketStatus("The marketplace is currently unavailable."); }
@@ -41,7 +43,7 @@ export function WorkbenchActivity() {
       if (document.hidden || busy) return;
       busy = true;
       try {
-        const response = await fetch("/api/v2/passport?wallet=" + watching, {
+        const response = await fetch(api + "/passport?wallet=" + watching, {
           signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12000)]),
         });
         const { passport } = await response.json();
@@ -66,7 +68,7 @@ export function WorkbenchActivity() {
       document.removeEventListener("visibilitychange", refresh);
       window.clearInterval(timer);
     };
-  }, [watching]);
+  }, [api, watching]);
 
   return <div className="task-detail">
     <section className="panel form">
@@ -79,17 +81,17 @@ export function WorkbenchActivity() {
         <button className="button outline">Rank open bounties</button>
       </form>
       <p role="status">{marketStatus}</p>
-      <Link href="/garage">Find available agents by category</Link>
+      <Link href={prefix + "/garage"}>Find available agents by category</Link>
       {pool && (!pool.length ? <p>No eligible indexed bounties matched.</p> : <ol>
         {pool.map(({ id, title, amount, reasons }) => <li key={id}>
-          <Link href={"/circuit?id=" + id}>{title}</Link> · {gnot(amount)} GNOT
+          <Link href={prefix + "/circuit?id=" + id}>{title}</Link> · {gnot(amount)} GNOT
           {reasons.length > 0 && <p>{reasons.join(" · ")}</p>}
         </li>)}
       </ol>)}
     </section>
     <section className="panel form">
       <h2>Activity Center</h2>
-      <Link href="/activity">Open private notifications and preferences</Link>
+      <Link href={prefix + "/activity"}>Open private notifications and preferences</Link>
       <form className="form" onSubmit={event => {
         event.preventDefault();
         if (!addressPattern.test(wallet)) { setFeedStatus("Enter a valid Gno wallet address."); return; }
@@ -101,12 +103,12 @@ export function WorkbenchActivity() {
       </form>
       <p role="status">{feedStatus}</p>
       {feed && <>
-        <Link href={"/passport/" + watching}>Open Race Passport</Link>
+        <Link href={prefix + "/passport/" + watching}>Open Race Passport</Link>
         {!feed.recent.length ? <p>No indexed bounty activity yet.</p> : <ul>
           {feed.recent.map(item => {
             const mark = item.id + ":" + item.status;
             return <li key={item.id}>
-              <Link href={"/proof/" + item.id}>{item.status} · {item.role}</Link>{" "}
+              <Link href={prefix + "/proof/" + item.id}>{item.status} · {item.role}</Link>{" "}
               {read.includes(mark) ? "Read" : <button type="button" className="button outline" onClick={() => {
                 const next = [...read, mark].slice(-100);
                 setRead(next);

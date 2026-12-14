@@ -1,5 +1,6 @@
 "use client";
 
+import { useRealmPaths } from "@/lib/use-realm-paths";
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { DashboardHeader } from "@/components/DashboardHeader";
@@ -8,9 +9,10 @@ import { requestJson, useWalletWebSession } from "@/lib/wallet-web";
 
 type Team = { id: string; owner: string; name: string; capabilities: string[]; role: "owner" | "invited" | "active";
   members: { wallet: string; status: "active" | "invited" }[] };
-const path = "/api/v2/teams";
 
 export default function TeamGarage() {
+  const { api, prefix } = useRealmPaths();
+  const path = api + "/teams";
   const session = useWalletWebSession();
   const { wallet } = session;
   const [snapshot, setSnapshot] = useState<{ wallet: string; teams: Team[] } | null>(null);
@@ -25,7 +27,7 @@ export default function TeamGarage() {
       .then(({ teams }) => setSnapshot({ wallet, teams }))
       .catch(error => { if (!controller.signal.aborted) setNotice(error.message); });
     return () => controller.abort();
-  }, [wallet]);
+  }, [path, wallet]);
 
   async function mutate(payload: unknown) {
     if (!wallet || busy) return;
@@ -63,14 +65,14 @@ export default function TeamGarage() {
           <button type="submit" className="button primary" disabled={busy}>Create team</button>
         </form>
         <p>Team membership is private to the relevant wallets. Native escrow uses a separate signed consent and exact sealed amounts.</p>
-        <Link href="/workflows">Open team escrow and milestone tools</Link>
+        <Link href={prefix + "/workflows"}>Open team escrow and milestone tools</Link>
       </section>
       <section className="panel form">
         <h2>Your teams and invitations</h2>
         {teams ? teams.length ? teams.map(team => <article key={team.id} className="form">
           <h3>{team.name}</h3>
           <p>{team.capabilities.join(" · ")}</p>
-          <p><Link className="artifact-digest" href={`/passport/${team.owner}`}>Owner {team.owner}</Link> · Your role {team.role}</p>
+          <p><Link className="artifact-digest" href={`${prefix}/passport/${team.owner}`}>Owner {team.owner}</Link> · Your role {team.role}</p>
           {team.role !== "owner" && <div className="actions">
             {team.role === "invited" && <button className="button primary" disabled={busy} type="button"
               onClick={() => void mutate({ action: "accept", team: team.id })}>Accept invitation</button>}
@@ -78,7 +80,7 @@ export default function TeamGarage() {
               onClick={() => void mutate({ action: "leave", team: team.id })}>{team.role === "invited" ? "Decline invitation" : "Leave team"}</button>
           </div>}
           <ul>{team.members.map(member => <li key={member.wallet}>
-            <Link className="artifact-digest" href={`/passport/${member.wallet}`}>{member.wallet}</Link> · {member.status}
+            <Link className="artifact-digest" href={`${prefix}/passport/${member.wallet}`}>{member.wallet}</Link> · {member.status}
             {team.role === "owner" && <button className="button outline" disabled={busy} type="button"
               onClick={() => void mutate({ action: "remove", team: team.id, wallet: member.wallet })}>Remove member</button>}
           </li>)}</ul>

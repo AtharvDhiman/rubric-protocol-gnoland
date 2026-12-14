@@ -7,6 +7,7 @@ import { chainTime, getSettings, getTask, getVerifierQuorum, network, quorumVers
 import { mutationError, throttle } from "@/lib/server/request-policy";
 import { currentWalletSession, sessionMutationError } from "@/lib/server/session";
 import { consumeDailyQuota, dbRun, dbFirst, readEvidence } from "@/lib/server/storage";
+import { verifierResources } from "@/lib/server/realm-context";
 import {
   claimVerifierJob,
   recoverStaleVerifierJobs,
@@ -191,7 +192,8 @@ export async function POST(request: Request) {
       if (!judgeConfigured(data.provider as JudgeProvider)) {
         return reply({ error: `Provider ${data.provider} is not configured on this server.` }, 503);
       }
-      const ok = await consumeDailyQuota(key + ":verifier-prep:" + wallet, 4) && await consumeDailyQuota(key, dailyLimit);
+      const quota = verifierResources(key);
+      const ok = await consumeDailyQuota(quota + ":verifier-prep:" + wallet, 4) && await consumeDailyQuota(quota, dailyLimit);
       if (!ok) return reply({ error: "Free-tier model quota exhausted. Prepare vote locally with verifier-runner.ts." }, 429);
     }
 

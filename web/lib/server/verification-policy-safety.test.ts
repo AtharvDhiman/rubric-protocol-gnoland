@@ -24,6 +24,13 @@ describe("Model output and referral policy", () => {
     "Attach two screenshots of the completed workflow.",
     "The images must show the finish line.",
     "Describe the fix and attach a screenshot.",
+    "Provide a mobile screenshot of the results.",
+    "A screen shot of the finished application is required.",
+    "The submitted screenshot displays the transaction hash.",
+    "A photo must be attached.",
+    "The attached PNG shows a green square.",
+    "Explain how you tested it and include a screenshot.",
+    "Attach a screen\u200bshot of the output.",
   ])("requires manual inspection across both evaluation paths for %s", async criterion => {
     const task = { title: "Check the delivery", clauses: ["Contains exact text: Ran", criterion] };
     const ask = vi.fn().mockResolvedValue(answer);
@@ -43,11 +50,45 @@ describe("Model output and referral policy", () => {
     "Provide a summary of the photos.",
     "Include the number of images processed.",
     "Explain how to upload a screenshot.",
+    "Write instructions for uploading a screenshot.",
+    "Describe how to inspect a photo.",
+    "Provide a screenshot URL.",
+    "Include a screenshot caption.",
+    "Provide a URL to the project.",
+    "Describe how to check whether a URL returns HTTP 200.",
+    "Provide a written checklist for exporting a PDF.",
+    "Explain how to record a video.",
   ])("keeps written tasks eligible for text review: %s", async criterion => {
     const task = { title: "Describe the process", clauses: [criterion] };
     const ask = vi.fn().mockResolvedValue(answer);
     expect((await runVerification(task, submission, { ask })).outcome).toBe("approved");
     expect(ask).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    "Upload a PDF of the report.",
+    "Provide a screen recording of checkout.",
+    "The attached video must show the working application.",
+    "Inspect the linked spreadsheet and confirm all rows have dates.",
+    "Check whether the submitted PDF contains the invoice number.",
+    "The submitted URL must return HTTP 200.",
+    "Visit the website and confirm checkout is available.",
+    "The linked site displays a green checkmark.",
+  ])("does not ask a text model to inspect an external artifact: %s", async criterion => {
+    const task = { title: "Check the delivery", clauses: [criterion] };
+    const ask = vi.fn().mockResolvedValue(answer);
+    const report = await runVerification(task, submission, { ask });
+    expect(report).toMatchObject({ outcome: "needs_manual_review", model: "input-validation" });
+    const vote = await evaluateWithAdapter({ ...model, generateStructured: ask }, task, submission);
+    expect(vote).toMatchObject({ outcome: "needs_manual_review", approved: false, heldReason: report.heldReason });
+    expect(ask).not.toHaveBeenCalled();
+  });
+
+  it("does not mistake invisible characters for a supporting quotation", async () => {
+    const content = "Ran the suite\u200b";
+    const ask = vi.fn().mockResolvedValue({ ...answer, value: { ...result, clauses: [{ ...clause, evidence: "\u200b" }] } });
+    const report = await runVerification(rubric, { ...submission, content }, { ask });
+    expect(report.outcome).toBe("needs_manual_review");
   });
 
   it("preserves exact text checks even if the literal mentions screenshots", async () => {
@@ -93,6 +134,7 @@ describe("Model output and referral policy", () => {
     { clauses: [{ ...clause, evidence: " " }] }, { clauses: [{ ...clause, reason: "   " }] },
     { clauses: [{ ...clause, confidence: 12 }] }, { clauses: [{ ...clause, status: "uncertain" }] },
     { clauses: [{ ...clause, evidence: "a fake quotation" }] },
+    { clauses: [{ ...clause, missing: "There is no explanation of the test." }] },
   ])("rejects malformed or ungrounded output %j", async patch => {
     const ask = async () => ({ ...answer, value: { ...result, ...patch } });
     const report = await runVerification(rubric, submission, {

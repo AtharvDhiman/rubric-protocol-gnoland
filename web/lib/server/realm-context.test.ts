@@ -1,11 +1,16 @@
-import { createHash } from "node:crypto";
+import { createHash, createHmac, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { GET as original, POST as writeOriginal } from "@/app/api/circuit/route";
 import { GET as originalProof } from "@/app/api/proof/route";
 import { GET as originalWorkflows } from "@/app/api/v2/workflows/route";
 import { GET as v24, POST as writeV24 } from "@/app/api/v24/circuit/route";
 import { GET as health } from "@/app/api/v24/circuit/health/route";
-import { GET as workflows } from "@/app/api/v24/workflows/route";
+import { POST as legacyWebhook } from "@/app/api/v2/github/events/route";
+import { POST as v24Webhook } from "@/app/api/v24/github/events/route";
+import { GET as quorum, POST as writeQuorum } from "@/app/api/v24/quorum/route";
+import { GET as session } from "@/app/api/v24/session/route";
+import { GET as legacySession } from "@/app/api/v2/session/route";
+import { GET as workflows, POST as saveWorkflow } from "@/app/api/v24/workflows/route";
 import { GET as proof } from "@/app/api/v24/proof/route";
 import { hashRubricHex, hashSubmissionHex } from "../hash";
 import { onyxV24FirstBlock, onyxV24Realm } from "../onyx-v24";
@@ -18,6 +23,8 @@ import { onyxRPC } from "./rpc";
 const { deferred, verified } = vi.hoisted(() => ({
   deferred: [] as Array<() => Promise<void>>, verified: [] as string[],
 }));
+const cookieRead = vi.fn();
+vi.mock("next/headers", () => ({ cookies: async () => ({ get: cookieRead }) }));
 vi.mock("next/server", () => ({ after: (fn: () => Promise<void>) => deferred.push(fn) }));
 vi.mock("./gnokey", () => ({ verifierConfigured: () => true }));
 vi.mock("./verify", () => ({
@@ -102,7 +109,8 @@ describe("opt-in Onyx V24 endpoints", () => {
       const saved = process.env[key];
       vi.stubEnv(key, value);
       try {
-        for (const response of await Promise.all([health(), v24(read()), workflows(read()), proof(read()), writeV24(write({}))])) {
+        for (const response of await Promise.all([health(), v24(read()), workflows(read()), proof(read()), writeV24(write({})),
+          saveWorkflow(write({})), quorum(read()), writeQuorum(write({})), session(read())])) {
           expect(response.status).toBe(503);
           expect(response.headers.get("Cache-Control")).toBe("no-store");
         }
@@ -132,8 +140,45 @@ describe("opt-in Onyx V24 endpoints", () => {
     expect(network().realm).toBe(legacy);
   });
 
+  it("opens only the scoped wallet session cookie and cannot publish uncommitted workflow evidence", async () => {
+    const current = await session(read("realm=" + legacy));
+    expect(await current.json()).toMatchObject({ wallet: null, network: { realm: onyxV24Realm } });
+    expect(cookieRead).toHaveBeenLastCalledWith("__Host-rubric_session_v24");
+    expect(await (await legacySession(read("realm=" + onyxV24Realm))).json()).toMatchObject({ wallet: null, network: { realm: legacy } });
+    expect(cookieRead).toHaveBeenLastCalledWith("__Host-rubric_session");
+    expect(await (await quorum(read())).json()).toMatchObject({ version: "rubric-quorum-v1", network: { realm: onyxV24Realm } });
+    expect((await saveWorkflow(write({}))).status).toBe(400);
+    expect((await writeQuorum(write({}))).status).toBe(400);
+    const foreign = write({ id, content: "untrusted" });
+    foreign.headers.set("sec-fetch-site", "cross-site");
+    expect((await saveWorkflow(foreign)).status).toBe(403);
+    expect((await writeQuorum(foreign)).status).toBe(403);
+  });
+
+  it("accepts a signed GitHub ping only in the realm that owns the secret", async () => {
+    const primary = randomUUID(), secondary = randomUUID();
+    vi.stubEnv("RUBRIC_GITHUB_REPOS", "example/repo").stubEnv("RUBRIC_GITHUB_WEBHOOK_SECRET", primary)
+      .stubEnv("RUBRIC_GITHUB_WEBHOOK_SECRET_V24", "");
+    const ping = (secret: string) => {
+      const payload = { repository: { full_name: "example/repo", private: false }, hook_id: 7 };
+      const request = write(payload);
+      request.headers.set("x-github-event", "ping");
+      request.headers.set("x-github-delivery", randomUUID());
+      request.headers.set("x-hub-signature-256", "sha256=" + createHmac("sha256", secret).update(JSON.stringify(payload)).digest("hex"));
+      return request;
+    };
+    expect((await legacyWebhook(ping(primary))).status).toBe(202);
+    expect((await v24Webhook(ping(primary))).status).toBe(503);
+    vi.stubEnv("RUBRIC_GITHUB_WEBHOOK_SECRET_V24", primary);
+    expect((await v24Webhook(ping(primary))).status).toBe(503);
+    vi.stubEnv("RUBRIC_GITHUB_WEBHOOK_SECRET_V24", secondary);
+    expect((await v24Webhook(ping(primary))).status).toBe(403);
+    expect((await legacyWebhook(ping(secondary))).status).toBe(403);
+    expect((await v24Webhook(ping(secondary))).status).toBe(202);
+  });
+
   it("keeps submissions, jobs and deferred verification bound to V24 while sharing signer resources", async () => {
-    vi.stubEnv("VERCEL", "1").stubEnv("GEMINI_API_KEY", "test").stubEnv("JUDGE_PROVIDER", "gemini");
+    vi.stubEnv("VERCEL", "1").stubEnv("GEMINI_API_KEY", "").stubEnv("JUDGE_PROVIDER", "gemini");
     try {
       expect((await writeV24(write({ action: "monitor" }))).status).toBe(401);
       const saved = await writeV24(write({ action: "submission", id, value: work }));

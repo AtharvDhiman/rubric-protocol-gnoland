@@ -1,5 +1,6 @@
 "use client";
 
+import { useRealmPaths } from "@/lib/use-realm-paths";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { DashboardHeader } from "@/components/DashboardHeader";
@@ -61,6 +62,7 @@ type Data = {
 };
 
 export default function VerificationMetrics() {
+  const { api, prefix } = useRealmPaths();
   const [days, setDays] = useState("7");
   const [category, setCategory] = useState("");
   const [metrics, setMetrics] = useState<Data>();
@@ -69,13 +71,13 @@ export default function VerificationMetrics() {
   useEffect(() => {
     const controller = new AbortController();
     const qs = new URLSearchParams({ days, ...(category ? { category } : {}) });
-    requestJson<Data>("/api/v2/metrics?" + qs.toString(), { signal: controller.signal })
+    requestJson<Data>(api + "/metrics?" + qs.toString(), { signal: controller.signal })
       .then(setMetrics)
       .catch((error) => {
         if (!controller.signal.aborted) setNotice(error.message);
       });
     return () => controller.abort();
-  }, [days, category]);
+  }, [api, days, category]);
 
   const queueCounts = metrics?.infrastructure?.queueDepth ?? {};
   const queuedTotal = Object.entries(queueCounts)
@@ -106,7 +108,7 @@ export default function VerificationMetrics() {
       <section className="panel form">
         <div className="form-row">
           <label>
-            Time range
+            Activity time range
             <select
               value={days}
               onChange={(e) => {
@@ -122,7 +124,7 @@ export default function VerificationMetrics() {
             </select>
           </label>
           <label>
-            Category filter
+            Bounty category
             <select
               value={category}
               onChange={(e) => {
@@ -141,51 +143,76 @@ export default function VerificationMetrics() {
           </label>
         </div>
 
+        <p className="muted">
+          The time range covers verification runs, AI calls, agent executions, risk observations and verifier votes
+          across all categories. Infrastructure and queue health show the latest snapshot.
+        </p>
         {notice && <p className="message fault" role="alert">{notice}</p>}
         {metrics && (
           <p className="muted">
-            Chain: {metrics.network.chainId} · Realm: {metrics.status} · All numbers reflect measured indexed database
-            and RPC observations only (zero fabricated metrics).
+            {metrics.network.chainId} · Realm {metrics.status}
           </p>
         )}
 
         {metrics?.protocol && (
-          <div className="metrics">
-            <div className="panel metric">
-              <span>Indexed Bounties / Settled</span>
-              <strong>
-                {metrics.protocol.total} / {metrics.protocol.settled}
-              </strong>
+          <>
+            <h2>Indexed bounties · {metrics.category ?? "All categories"}</h2>
+            <p className="muted">
+              The category applies to all-time bounty totals and approval rates. Timing uses up to 100 recent
+              verdicts and settlements in this category with matching receipts.
+            </p>
+            <div className="metrics">
+              <div className="panel metric">
+                <span>Indexed Bounties / Settled</span>
+                <strong>
+                  {metrics.protocol.total} / {metrics.protocol.settled}
+                </strong>
+              </div>
+              <div className="panel metric">
+                <span>Volume / Fees (GNOT)</span>
+                <strong>
+                  {gnot(metrics.protocol.volumeUgnot)} / {gnot(metrics.protocol.feesUgnot)}
+                </strong>
+              </div>
+              <div className="panel metric">
+                <span>Unique Counterparties</span>
+                <strong>{metrics.protocol.uniqueCounterparties}</strong>
+              </div>
+              <div className="panel metric">
+                <span>Disputed / Refunded / Team</span>
+                <strong>
+                  {metrics.protocol.disputed} / {metrics.protocol.refunded} / {metrics.protocol.teamBounties}
+                </strong>
+              </div>
+              <div className="panel metric">
+                <span>Returned (GNOT) / Approval</span>
+                <strong>
+                  {gnot(metrics.protocol.returnedUgnot)} / {metrics.protocol.approvalPct === null ? "—" : metrics.protocol.approvalPct + "%"}
+                </strong>
+              </div>
+              <div className="panel metric">
+                <span>Mean verdict / settlement time</span>
+                <strong>
+                  {elapsed(metrics.protocol.meanVerdictMs)} / {elapsed(metrics.protocol.meanSettlementMs)}
+                </strong>
+              </div>
             </div>
-            <div className="panel metric">
-              <span>Volume / Fees (GNOT)</span>
-              <strong>
-                {gnot(metrics.protocol.volumeUgnot)} / {gnot(metrics.protocol.feesUgnot)}
-              </strong>
+            <h2>Activity across all categories · {metrics.days === 1 ? "Last 24 hours" : `Last ${metrics.days} days`}</h2>
+            <div className="metrics">
+              <div className="panel metric">
+                <span>AI Calls / Cache Hit Rate</span>
+                <strong>
+                  {metrics.ai?.totalCalls ?? 0} / {metrics.ai?.cacheHitRatePct ?? 0}%
+                </strong>
+              </div>
+              <div className="panel metric">
+                <span>Agent Executions (OK / Fail)</span>
+                <strong>
+                  {metrics.agents?.succeeded ?? 0} / {metrics.agents?.failed ?? 0}
+                </strong>
+              </div>
             </div>
-            <div className="panel metric">
-              <span>Unique Counterparties</span>
-              <strong>{metrics.protocol.uniqueCounterparties}</strong>
-            </div>
-            <div className="panel metric">
-              <span>Disputed / Refunded / Team</span>
-              <strong>
-                {metrics.protocol.disputed} / {metrics.protocol.refunded} / {metrics.protocol.teamBounties}
-              </strong>
-            </div>
-            <div className="panel metric">
-              <span>AI Calls / Cache Hit Rate</span>
-              <strong>
-                {metrics.ai?.totalCalls ?? 0} / {metrics.ai?.cacheHitRatePct ?? 0}%
-              </strong>
-            </div>
-            <div className="panel metric">
-              <span>Agent Executions (OK / Fail)</span>
-              <strong>
-                {metrics.agents?.succeeded ?? 0} / {metrics.agents?.failed ?? 0}
-              </strong>
-            </div>
-          </div>
+          </>
         )}
 
         <h2>Verification Outcomes by Model</h2>
@@ -266,17 +293,25 @@ export default function VerificationMetrics() {
         )}
 
         <div className="actions">
-          <Link href="/circuit?view=stats" className="button outline">
+          <Link href={prefix + "/circuit?view=stats"} className="button outline">
             View chain and queue telemetry
           </Link>
-          <Link href="/pit-wall" className="button outline">
+          <Link href={prefix + "/pit-wall"} className="button outline">
             Open Pit Wall
           </Link>
-          <Link href="/safety-car" className="button outline">
+          <Link href={prefix + "/safety-car"} className="button outline">
             Inspect Safety Car Graph
           </Link>
         </div>
       </section>
     </div>
   );
+}
+
+function elapsed(ms: number | null) {
+  if (ms === null) return "—";
+  if (ms < 1_000) return ms + " ms";
+  if (ms < 60_000) return (ms / 1_000).toFixed(1) + " s";
+  if (ms < 3_600_000) return (ms / 60_000).toFixed(1) + " min";
+  return (ms / 3_600_000).toFixed(1) + " h";
 }

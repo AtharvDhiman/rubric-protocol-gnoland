@@ -1,5 +1,6 @@
 import base64
 from copy import deepcopy
+from hashlib import sha256
 from io import BytesIO
 import json
 from pathlib import Path
@@ -8,7 +9,7 @@ from unittest.mock import patch
 from urllib.error import HTTPError, URLError
 
 from rubric_client import (
-    RubricClient, RubricClientError, prepare_agent_submission, rubric_hash, submission_hash,
+    ONYX_V1_REALM, ONYX_V24_REALM, RubricClient, RubricClientError, prepare_agent_submission, rubric_hash, submission_hash,
     verify_chain_state, verify_evidence, verify_quorum,
 )
 
@@ -28,8 +29,9 @@ def rpc_fixture(record):
         if client.origin != RPC:
             raise AssertionError("Unexpected RPC origin")
         if path == "/status":
+            head = max([123] + [item["height"] for item in record["receipts"]])
             return {"result": {"node_info": {"network": record["network"]["chainId"]},
-                               "sync_info": {"catching_up": False, "latest_block_height": "123"}}}
+                               "sync_info": {"catching_up": False, "latest_block_height": str(head)}}}
         if path != "/abci_query" or params["path"] != '"vm/qrender"':
             raise AssertionError("Unexpected RPC method")
         source = bytes.fromhex(params["data"][2:]).decode()
@@ -44,6 +46,105 @@ def rpc_fixture(record):
 
 
 class ProofTest(unittest.TestCase):
+    def test_v24_routes_bind_the_proof_reference_and_all_supported_reads(self):
+        client = RubricClient("https://example.invalid", version="V24")
+        network = {"chainId": "onyx-1", "realm": ONYX_V24_REALM}
+        bounty, worker = "a" * 32, "g1" + "p" * 38
+        task = {"id": bounty}
+        paths = []
+
+        def response(path, params):
+            paths.append(path)
+            if path.endswith("/health"):
+                return {"network": "onyx-1", "realm": ONYX_V24_REALM, "callable": True}
+            if path.endswith("/proof") and params.get("id"):
+                if params.get("verify") == "1":
+                    return {"reference": {**network, "task": task}}
+                return {"proof": {"network": network, "task": task}}
+            return {"task": task, "tasks": [], "network": network, "stats": {"open": 1}, "profile": None,
+                    "passport": {**network, "wallet": worker, "version": 2}}
+
+        with patch.object(client, "_read", side_effect=response) as read:
+            self.assertTrue(client.health()["callable"])
+            self.assertEqual(client.bounties()["network"], network)
+            self.assertEqual(client.bounty(bounty), task)
+            self.assertEqual(client.stats(), {"open": 1})
+            self.assertEqual(client.proof(bounty)["task"], task)
+            self.assertEqual(client.chain_reference(bounty)["realm"], ONYX_V24_REALM)
+            client.search_proofs("0x" + "F" * 64, cursor=bounty)
+            read.assert_called_with("/api/v24/proof", {"q": "f" * 64, "cursor": bounty})
+            self.assertEqual(client.passport(worker)["version"], 2)
+            client.workflow(bounty)
+            client.milestones(bounty)
+            client.quorum(bounty)
+            client.verifier_profile(worker)
+            client.verifier_jobs(worker)
+            client.telemetry()
+            client.podium()
+            client.agent_jobs(worker)
+            client.agent_profile(worker)
+            client.agents(after=worker, category="Code", available=True)
+            read.assert_called_with("/api/v24/agents", {"after": worker, "category": "Code", "available": "true"})
+            client.verifier_overview()
+            client.risk_analysis()
+            client.provider_health()
+            client.recommendations("Code", "Check")
+            self.assertEqual(client.proof_badge_url(bounty), client.origin + "/api/v24/proof-badge?id=" + bounty)
+        self.assertEqual(paths, ["/api/v24/" + suffix for suffix in (
+            "circuit/health", "circuit", "circuit", "circuit", "proof", "proof", "proof",
+            "passport", "workflows", "workflows", "quorum", "quorum", "quorum", "metrics", "podium",
+            "agents/jobs", "agents", "agents", "verifiers", "risk", "ai/providers", "recommendations",
+        )])
+
+    def test_mismatched_network_and_invalid_inputs_fail_closed(self):
+        task = {"id": "a" * 32}
+        with self.assertRaises(ValueError):
+            RubricClient(RPC, version="V23")
+        for version, network in (
+            ("V1", {"chainId": "onyx-1", "realm": ONYX_V24_REALM}),
+            ("V24", {"chainId": "onyx-1", "realm": ONYX_V1_REALM}),
+            ("V24", {"chainId": "gnoland-1", "realm": ONYX_V24_REALM}),
+            ("V24", {}),
+        ):
+            client = RubricClient(RPC, version=version)
+            response = {"network": network, "task": task, "proof": {"network": network, "task": task},
+                        "reference": {**network, "task": task}}
+            with patch.object(client, "_read", return_value=response):
+                for fetch in (client.bounty, client.proof, client.chain_reference, client.workflow, client.quorum):
+                    with self.subTest(version=version, network=network, fetch=fetch), self.assertRaises(RubricClientError):
+                        fetch(task["id"])
+        client = RubricClient(RPC, version="V24")
+        with patch.object(client, "_read") as read:
+            with self.assertRaises(ValueError):
+                client.evidence_availability(" ")
+            with self.assertRaises(ValueError):
+                client.search_proofs("invalid")
+            read.assert_not_called()
+
+    def test_public_archive_integrity_and_scope(self):
+        task = "b" * 32
+        for version, endpoint in (("V1", "/api/v2/evidence/manifests"), ("V24", "/api/v24/evidence/manifests")):
+            client = RubricClient(RPC, version=version)
+            core = {"version": 2, "taskId": task, "entries": [], "manifests": [{"privacy": "public"}]}
+
+            def archive():
+                digest = sha256(json.dumps(core, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+                return {**core, "archiveDigest": digest}
+
+            with self.subTest(version=version), patch.object(client, "_read", return_value=archive()) as read:
+                self.assertEqual(client.evidence_availability(task)["taskId"], task)
+                self.assertEqual(client.export_portable_archive(task), archive())
+                read.assert_called_with(endpoint, {"task": task, "export": "1", "public": "1"})
+                read.return_value = {**archive(), "manifests": []}
+                with self.assertRaises(RubricClientError):
+                    client.export_portable_archive(task)
+                core["manifests"][0]["privacy"] = "restricted"
+                read.return_value = archive()
+                with self.assertRaises(RubricClientError):
+                    client.export_portable_archive(task)
+                with self.assertRaises(RubricClientError):
+                    client.evidence_availability("a" * 32)
+
     def test_local_challenge_archive(self):
         bundle = local_proof()
         self.assertEqual(verify_evidence(bundle), {"rubric": True, "submission": True})
@@ -168,6 +269,65 @@ class ProofTest(unittest.TestCase):
                     with self.subTest(field=field):
                         self.assertFalse(verify_chain_state(changed, RPC)["evidence_matches"])
 
+    def test_export_requires_each_receipt_once_even_when_two_events_share_a_transaction(self):
+        for path in ("docs/local-challenge-proof.json", "docs/local-proof-example.json", REVIEW, QUORUM):
+            record = local_proof(path)
+            with self.subTest(path=path), rpc_fixture(record):
+                receipts = list(reversed(record["receipts"]))
+                self.assertTrue(verify_chain_state(dict(record, receipts=receipts), RPC)["evidence_matches"])
+                changed = deepcopy(record)
+                del changed["receipts"]
+                self.assertFalse(verify_chain_state(changed, RPC)["evidence_matches"])
+                self.assertFalse(verify_chain_state(dict(record, receipts=[]), RPC)["evidence_matches"])
+                for index, row in enumerate(receipts):
+                    for edited in (receipts[:index] + receipts[index + 1:], receipts + [row]):
+                        with self.subTest(method=row["method"], count=len(edited)):
+                            self.assertFalse(verify_chain_state(dict(record, receipts=edited), RPC)["evidence_matches"])
+
+    def test_inconsistent_export_receipts_do_not_override_matching_state(self):
+        record = local_proof(QUORUM)
+        with rpc_fixture(record):
+            for field, value in (("task", "b" * 32), ("commitment", "c" * 64), ("hash", "broken"),
+                                 ("height", True), ("height", 999999), ("time", "1"),
+                                 ("signer", record["task"]["poster"])):
+                changed = deepcopy(record)
+                receipt = next(row for row in changed["receipts"] if row["method"] == "CastVerifierVote")
+                receipt[field] = value
+                with self.subTest(field=field):
+                    checks = verify_chain_state(changed, RPC)
+                    self.assertTrue(checks["state_matches"])
+                    self.assertFalse(checks["evidence_matches"])
+
+    def test_repeated_revision_reasons_require_distinct_events(self):
+        record = local_proof(REVIEW)
+        task, receipts = record["task"], record["receipts"]
+        original = next(row for row in receipts if row["method"] == "SubmitWork")
+        original["commitment"] = "a" * 64
+        revisions = []
+        record["workflow"] = {"mode": "open", "revisions": revisions}
+        for index, (before, after) in enumerate((("a" * 64, "b" * 64), ("b" * 64, task["submissionHash"]))):
+            revisions.append({"before": before, "after": after, "detail": "c" * 64, "reviewer": task["signer"]})
+            receipts.append(dict(original, method="RequestRevision", signer=task["signer"],
+                                 commitment="c" * 64, hash=str(2 * index + 1) * 64))
+            receipts.append(dict(original, method="SubmitRevision", signer=task["worker"],
+                                 commitment=after, hash=str(2 * index + 2) * 64))
+        with rpc_fixture(record):
+            self.assertTrue(verify_chain_state(record, RPC)["evidence_matches"])
+            changed = deepcopy(record)
+            changed["receipts"][-2] = changed["receipts"][-4]
+            self.assertFalse(verify_chain_state(changed, RPC)["evidence_matches"])
+
+    def test_unsubmitted_refunds_require_their_terminal_event(self):
+        for method, event in (("expiry", "Reclaim"), ("cancel", "CancelBounty")):
+            record = local_proof("docs/local-proof-example.json")
+            record["task"].update(status="REFUNDED", method=method, worker="", signer="", submissionHash="", verdictHash="")
+            record["evidence"].update(submission=None, verdict=None)
+            record["receipts"] = [record["receipts"][0], dict(record["receipts"][-1], method=event, commitment="")]
+            with self.subTest(method=method), rpc_fixture(record):
+                self.assertTrue(verify_chain_state(record, RPC)["evidence_matches"])
+                edited = dict(record, receipts=record["receipts"][:1])
+                self.assertFalse(verify_chain_state(edited, RPC)["evidence_matches"])
+
     def test_verifier_checks_fail_closed(self):
         record = local_proof(QUORUM)
         self.assertTrue(verify_quorum(record))
@@ -211,7 +371,7 @@ class ProofTest(unittest.TestCase):
 
         def fake_read(inst, path, params):
             seen.append((path, params))
-            return {"ok": True, "entries": [], "verifiers": []}
+            return {"ok": True, "entries": [], "verifiers": [], "taskId": params.get("task")}
 
         with patch.object(RubricClient, "_read", fake_read):
             client.bounties(status="OPEN", category="Code")

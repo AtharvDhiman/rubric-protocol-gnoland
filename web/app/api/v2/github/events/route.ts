@@ -1,6 +1,6 @@
 import { readBoundedBytes } from "@/lib/server/bounded-json";
 import { scope } from "@/lib/server/chain";
-import { configuredRepos, repositoryName, verifyGitHubDelivery } from "@/lib/server/github-webhook";
+import { configuredRepos, githubWebhookSecret, repositoryName, tracksDelivery, verifyGitHubDelivery } from "@/lib/server/github-webhook";
 import { throttle } from "@/lib/server/request-policy";
 import { dbRows, listGitHubEvents, storeGitHubEvent, storeNotifications } from "@/lib/server/storage";
 import { listGitHubSubscriptions, touchGitHubSubscription } from "@/lib/server/storage-ops";
@@ -9,7 +9,7 @@ export const runtime = "nodejs";
 const reply = (value: unknown, status = 200) => Response.json(value, { status, headers: { "Cache-Control": "no-store" } });
 
 export async function POST(request: Request) {
-  const secret = process.env.RUBRIC_GITHUB_WEBHOOK_SECRET?.trim();
+  const secret = githubWebhookSecret();
   if (!secret || secret.length < 24 || !configuredRepos().length) return reply({ error: "GitHub webhooks are unavailable." }, 503);
   if (throttle(request, "github-events", 40)) return reply({ error: "Delivery rate limited." }, 429);
   const bytes = await readBoundedBytes(request, 280000);
@@ -23,14 +23,14 @@ export async function POST(request: Request) {
     await touchGitHubSubscription(key, event.repository).catch(() => undefined);
     if (stored) {
       // Best-effort notification for subscribed repo owners who have active bounties referencing this repo
-      const subs = await listGitHubSubscriptions(key).catch(() => []);
-      const sub = subs.find((s) => s.repository === event.repository && s.active);
+      const subs = await listGitHubSubscriptions(key, event.repository).catch(() => []);
+      const sub = subs.find((s) => s.repository === event.repository && tracksDelivery(s, event.type));
       if (sub) {
         const matchedTasks = await dbRows<{ id: string }>(
           `SELECT DISTINCT e.task AS id FROM evidence e
-           WHERE e.scope=? AND e.body LIKE ? LIMIT 5`,
+           WHERE e.scope=? AND LOWER(e.body) LIKE ? ESCAPE '!' LIMIT 5`,
           key,
-          `%${event.repository}%`,
+          `%${event.repository.replaceAll("_", "!_")}%`,
         ).catch(() => []);
         if (matchedTasks.length) {
           const instance = "gh" + event.digest.slice(0, 12);

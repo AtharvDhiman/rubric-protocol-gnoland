@@ -58,7 +58,6 @@ import { verifierConfigured } from "@/lib/server/gnokey";
 import { mutationError, throttle } from "@/lib/server/request-policy";
 import { bindRealm } from "@/lib/server/realm-context";
 import { readBoundedJson } from "@/lib/server/bounded-json";
-import { judgeConfigured } from "@/lib/verifier";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
@@ -309,7 +308,8 @@ export async function POST(request: Request) {
       if (!matchesSubmission(task, submission)) return error("Work does not match the committed hash.", 409);
       const saved = await saveEvidence(key, task.id, "submission", task.submissionHash, submission);
       if (!task.quorumThreshold) await enqueue(key, task.id);
-      if (!task.quorumThreshold && saved && process.env.VERCEL === "1" && judgeConfigured() && verifierConfigured()) {
+      // The verifier handles visual referrals and deterministic checks without model credentials.
+      if (!task.quorumThreshold && saved && process.env.VERCEL === "1" && verifierConfigured()) {
         after(bindRealm(async () => {
           try {
             const result = await verify(task.id);

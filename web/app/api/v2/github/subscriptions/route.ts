@@ -2,7 +2,7 @@ import * as z from "zod";
 import { createHash } from "node:crypto";
 import { scope } from "@/lib/server/chain";
 import { privateRepoIntegrationStatus, publicRepoSnapshot } from "@/lib/server/github-evidence";
-import { configuredRepos, repositoryName } from "@/lib/server/github-webhook";
+import { configuredRepos, githubWebhookSecret, repositoryName } from "@/lib/server/github-webhook";
 import { throttle } from "@/lib/server/request-policy";
 import { readBoundedJson } from "@/lib/server/bounded-json";
 import { currentWalletSession, sessionMutationError } from "@/lib/server/session";
@@ -49,7 +49,7 @@ export async function GET(request: Request) {
       key,
     );
     const snapshot = wantSnapshot && repo ? await publicRepoSnapshot(repo) : null;
-    const webhookSecret = process.env.RUBRIC_GITHUB_WEBHOOK_SECRET?.trim() ?? "";
+    const webhookSecret = githubWebhookSecret();
 
     return reply({
       configuredRepos: configuredRepos(),

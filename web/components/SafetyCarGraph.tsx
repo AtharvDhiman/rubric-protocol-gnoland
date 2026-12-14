@@ -1,5 +1,6 @@
 "use client";
 
+import { useRealmPaths } from "@/lib/use-realm-paths";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { gnot } from "@/lib/circuit";
@@ -86,6 +87,7 @@ const edgeColors: Record<GraphEdge["type"], string> = {
 const allEdgeTypes: GraphEdge["type"][] = ["funding", "submission", "payment", "review", "verification", "team"];
 
 export function SafetyCarGraph() {
+  const { api, prefix } = useRealmPaths();
   const [data, setData] = useState<RiskPayload | null>(null);
   const [notice, setNotice] = useState("");
   const [walletFilter, setWalletFilter] = useState("");
@@ -107,7 +109,7 @@ export function SafetyCarGraph() {
       if (fromDate) qs.set("from", fromDate);
       if (toDate) qs.set("to", toDate);
       if (activeTypes.length && activeTypes.length < allEdgeTypes.length) qs.set("types", activeTypes.join(","));
-      const res = await requestJson<RiskPayload>("/api/v2/risk?" + qs.toString());
+      const res = await requestJson<RiskPayload>(api + "/risk?" + qs.toString());
       setData(res);
       setSelectedNodeId(res.graph.nodes[0]?.id ?? null);
       setSelectedEdgeId(null);
@@ -118,7 +120,7 @@ export function SafetyCarGraph() {
 
   useEffect(() => {
     const controller = new AbortController();
-    requestJson<RiskPayload>("/api/v2/risk", { signal: controller.signal })
+    requestJson<RiskPayload>(api + "/risk", { signal: controller.signal })
       .then((res) => {
         setData(res);
         setSelectedNodeId(res.graph.nodes[0]?.id ?? null);
@@ -130,7 +132,7 @@ export function SafetyCarGraph() {
         }
       });
     return () => controller.abort();
-  }, []);
+  }, [api]);
 
   // Deterministic circular force-free layout so identical indexed graphs render reproducibly
   const positions = useMemo(() => {
@@ -353,7 +355,7 @@ export function SafetyCarGraph() {
               {selectedNode.refundedCount} · Disputed: {selectedNode.disputedCount} · HHI:{" "}
               {selectedNode.counterpartyHhi !== null ? selectedNode.counterpartyHhi.toFixed(3) : "N/A"}
             </p>
-            <Link className="button outline" href={`/passport/${selectedNode.id}`}>
+            <Link className="button outline" href={`${prefix}/passport/${selectedNode.id}`}>
               Open Race Passport
             </Link>
           </div>
@@ -368,7 +370,7 @@ export function SafetyCarGraph() {
               From <code>{selectedEdge.source}</code> to <code>{selectedEdge.target}</code>
             </p>
             <p className="muted">
-              Bounty <Link href={`/proof/${selectedEdge.bountyId}`}>{selectedEdge.bountyId}</Link> ·{" "}
+              Bounty <Link href={`${prefix}/proof/${selectedEdge.bountyId}`}>{selectedEdge.bountyId}</Link> ·{" "}
               {new Date(selectedEdge.time).toLocaleString()}
               {selectedEdge.txHash ? ` · Tx ${selectedEdge.txHash}` : ""}
             </p>
@@ -424,7 +426,7 @@ export function SafetyCarGraph() {
                     <td>{e.type}</td>
                     <td><code>{e.source.slice(0, 12)}…</code></td>
                     <td><code>{e.target.slice(0, 12)}…</code></td>
-                    <td><Link href={`/proof/${e.bountyId}`}>{e.bountyId.slice(0, 10)}…</Link></td>
+                    <td><Link href={`${prefix}/proof/${e.bountyId}`}>{e.bountyId.slice(0, 10)}…</Link></td>
                     <td>{gnot(e.amountUgnot)}</td>
                     <td>{new Date(e.time).toLocaleString()}</td>
                   </tr>

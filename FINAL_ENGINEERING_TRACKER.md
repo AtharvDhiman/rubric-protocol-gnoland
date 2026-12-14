@@ -1,5 +1,17 @@
 # Rubric Protocol — Final Engineering Completion & Production Upgrade Tracker
 
+## 15 December 2026 (IST) / Dual-realm engineering audit
+
+- [x] Connect V24 workflows, milestones, revisions, quorum, evidence recovery, teams, agent jobs, the developer tools and wallet-bound activity to the deployed realm.
+- [x] Keep profiles, session cookies, evidence, receipts and webhooks separate. Test cross-realm replay rejection.
+- [x] Add opt-in V24 routes to the TypeScript and Python clients. Retain original public endpoints and historical receipts.
+- [x] Reject incomplete exports and duplicate receipt entries. Preserve multiple distinct events in one transaction.
+- [x] Route inspection requests to manual review when required evidence cannot be evaluated. Recheck saved verdicts before retries.
+- [x] Add independent V24 receipt indexing and bounded optional queue recovery. Keep the shared verifier budget.
+- [x] Apply category filters consistently to protocol aggregates and timing. Check micro-GNOT rounding on SQLite and PostgreSQL.
+
+The deployed V24 contract remains unchanged. [API configuration and boundaries](API.md#selecting-an-onyx-realm) cover scheduled retries and optional GitHub deliveries.
+
 ## 15 December 2026 (IST) · V24 follow-up
 
 - [x] Confirm the digest-only visual submission enters manual review without an automatic payment.

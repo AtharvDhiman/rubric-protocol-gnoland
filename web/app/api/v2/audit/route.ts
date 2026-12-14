@@ -1,3 +1,4 @@
+import { verifierResources } from "@/lib/server/realm-context";
 import * as z from "zod";
 import { dailyLimit, idPattern, matchesRubric, parseSubmission } from "@/lib/circuit";
 import type { Rubric } from "@/lib/hash";
@@ -29,6 +30,7 @@ export async function POST(request: Request) {
     if (!session) return reply({ error: "Sign in with Adena for a private Gemini review." }, 401);
     const task = await getTask(parsed.data.id);
     const key = scope();
+    const quota = verifierResources(key);
     const rubric = task && await readEvidence<Rubric>(key, task.id, "rubric", task.rubricHash);
     if (!task || !rubric || !matchesRubric(task, rubric)) return reply({ error: "Matching sealed criteria are unavailable." }, 404);
     const criteria = rubric.clauses.flatMap((clause, index) => criterionKind(clause) === "semantic" ? [{ clause, index }] : []);
@@ -36,8 +38,8 @@ export async function POST(request: Request) {
     const review = inputReviewReason(rubric, submission);
     if (review) return reply({ error: review, outcome: "needs_manual_review", advisory: true }, 422);
     if (!process.env.GEMINI_API_KEY) return reply({ error: "Gemini is unavailable. Use the browser-local checks." }, 503);
-    const canRun = await consumeDailyQuota(key + ":private-audit:" + session.wallet, 1) &&
-      await consumeDailyQuota(key + ":private-audit", 2) && await consumeDailyQuota(key, dailyLimit);
+    const canRun = await consumeDailyQuota(quota + ":private-audit:" + session.wallet, 1) &&
+      await consumeDailyQuota(quota + ":private-audit", 2) && await consumeDailyQuota(quota, dailyLimit);
     if (!canRun) return reply({ error: "The free review quota is used. Browser-local checks remain available." }, 429);
     const outcome = await runVerdict({ title: rubric.title, clauses: criteria.map(item => item.clause) },
       { content: submission, workerAddress: "" }, { provider: "gemini", requireGrounding: true });

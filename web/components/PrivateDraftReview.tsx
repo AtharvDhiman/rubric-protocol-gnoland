@@ -1,5 +1,6 @@
 "use client";
 
+import { useRealmPaths } from "@/lib/use-realm-paths";
 import { useState } from "react";
 import { requestJson, useWalletWebSession } from "@/lib/wallet-web";
 import { WalletWebButton } from "./WalletWebButton";
@@ -7,6 +8,7 @@ import { WalletWebButton } from "./WalletWebButton";
 type Advisory = { model: string | null; criteria: { index: number; status?: string; reason: string }[] };
 
 export function PrivateDraftReview({ id, draft }: { id: string; draft: string }) {
+  const { api } = useRealmPaths();
   const session = useWalletWebSession();
   const [consent, setConsent] = useState(false);
   const [status, setStatus] = useState("");
@@ -19,7 +21,7 @@ export function PrivateDraftReview({ id, draft }: { id: string; draft: string })
     setStatus("");
     setAdvisory(null);
     try {
-      const report = await requestJson<Advisory>("/api/v2/audit", {
+      const report = await requestJson<Advisory>(api + "/audit", {
         payload: { id, content: draft, consent: true }, signal: AbortSignal.timeout(30000),
       });
       setAdvisory({ input: draft, report });

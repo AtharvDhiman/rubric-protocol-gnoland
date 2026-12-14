@@ -28,7 +28,8 @@ import { dailyLimit, hashPattern, idPattern, matchesRubric, matchesSubmission, p
 import { hashVerdictHex } from "../hash";
 import { reviewHoldHash } from "../review";
 import { keyAddress, signingKey, verifierConfigured } from "./gnokey";
-import { applyVerdictGuards, confidenceThreshold, inputReviewReason, judgeConfigured, judgeProvider, type VerdictResult } from "../verifier";
+import { applyVerdictGuards, ClauseRulingSchema, confidenceThreshold, groundedRuling, inputReviewReason,
+  judgeConfigured, judgeProvider, type VerdictResult } from "../verifier";
 import { runVerification, verificationPolicy } from "./verification-policy";
 import { criterionKind } from "../v2-evidence";
 import type { Rubric } from "../hash";
@@ -109,7 +110,7 @@ function confirmed(task: Task, pending: Settlement) {
 }
 
 // A retry is an instruction to verify the saved assessment again, never arbitrary signer input.
-async function validatePending(key: string, task: Task, rubric: Rubric, raw: unknown) {
+async function validatePending(key: string, task: Task, rubric: Rubric, submission: string, raw: unknown) {
   const pending = pendingSchema.parse(raw);
   if (pending.args[0] !== task.id || pending.args[1] !== task.submissionHash || pending.args[2] !== pending.hash)
     throw new Error("Invalid saved settlement binding.");
@@ -129,7 +130,9 @@ async function validatePending(key: string, task: Task, rubric: Rubric, raw: unk
   if (pending.method === "RecordVerdict" && (trace.policy !== verificationPolicy ||
       (task.revisionLimit ?? 0) > 0 || report.outcome === "needs_manual_review" ||
       String(report.approved) !== pending.args[3] || String(report.confidence) !== pending.args[4] ||
-      applyVerdictGuards(report, rubric.clauses.length, confidenceThreshold()).outcome !== report.outcome))
+      applyVerdictGuards(report, rubric.clauses.length, confidenceThreshold()).outcome !== report.outcome ||
+      report.clauses.some(clause => criterionKind(rubric.clauses[clause.index]) === "semantic" &&
+        (!ClauseRulingSchema.safeParse(clause).success || !groundedRuling(clause, submission, true)))))
     throw new Error("Saved verdict does not authorize this settlement.");
   return pending;
 }
@@ -268,7 +271,7 @@ async function evaluate(id: string, key: string, renew: () => Promise<boolean>, 
       }
       await saveAttempt(key, id, "The verification decision is waiting for confirmation on Gno.land.", 0, decision);
     }
-    let pending = await validatePending(key, task, rubric, decision);
+    let pending = await validatePending(key, task, rubric, submission, decision);
     // Re-read the commitment and submission state before a first broadcast or retry.
     const [current, settings, timestamp] = await Promise.all([getTask(id), getSettings(), chainTime()]);
     if (!current || current.id !== id || current.rubricHash !== task.rubricHash || current.worker !== task.worker ||
@@ -290,7 +293,7 @@ async function evaluate(id: string, key: string, renew: () => Promise<boolean>, 
         const reason = "There is insufficient time for a full challenge window. Assessment SHA-256 " + pending.hash;
         const hash = reviewHoldHash(reason);
         await saveEvidence(key, id, "hold", hash, reason);
-        pending = await validatePending(key, current, rubric, { method: "RecordHold", hash, args: [id, current.submissionHash, hash] });
+        pending = await validatePending(key, current, rubric, submission, { method: "RecordHold", hash, args: [id, current.submissionHash, hash] });
         await saveAttempt(key, id, note, 0, pending);
       }
       if (!await renew()) throw new Error("Verifier ownership expired before signing.");

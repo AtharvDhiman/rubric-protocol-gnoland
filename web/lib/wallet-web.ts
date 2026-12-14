@@ -1,5 +1,7 @@
 "use client";
 
+import { useRealmPaths } from "@/lib/use-realm-paths";
+import { assertRouteNetwork } from "./realm-paths";
 import { useEffect, useState } from "react";
 import { connectWallet, currentAccount, signNote } from "./adena";
 import type { CircuitNetwork } from "./circuit";
@@ -19,6 +21,8 @@ export async function requestJson<T>(url: string, options?: { payload?: unknown;
 }
 
 export function useWalletWebSession() {
+  const { api, v24 } = useRealmPaths();
+  const endpoint = api + "/session";
   const [wallet, setWallet] = useState<string | null>(null);
   const [network, setNetwork] = useState<CircuitNetwork | null>(null);
   const [busy, setBusy] = useState(true);
@@ -26,8 +30,9 @@ export function useWalletWebSession() {
 
   useEffect(() => {
     let mounted = true;
-    requestJson<{ wallet: string | null; network: CircuitNetwork }>("/api/v2/session").then(value => {
+    requestJson<{ wallet: string | null; network: CircuitNetwork }>(endpoint).then(value => {
       if (!mounted) return;
+      assertRouteNetwork(value.network, v24);
       setWallet(value.wallet);
       setNetwork(value.network);
     }).catch(error => {
@@ -36,14 +41,14 @@ export function useWalletWebSession() {
       if (mounted) setBusy(false);
     });
     return () => { mounted = false; };
-  }, []);
+  }, [endpoint, v24]);
 
   useEffect(() => {
     if (!network || !wallet || busy) return;
     let active = true;
     const checkSession = async () => {
       try {
-        const session = await requestJson<{ wallet: string | null }>("/api/v2/session");
+        const session = await requestJson<{ wallet: string | null }>(endpoint);
         if (!active) return;
         if (session.wallet !== wallet) {
           setWallet(null);
@@ -63,7 +68,7 @@ export function useWalletWebSession() {
       active = false;
       window.removeEventListener("focus", checkSession);
     };
-  }, [busy, network, wallet]);
+  }, [busy, network, wallet, endpoint]);
 
   async function toggle() {
     if (!network || busy) return;
@@ -71,15 +76,15 @@ export function useWalletWebSession() {
     setBusy(true);
     try {
       if (wallet) {
-        await requestJson("/api/v2/session", { payload: { action: "sign-out" } });
+        await requestJson(endpoint, { payload: { action: "sign-out" } });
         setWallet(null);
       } else {
         const account = await connectWallet(network);
         const { data, nonce, expires, purpose } = await requestJson<{
           data: string; nonce: string; expires: number; purpose: string;
-        }>("/api/v2/session", { payload: { action: "challenge", wallet: account } });
+        }>(endpoint, { payload: { action: "challenge", wallet: account } });
         const proof = await signNote(network, account, data, purpose);
-        await requestJson("/api/v2/session", { payload: { action: "sign-in", wallet: account, nonce, expires, proof } });
+        await requestJson(endpoint, { payload: { action: "sign-in", wallet: account, nonce, expires, proof } });
         setWallet(account);
       }
     } catch (error) {

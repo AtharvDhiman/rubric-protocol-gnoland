@@ -5,12 +5,38 @@ import { backfillTasks } from "./task-index";
 import { verify } from "./verify";
 
 export type MonitorWork = "verify" | "index" | "both";
+export type MonitorSlot = {
+  jobs: { remaining: number };
+  verifyUntil: number;
+  indexUntil: number;
+};
 
-export async function runMonitor(work: MonitorWork = "both") {
+function verificationBatch() {
+  const configured = Number(process.env.RUBRIC_VERIFY_BATCH ?? 3);
+  return Number.isSafeInteger(configured) ? Math.min(6, Math.max(1, configured)) : 3;
+}
+
+// The authenticated scheduler shares one job allowance and one time budget.
+// Never interrupt a started verifier or release its lock on a wall-clock timer.
+export function monitorSlots(work: MonitorWork, second: MonitorWork): [MonitorSlot, MonitorSlot] {
+  const jobs = { remaining: verificationBatch() };
+  const start = Date.now();
+  const verifyMs = work === "index" ? 0 : 40_000;
+  const indexMs = work === "verify" ? 0 : 40_000;
+  const firstVerify = second === "index" ? verifyMs : verifyMs / 2;
+  return [
+    { jobs, verifyUntil: start + firstVerify, indexUntil: start + firstVerify + indexMs / 2 },
+    { jobs, verifyUntil: start + verifyMs + indexMs / 2, indexUntil: start + verifyMs + indexMs },
+  ];
+}
+
+export async function runMonitor(work: MonitorWork = "both", slot?: MonitorSlot) {
   if (network().chainId === "gnoland-1") {
     if (work === "verify") return { results: [], indexed: false, index: null };
     work = "index";
   }
+  if (slot && (work === "verify" ? slot.jobs.remaining === 0 || Date.now() >= slot.verifyUntil : Date.now() >= slot.indexUntil))
+    return { results: [], indexed: false, index: null, deferred: true };
   const key = scope();
   const head = await chainHead();
   const state = await realmStatus();
@@ -22,30 +48,40 @@ export async function runMonitor(work: MonitorWork = "both") {
   if (state !== "active") throw new Error("Realm cannot be monitored.");
   await getSettings();
   const results = [];
+  let deferred = false;
   if (work !== "index") {
-    const configured = Number(process.env.RUBRIC_VERIFY_BATCH ?? 3);
-    const batch = Number.isSafeInteger(configured) ? Math.min(6, Math.max(1, configured)) : 3;
-    const started = Date.now();
-    for (const { task } of await dueSubmissions(key, batch)) {
-      if (Date.now() - started > 40_000) break;
-      const result = await verify(task);
-      if (result === "A verifier run is already in progress.") break;
-      results.push({ id: task, result });
+    const jobs = slot?.jobs ?? { remaining: verificationBatch() };
+    const until = slot?.verifyUntil ?? Date.now() + 40_000;
+    if (jobs.remaining === 0 || Date.now() >= until) deferred = true;
+    else {
+      for (const { task } of await dueSubmissions(key, jobs.remaining)) {
+        if (Date.now() >= until) {
+          deferred = true;
+          break;
+        }
+        jobs.remaining--;
+        const result = await verify(task);
+        if (result === "A verifier run is already in progress.") break;
+        results.push({ id: task, result });
+      }
+      if (!deferred || results.length) await heartbeat(key, true, results[0]?.result);
     }
-    await heartbeat(key, true, results[0]?.result);
   }
 
   let index: Awaited<ReturnType<typeof indexBlocks>> | null = null;
   if (work !== "verify") {
-    const lease = await acquireLease(key + ":index");
-    if (lease) {
-      try {
-        index = await indexBlocks();
-        await backfillTasks();
-      } finally {
-        await lease.release();
+    if (slot && Date.now() >= slot.indexUntil) deferred = true;
+    else {
+      const lease = await acquireLease(key + ":index");
+      if (lease) {
+        try {
+          index = await indexBlocks(slot?.indexUntil);
+          if (!slot || Date.now() < slot.indexUntil) await backfillTasks(slot ? 1 : 4);
+        } finally {
+          await lease.release();
+        }
       }
     }
   }
-  return { results, indexed: Boolean(index), index };
+  return { results, indexed: Boolean(index), index, ...(deferred && { deferred: true }) };
 }

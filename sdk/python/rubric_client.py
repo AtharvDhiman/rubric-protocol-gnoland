@@ -29,6 +29,14 @@ class UnsignedSubmission(TypedDict):
 
 
 _CATEGORIES = ("Labeling", "Code", "Content", "Verification")
+ONYX_V1_REALM = "gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit"
+ONYX_V24_REALM = ONYX_V1_REALM + "/v24"
+_V24_ROUTES = {
+    "/api/circuit", "/api/circuit/health", "/api/proof", "/api/v2/workflows",
+    "/api/v2/passport", "/api/v2/podium", "/api/v2/quorum", "/api/v2/metrics",
+    "/api/v2/agents", "/api/v2/agents/jobs", "/api/v2/verifiers", "/api/v2/risk",
+    "/api/v2/ai/providers", "/api/v2/recommendations", "/api/v2/proof-badge", "/api/v2/evidence/manifests",
+}
 
 
 class _NoRedirect(HTTPRedirectHandler):
@@ -43,7 +51,7 @@ class RubricClientError(RuntimeError):
 
 
 class RubricClient:
-    def __init__(self, origin: str, timeout: float = 12, max_retries: int = 2):
+    def __init__(self, origin: str, timeout: float = 12, max_retries: int = 2, *, version: str = "V1"):
         if not isinstance(origin, str) or re.search(r"[\s\x00-\x1f\x7f\\?#]", origin):
             raise ValueError("Invalid origin.")
         parts = urlsplit(origin)
@@ -54,6 +62,9 @@ class RubricClient:
             raise ValueError("Use an HTTPS application origin or a loopback development origin.")
         if type(timeout) not in (float, int) or not math.isfinite(timeout) or timeout <= 0:
             raise ValueError("Use a finite positive timeout.")
+        if version not in ("V1", "V24"):
+            raise ValueError("Unsupported Rubric version.")
+        self.version = version
         self.origin = origin.rstrip("/")
         self.timeout = timeout
         self.max_retries = max(0, min(3, int(max_retries)))
@@ -82,6 +93,33 @@ class RubricClient:
             time.sleep(0.15 * 2 ** attempt)
         raise RubricClientError("Rubric read request failed.")
 
+    def _check_realm(self, network):
+        if self.version == "V24":
+            if isinstance(network, dict) and network.get("chainId") == "onyx-1" and network.get("realm") == ONYX_V24_REALM:
+                return
+        elif not isinstance(network, dict) or network.get("realm") != ONYX_V24_REALM:
+            return
+        raise RubricClientError("Response does not match the selected Rubric deployment.")
+
+    def _route(self, path: str) -> str:
+        # Keep RPC reads separate. Unsupported V24 features must never fall back to the original realm.
+        if self.version == "V1":
+            return path
+        if path not in _V24_ROUTES:
+            raise RubricClientError("This service has no V24 endpoint.")
+        return "/api/v24/" + path.removeprefix("/api/").removeprefix("v2/")
+
+    def _api(self, path: str, params: dict[str, str]) -> dict[str, Any]:
+        data = self._read(self._route(path), params)
+        if path == "/api/circuit/health":
+            self._check_realm({"chainId": data.get("network"), "realm": data.get("realm")})
+        elif path in ("/api/circuit", "/api/v2/workflows", "/api/v2/quorum", "/api/v2/metrics", "/api/v2/verifiers"):
+            self._check_realm(data.get("network"))
+        return data
+
+    def health(self) -> dict[str, Any]:
+        return self._api("/api/circuit/health", {})
+
     def bounties(self, status: str | None = "OPEN", category: str | None = None, q: str | None = None,
                  sort: str | None = None, *, cursor: str | None = None) -> dict[str, Any]:
         params = {}
@@ -97,16 +135,34 @@ class RubricClient:
             params["q"] = q
         if sort:
             params["sort"] = sort
-        return self._read("/api/circuit", params)
+        return self._api("/api/circuit", params)
 
     def bounty(self, bounty_id: str) -> dict[str, Any] | None:
-        task = self._read("/api/circuit", {"id": _bounty_id(bounty_id)})["task"]
+        task = self._api("/api/circuit", {"id": _bounty_id(bounty_id)})["task"]
         if task is not None and task["id"] != bounty_id:
             raise RubricClientError("Server returned a different bounty.")
         return task
 
     def proof(self, bounty_id: str) -> dict[str, Any]:
         return self._proof_record(bounty_id, "proof")
+
+    def proof_badge_url(self, bounty_id: str) -> str:
+        return self.origin + self._route("/api/v2/proof-badge") + "?id=" + _bounty_id(bounty_id)
+
+    def search_proofs(self, query: str = "", *, cursor: str | None = None) -> dict[str, Any]:
+        params = {}
+        value = query.strip()
+        if value:
+            if re.fullmatch(r"(?:0[xX])?[a-fA-F0-9]{64}", value):
+                value = value[-64:].lower()
+            elif re.fullmatch(r"[a-zA-Z0-9+/]{43}=", value):
+                value = base64.b64decode(value, validate=True).hex()
+            elif not re.fullmatch(r"[a-f0-9]{32}", value):
+                _wallet(value)
+            params["q"] = value
+        if cursor is not None:
+            params["cursor"] = _bounty_id(cursor)
+        return self._api("/api/proof", params)
 
     def chain_reference(self, bounty_id: str) -> dict[str, Any]:
         return self._proof_record(bounty_id, "reference")
@@ -115,56 +171,115 @@ class RubricClient:
         params = {"id": _bounty_id(bounty_id)}
         if kind == "reference":
             params["verify"] = "1"
-        record = self._read("/api/proof", params)[kind]
-        if record["task"]["id"] != bounty_id:
+        record = self._api("/api/proof", params).get(kind)
+        if (not isinstance(record, dict) or not isinstance(record.get("task"), dict)
+                or record["task"].get("id") != bounty_id):
             raise RubricClientError("Server returned a different bounty.")
+        self._check_realm(record.get("network") if kind == "proof" else record)
         return record
 
     def passport(self, wallet: str) -> dict[str, Any]:
-        return self._read("/api/v2/passport", {"wallet": _wallet(wallet)})["passport"]
+        passport = self._api("/api/v2/passport", {"wallet": _wallet(wallet)}).get("passport")
+        self._check_realm(passport)
+        if not isinstance(passport, dict) or passport.get("wallet") != wallet:
+            raise RubricClientError("Server returned a different passport.")
+        return passport
 
     def workflow(self, bounty_id: str) -> dict[str, Any] | None:
-        return self._read("/api/v2/workflows", {"id": _bounty_id(bounty_id)}).get("workflow")
+        data = self._api("/api/v2/workflows", {"id": _bounty_id(bounty_id)})
+        if data.get("task") is not None and data["task"].get("id") != bounty_id:
+            raise RubricClientError("Server returned a different bounty.")
+        return data.get("workflow")
 
     def milestones(self, project_id: str) -> dict[str, Any] | None:
-        return self._read("/api/v2/workflows", {"project": _bounty_id(project_id)}).get("project")
+        return self._api("/api/v2/workflows", {"project": _bounty_id(project_id)}).get("project")
 
     def podium(self, category: str | None = None) -> dict[str, Any]:
         if category is not None and category not in _CATEGORIES:
             raise ValueError("Invalid category.")
-        return self._read("/api/v2/podium", {"category": category} if category else {})
+        return self._api("/api/v2/podium", {"category": category} if category else {})
 
     def stats(self) -> dict[str, Any] | None:
-        return self._read("/api/circuit", {"view": "stats"})["stats"]
+        return self._api("/api/circuit", {"view": "stats"})["stats"]
 
     def quorum(self, bounty_id: str) -> dict[str, Any]:
-        return self._read("/api/v2/quorum", {"id": _bounty_id(bounty_id)})
+        return self._api("/api/v2/quorum", {"id": _bounty_id(bounty_id)})
+
+    def verifier_profile(self, wallet: str) -> dict[str, Any] | None:
+        return self._api("/api/v2/quorum", {"wallet": _wallet(wallet)}).get("profile")
 
     def verifier_jobs(self, wallet: str, *, cursor: str | None = None) -> dict[str, Any]:
         params = {"wallet": _wallet(wallet), "jobs": "1"}
         if cursor is not None:
             params["cursor"] = _bounty_id(cursor)
-        return self._read("/api/v2/quorum", params)
+        return self._api("/api/v2/quorum", params)
 
     def verifier_overview(self, wallet: str | None = None) -> dict[str, Any]:
         params = {"wallet": _wallet(wallet)} if wallet is not None else {}
-        return self._read("/api/v2/verifiers", params)
+        return self._api("/api/v2/verifiers", params)
 
     def agent_jobs(self, wallet: str | None = None) -> dict[str, Any]:
         params = {"wallet": _wallet(wallet)} if wallet is not None else {}
-        return self._read("/api/v2/agents/jobs", params)
+        return self._api("/api/v2/agents/jobs", params)
+
+    def agents(self, *, category: str | None = None, available: bool | None = None,
+               after: str | None = None) -> dict[str, Any]:
+        params = {}
+        if category is not None:
+            if category not in _CATEGORIES:
+                raise ValueError("Invalid category.")
+            params["category"] = category
+        if available is not None:
+            if type(available) is not bool:
+                raise ValueError("Availability must be a boolean.")
+            params["available"] = "true" if available else "false"
+        if after is not None:
+            params["after"] = _wallet(after)
+        return self._api("/api/v2/agents", params)
+
+    def agent_profile(self, wallet: str) -> dict[str, Any] | None:
+        profile = self._api("/api/v2/agents", {"wallet": _wallet(wallet)})["profile"]
+        if profile is not None and (not isinstance(profile, dict) or profile.get("wallet") != wallet):
+            raise RubricClientError("Server returned a different agent.")
+        return profile
+
+    def recommendations(self, category: str | None = None, q: str | None = None) -> dict[str, Any]:
+        params = {}
+        if category is not None:
+            if category not in _CATEGORIES:
+                raise ValueError("Invalid category.")
+            params["category"] = category
+        if q:
+            if _js_length(q.strip()) > 80:
+                raise ValueError("Use a title up to 80 characters.")
+            params["q"] = q.strip()
+        return self._api("/api/v2/recommendations", params)
 
     def risk_analysis(self, wallet: str | None = None) -> dict[str, Any]:
         params = {"wallet": _wallet(wallet)} if wallet is not None else {}
-        return self._read("/api/v2/risk", params)
+        return self._api("/api/v2/risk", params)
 
     def evidence_availability(self, task_id: str) -> dict[str, Any]:
-        if not isinstance(task_id, str) or not task_id.strip() or _js_length(task_id.strip()) > 64:
-            raise ValueError("Invalid task ID.")
-        return self._read("/api/v2/evidence/manifests", {"task": task_id.strip()})
+        task = _source_id(task_id)
+        result = self._api("/api/v2/evidence/manifests", {"task": task})
+        if result.get("taskId") != task:
+            raise RubricClientError("Server returned evidence for a different task.")
+        return result
+
+    def export_portable_archive(self, task_id: str) -> dict[str, Any]:
+        """Read a public evidence archive and check its digest separately from chain verification."""
+        task = _source_id(task_id)
+        archive = self._api("/api/v2/evidence/manifests", {"task": task, "export": "1", "public": "1"})
+        core = {k: archive.get(k) for k in ("version", "taskId", "entries", "manifests")}
+        if (type(core["version"]) is not int or core["version"] != 2 or core["taskId"] != task
+                or core["entries"] != [] or not isinstance(core["manifests"], list)
+                or any(not isinstance(m, dict) or m.get("privacy") != "public" for m in core["manifests"])
+                or _sha256(core, sorted_keys=True) != archive.get("archiveDigest")):
+            raise RubricClientError("Evidence archive failed its integrity or visibility checks.")
+        return archive
 
     def provider_health(self) -> dict[str, Any]:
-        return self._read("/api/v2/ai/providers", {})
+        return self._api("/api/v2/ai/providers", {})
 
     def telemetry(self, days: int = 7, category: str | None = None) -> dict[str, Any]:
         if str(days) not in ("1", "7", "30", "90"):
@@ -174,7 +289,13 @@ class RubricClient:
         params = {"days": str(days)}
         if category:
             params["category"] = category
-        return self._read("/api/v2/metrics", params)
+        return self._api("/api/v2/metrics", params)
+
+
+def _source_id(value):
+    if not isinstance(value, str) or not value.strip() or _js_length(value.strip()) > 64:
+        raise ValueError("Invalid task ID.")
+    return value.strip()
 
 
 def _bounty_id(value):
@@ -351,14 +472,64 @@ def _evidence_matches(bundle):
     return _sha256(challenge, sorted_keys=True) == task.get("disputeHash")
 
 
+def _receipt_coverage(bundle, height):
+    """Bind exported events to the checked state. This does not authenticate transaction hashes."""
+    task, receipts = bundle["task"], bundle.get("receipts")
+    if not isinstance(receipts, list) or not 1 <= len(receipts) <= 16:
+        return False
+    revisions = bundle.get("workflow", {}).get("revisions", [])
+    required = [("Seal", task["rubricHash"], "")]
+    if task["submissionHash"]:
+        original = revisions[0]["before"] if revisions else task["submissionHash"]
+        required.append(("SubmitWork", original, ""))
+    for entry in revisions:
+        required.append(("RequestRevision", entry["detail"], entry["reviewer"]))
+        if entry["after"]:
+            required.append(("SubmitRevision", entry["after"], task["worker"]))
+    for vote in bundle.get("quorum", {}).get("votes", []):
+        required.append(("CastVerifierVote", vote["evidence"], vote["verifier"]))
+    if task["holdHash"]:
+        # The hold signer may differ from the subsequent reviewer.
+        required.append(("RecordHold", task["holdHash"], None))
+    if task.get("proposedHash"):
+        required.append(("ProposeVerdict", task["proposedHash"], task["proposedSigner"]))
+    if task.get("disputeHash"):
+        required.append(("OpenDispute", task["disputeHash"], task["challenger"]))
+    if task["verdictHash"]:
+        required.append(("RecordVerdict", task["verdictHash"], ""))
+    if task["method"] in ("expiry", "cancel"):
+        required.append(("Reclaim" if task["method"] == "expiry" else "CancelBounty", "", ""))
+
+    # The threshold vote and proposal can share one transaction. Repeated
+    # revision reasons still require a distinct transaction for each request.
+    seen, blocks = set(), {}
+    for row in receipts:
+        tx, method, signer = row["hash"], row["method"], row["signer"]
+        block = (row["height"], row["time"])
+        if (row["task"] != task["id"] or not re.fullmatch(r"[a-f0-9]{64}", tx)
+                or type(row["height"]) is not int or not 1 <= row["height"] <= height
+                or type(row["time"]) is not int or row["time"] < 0
+                or blocks.setdefault(tx, block) != block or (tx, method) in seen):
+            return False
+        seen.add((tx, method))
+        if method == "RecordHold":
+            _wallet(signer)
+            signer = None
+        event = (method, row["commitment"], signer)
+        if event not in required:
+            return False
+        required.remove(event)
+    return not required
+
+
 def verify_chain_state(bundle: dict[str, Any], trusted_rpc: str, *, trusted_realm: str | None = None) -> ChainChecks:
     """Compare a bundle with a trusted RPC selected by the caller.
 
     Set trusted_realm to an independently confirmed deployment for untrusted
     exports. Without a pin this checks only the realm named in the bundle.
     Block is the observed head before queries. RPC reads may span blocks.
-    This checks state and evidence, excluding receipts and review signatures.
-    Use Proof Explorer for the latter.
+    evidence_matches requires complete receipts consistent with the checked
+    state. Use Proof Explorer to authenticate transactions and review signatures.
     """
     if type(bundle.get("version")) is not int or bundle["version"] != 1:
         raise ValueError("Unsupported bundle format.")
@@ -409,6 +580,7 @@ def verify_chain_state(bundle: dict[str, Any], trusted_rpc: str, *, trusted_real
     finalized = matches and current["status"] in ("SETTLED", "REFUNDED")
     try:
         evidence_matches = (matches and _evidence_matches(bundle) and verify_quorum(bundle)
+                            and _receipt_coverage(bundle, height)
                             and len(bundle.get("quorumAssessments", [])) == len(bundle.get("quorum", {}).get("votes", [])))
     except (TypeError, ValueError, KeyError, AttributeError):
         evidence_matches = False

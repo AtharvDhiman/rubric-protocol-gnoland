@@ -385,11 +385,11 @@ function Certificate({ bundle, live }: { bundle: ProofBundle; live: boolean }) {
       </p>
       <code>{network.realm}</code>
       <p>
-        Poster {live && !v24 ? <Link href={"/passport/" + task.poster}><code>{task.poster}</code></Link> : <code>{task.poster}</code>}
+        Poster {live ? <Link href={prefix + "/passport/" + task.poster}><code>{task.poster}</code></Link> : <code>{task.poster}</code>}
         {task.worker && (
           <>
             {" "}
-            · Worker {live && !v24 ? <Link href={"/passport/" + task.worker}><code>{task.worker}</code></Link> : <code>{task.worker}</code>}
+            · Worker {live ? <Link href={prefix + "/passport/" + task.worker}><code>{task.worker}</code></Link> : <code>{task.worker}</code>}
           </>
         )}
       </p>
@@ -400,7 +400,7 @@ function Certificate({ bundle, live }: { bundle: ProofBundle; live: boolean }) {
       {!!task.teamShares?.length && <section className="proof-check">
         <strong>{task.status === "SETTLED" ? "Team payouts" : "Sealed team allocations"}</strong>
         <ul>{task.teamShares.map(share => <li key={share.wallet}>
-          {v24 ? <code>{share.wallet}</code> : <Link href={`/passport/${share.wallet}`}><code>{share.wallet}</code></Link>} · {gnot(share.amount)} GNOT
+          {live ? <Link href={`${prefix}/passport/${share.wallet}`}><code>{share.wallet}</code></Link> : <code>{share.wallet}</code>} · {gnot(share.amount)} GNOT
         </li>)}</ul>
       </section>}
       <div className="actions proof-controls">
@@ -422,8 +422,8 @@ function Certificate({ bundle, live }: { bundle: ProofBundle; live: boolean }) {
           <Copy size={14} /> Copy proof link
         </button>}
         {live && <ShareQr path={prefix + "/proof/" + task.id} label="QR code for this public settlement proof" />}
-        {live && !v24 && chain?.verified && task.status === "SETTLED" &&
-          <a className="button outline" href={"/api/v2/proof-badge?id=" + task.id}>Open embeddable badge</a>}
+        {live && chain?.verified && task.status === "SETTLED" &&
+          <a className="button outline" href={(v24 ? "/api/v24" : "/api/v2") + "/proof-badge?id=" + task.id}>Open embeddable badge</a>}
       </div>
       {chainError && <p className="message fault" role="alert">{chainError}</p>}
       {copyNotice && <p role="status">{copyNotice}</p>}

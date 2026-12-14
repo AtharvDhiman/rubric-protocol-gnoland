@@ -1,11 +1,20 @@
 "use client";
 
+import { realmPaths } from "@/lib/realm-paths";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Menu, X } from "lucide-react";
 
+const v24Links = [
+  { href: "/v24/workflows", label: "Workflows" },
+  { href: "/v24/proof", label: "Proof Explorer" },
+  { href: "/v24/workbench", label: "Workbench" },
+  { href: "/v24/activity", label: "Activity" },
+  { href: "/v24/podium", label: "Podium" },
+  { href: "/v24/telemetry", label: "Telemetry" },
+];
 const links = [
   { href: "/#format", label: "Drive the circuit" },
   { href: "/demo", label: "Try demo" },
@@ -18,6 +27,7 @@ const links = [
 export function SiteHeader() {
   const [open, setOpen] = useState(false);
   const path = usePathname();
+  const { prefix, v24 } = realmPaths(path);
   const toggle = useRef<HTMLButtonElement>(null);
   const navigation = useRef<HTMLElement>(null);
 
@@ -43,8 +53,8 @@ export function SiteHeader() {
           RUBRIC<span>PROOF CIRCUIT</span>
         </Link>
         <nav ref={navigation} id="site-navigation" aria-label="Primary navigation" data-open={open}>
-          {links.map(({ href, label }) => {
-            const selected = href === path || (href === "/proof" && path.startsWith("/proof/"));
+          {(v24 ? v24Links : links).map(({ href, label }) => {
+            const selected = href === path || (href === prefix + "/proof" && path.startsWith(href + "/"));
             return (
               <Link
                 key={href}
@@ -58,8 +68,8 @@ export function SiteHeader() {
           })}
         </nav>
         <div className="header-actions">
-          <Link href="/circuit" className="button outline launch" onClick={() => setOpen(false)}>
-            Launch app <ArrowUpRight size={15} aria-hidden="true" />
+          <Link href={prefix + "/circuit"} className="button outline launch" onClick={() => setOpen(false)}>
+            {v24 ? "Onyx V24" : "Launch app"} <ArrowUpRight size={15} aria-hidden="true" />
           </Link>
           <button
             ref={toggle}

@@ -145,36 +145,45 @@ export function verifyChainReference(bundle: ProofBundle, reference: unknown) {
     stableStringify(chain.workflow) === stableStringify(bundle.workflow) &&
     stableStringify(chain.quorum && { ...chain.quorum, referable: false }) ===
       stableStringify(bundle.quorum && { ...bundle.quorum, referable: false });
-  const receiptsMatch = bundle.receipts.every(saved => chain.receipts.some(current =>
-    current.hash === saved.hash && current.method === saved.method && current.height === saved.height &&
-    current.task === saved.task && current.time === saved.time && current.commitment === saved.commitment &&
-    current.signer === saved.signer));
   const task = chain.task;
-  const required = [
-    "Seal",
-    ...(task.submissionHash ? ["SubmitWork"] : []),
-    ...(task.holdHash ? ["RecordHold"] : []),
-    ...(task.proposedHash ? ["ProposeVerdict"] : []),
-    ...(task.disputeHash ? ["OpenDispute"] : []),
-    ...(task.verdictHash ? ["RecordVerdict"] : []),
-    ...(task.method === "expiry" ? ["Reclaim"] : []),
-    ...(task.method === "cancel" ? ["CancelBounty"] : []),
-  ];
-  const missingReceipts = required.filter(method => !chain.receipts.some(receipt => receipt.method === method));
-  for (const entry of chain.workflow?.revisions ?? []) {
-    if (!chain.receipts.some(receipt => receipt.method === "RequestRevision" && receipt.commitment === entry.detail && receipt.signer === entry.reviewer))
-      missingReceipts.push("RequestRevision");
-    if (entry.after && !chain.receipts.some(receipt => receipt.method === "SubmitRevision" && receipt.commitment === entry.after))
-      missingReceipts.push("SubmitRevision");
+  // A single transaction can emit both a quorum vote and a proposal.
+  const seen = new Set<string>();
+  const confirmed = bundle.receipts.filter(saved => {
+    const key = saved.hash + ":" + saved.method;
+    if (saved.task !== task.id || seen.has(key)) return false;
+    seen.add(key);
+    return chain.receipts.some(current =>
+      current.hash === saved.hash && current.method === saved.method && current.height === saved.height &&
+      current.task === saved.task && current.time === saved.time && current.commitment === saved.commitment &&
+      current.signer === saved.signer);
+  });
+  const allMatched = confirmed.length === bundle.receipts.length;
+  const missingReceipts: string[] = [];
+  // Consume each exported event once, even when two revisions have the same reason.
+  function requireEvent(method: string, commitment?: string, signer?: string) {
+    const index = confirmed.findIndex(row => row.method === method &&
+      (commitment === undefined || row.commitment === commitment) &&
+      (signer === undefined || row.signer === signer));
+    if (index === -1) missingReceipts.push(method);
+    else confirmed.splice(index, 1);
   }
+  const revisions = chain.workflow?.revisions ?? [];
+  requireEvent("Seal", task.rubricHash);
+  if (task.submissionHash) requireEvent("SubmitWork", revisions[0]?.before ?? task.submissionHash);
+  if (task.holdHash) requireEvent("RecordHold", task.holdHash);
+  if (task.proposedHash) requireEvent("ProposeVerdict", task.proposedHash, task.proposedSigner || undefined);
+  if (task.disputeHash) requireEvent("OpenDispute", task.disputeHash, task.challenger || undefined);
+  if (task.verdictHash) requireEvent("RecordVerdict", task.verdictHash);
+  if (task.method === "expiry") requireEvent("Reclaim");
+  if (task.method === "cancel") requireEvent("CancelBounty");
+  for (const entry of revisions) {
+    requireEvent("RequestRevision", entry.detail, entry.reviewer);
+    if (entry.after) requireEvent("SubmitRevision", entry.after, task.worker);
+  }
+  for (const vote of chain.quorum?.votes ?? []) requireEvent("CastVerifierVote", vote.evidence, vote.verifier);
+  const receiptsMatch = allMatched && !missingReceipts.length;
   const invalidReview = verifyReviewActivity(bundle).some(review => !review.signature);
-  const quorum = chain.quorum;
   const invalidQuorum = !verifyQuorumEvidence(bundle);
-  for (const vote of quorum?.votes ?? []) {
-    if (!chain.receipts.some(receipt => receipt.method === "CastVerifierVote" &&
-      receipt.signer === vote.verifier && receipt.commitment === vote.evidence))
-      missingReceipts.push("CastVerifierVote");
-  }
   return {
     block: chain.block,
     evidence,
@@ -183,7 +192,7 @@ export function verifyChainReference(bundle: ProofBundle, reference: unknown) {
     missingReceipts,
     invalidReview,
     invalidQuorum,
-    verified: stateMatches && receiptsMatch && !missingReceipts.length && !invalidReview && !invalidQuorum &&
+    verified: stateMatches && receiptsMatch && !invalidReview && !invalidQuorum &&
       evidence.every(check => check.status === "matching" || check.status === "uncommitted"),
   };
 }

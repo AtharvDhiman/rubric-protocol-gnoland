@@ -1,7 +1,9 @@
 "use client";
 
+import { useRealmPaths } from "@/lib/use-realm-paths";
 import { useEffect, useState, type FormEvent } from "react";
-import { requestJson } from "@/lib/wallet-web";
+import { WalletWebButton } from "./WalletWebButton";
+import { requestJson, useWalletWebSession } from "@/lib/wallet-web";
 
 type Activity = { event: string; action: string; resource: string; time: number };
 type Subscription = {
@@ -31,6 +33,9 @@ type RepoSnapshot = {
 };
 
 export function GitHubActivity() {
+  const { api } = useRealmPaths();
+  const session = useWalletWebSession();
+  const canEdit = Boolean(session.wallet && !session.busy && !session.problem);
   const [entries, setEntries] = useState<Activity[] | null>(null);
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
   const [configuredRepos, setConfiguredRepos] = useState<string[]>([]);
@@ -45,7 +50,7 @@ export function GitHubActivity() {
         configuredRepos: string[];
         subscriptions: Subscription[];
         health: IntegrationHealth;
-      }>("/api/v2/github/subscriptions");
+      }>(api + "/github/subscriptions");
       setConfiguredRepos(data.configuredRepos);
       setSubscriptions(data.subscriptions);
       setHealth(data.health);
@@ -60,7 +65,7 @@ export function GitHubActivity() {
       configuredRepos: string[];
       subscriptions: Subscription[];
       health: IntegrationHealth;
-    }>("/api/v2/github/subscriptions", { signal: controller.signal })
+    }>(api + "/github/subscriptions", { signal: controller.signal })
       .then((data) => {
         setConfiguredRepos(data.configuredRepos);
         setSubscriptions(data.subscriptions);
@@ -68,7 +73,7 @@ export function GitHubActivity() {
       })
       .catch(() => undefined);
     return () => controller.abort();
-  }, []);
+  }, [api]);
 
   async function load(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -80,7 +85,7 @@ export function GitHubActivity() {
     setBusy(true);
     try {
       const result = await requestJson<{ entries: Activity[] }>(
-        "/api/v2/github/events?" + new URLSearchParams({ repo: value }),
+        api + "/github/events?" + new URLSearchParams({ repo: value }),
       );
       setEntries(result.entries);
     } catch (error) {
@@ -92,7 +97,7 @@ export function GitHubActivity() {
 
   async function subscribe(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy) return;
+    if (busy || !canEdit) return;
     const form = new FormData(event.currentTarget);
     const repository = String(form.get("subRepo") ?? "").trim();
     if (!repository) return;
@@ -100,7 +105,7 @@ export function GitHubActivity() {
     setNotice("");
     try {
       const res = await requestJson<{ subscribed: boolean; snapshot: RepoSnapshot }>(
-        "/api/v2/github/subscriptions",
+        api + "/github/subscriptions",
         {
           payload: {
             action: "subscribe",
@@ -121,13 +126,28 @@ export function GitHubActivity() {
     }
   }
 
+  async function setSubscription(sub: Subscription) {
+    if (busy || !canEdit || sub.ownerWallet !== session.wallet) return;
+    setBusy(true);
+    try {
+      const { repository, trackIssues, trackPrs, trackWorkflows } = sub;
+      await requestJson(api + "/github/subscriptions", {
+        payload: { action: "subscribe", repository, trackIssues, trackPrs, trackWorkflows, active: !sub.active },
+      });
+      setNotice(sub.active ? "Notifications paused." : "Notifications resumed.");
+      await loadStatus();
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not update notifications.");
+    } finally { setBusy(false); }
+  }
+
   async function refreshRepo(repository: string) {
-    if (busy) return;
+    if (busy || !canEdit) return;
     setBusy(true);
     setNotice("");
     try {
       const res = await requestJson<{ refreshed: boolean; digest: string; snapshot: RepoSnapshot }>(
-        "/api/v2/github/subscriptions",
+        api + "/github/subscriptions",
         { payload: { action: "refresh", repository } },
       );
       setSnapshot(res.snapshot);
@@ -148,6 +168,7 @@ export function GitHubActivity() {
         and refresh anchored public evidence.
       </p>
 
+      <WalletWebButton session={session} />
       {health && (
         <div className="badge-row" role="status">
           <span className="pill">Webhook HMAC: {health.webhookSignatureVerification}</span>
@@ -175,24 +196,29 @@ export function GitHubActivity() {
             <input type="checkbox" name="trackWorkflows" defaultChecked /> Track workflows
           </label>
         </div>
-        <button className="button outline" disabled={busy}>
+        <button className="button outline" disabled={busy || !canEdit}>
           {busy ? "Working…" : "Subscribe public repo (wallet auth)"}
         </button>
       </form>
 
       {subscriptions.length > 0 && (
         <div>
-          <h3>Active repository subscriptions</h3>
+          <h3>Repository subscriptions</h3>
           <ul>
             {subscriptions.map((sub) => (
               <li key={sub.repository}>
                 <strong>{sub.repository}</strong> ({[sub.trackIssues && "Issues", sub.trackPrs && "PRs", sub.trackWorkflows && "CI"].filter(Boolean).join(", ")})
                 {sub.lastDeliveryAt ? ` · Last updated ${new Date(sub.lastDeliveryAt).toLocaleString()}` : ""}
                 {sub.lastError ? ` · Error: ${sub.lastError}` : ""}{" "}
+                {!sub.active && <span>Notifications paused</span>}
+                {session.wallet === sub.ownerWallet && <button className="button outline" type="button"
+                  disabled={busy || !canEdit} onClick={() => void setSubscription(sub)}>
+                  {sub.active ? "Pause notifications" : "Resume notifications"}
+                </button>}
                 <button
                   type="button"
                   className="button outline"
-                  disabled={busy}
+                  disabled={busy || !canEdit || session.wallet !== sub.ownerWallet}
                   onClick={() => void refreshRepo(sub.repository)}
                 >
                   Refresh public evidence

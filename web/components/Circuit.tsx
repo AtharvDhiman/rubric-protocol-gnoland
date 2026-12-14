@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Activity, ArrowRight, ArrowUpRight, Flag, LockKeyhole, Plus, Radio, RefreshCw, Wallet } from "lucide-react";
 import { templates } from "@/lib/templates";
+import { assertRouteNetwork as assertNetwork } from "@/lib/realm-paths";
 import { onyxV24Realm } from "@/lib/onyx-v24";
 import { workbenchDraftKey } from "@/lib/workbench";
 import { checkFunds, connectWallet, currentAccount, callRealm, signNote, UnknownTransactionError } from "@/lib/adena";
@@ -100,12 +101,8 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   return data;
 }
 
-function assertNetwork(network: CircuitNetwork, v24: boolean) {
-  if (v24 && (network?.chainId !== "onyx-1" || network.realm !== onyxV24Realm))
-    throw new Error("Expected the Onyx V24 realm. Refresh before connecting or signing.");
-}
-
 export function Circuit({ v24 = false }: { v24?: boolean }) {
+  const prefix = v24 ? "/v24" : "";
   const circuitPath = v24 ? "/v24/circuit" : "/circuit";
   const proofPath = v24 ? "/v24/proof" : "/proof";
   const endpoint = v24 ? "/api/v24/circuit" : "/api/circuit";
@@ -582,12 +579,11 @@ export function Circuit({ v24 = false }: { v24?: boolean }) {
         {!v24 && net?.chainId === "onyx-1" && net.realm + "/v24" === onyxV24Realm && (
           <Link href="/v24/circuit">Onyx V24</Link>
         )}
-        {!v24 && <>
-          <Link href="/verifiers">Verifiers</Link>
-          <Link href="/safety-car">Safety Car</Link>
-          <Link href="/garage">Agent Garage</Link>
-          <Link href="/workflows">Workflows</Link>
-        </>}
+        <Link href={prefix + "/verifiers"}>Verifiers</Link>
+        <Link href={prefix + "/safety-car"}>Safety Car</Link>
+        <Link href={prefix + "/garage"}>Agent Garage</Link>
+        <Link href={prefix + "/workflows"}>Workflows</Link>
+        {v24 && <Link href="/v24/teams">Teams</Link>}
         <Link aria-current={view === "review" ? "page" : undefined} href={circuitPath + "?view=review"}>Review</Link>
         <Link className="new-bounty-link" aria-current={view === "create" ? "page" : undefined} href={circuitPath + "?view=create"}>
           <Plus size={16} /> New bounty
@@ -671,11 +667,11 @@ export function Circuit({ v24 = false }: { v24?: boolean }) {
       {state?.ready && !readOnly && view === "create" && (
         <form className="panel form" onSubmit={create}>
           <h2>Fund a new task</h2>
-          {!v24 && <div className="actions">
-            <Link className="button outline" href="/workbench">Circuit Builder</Link>
+          <div className="actions">
+            <Link className="button outline" href={prefix + "/workbench"}>Circuit Builder</Link>
             <button type="button" className="button outline" onClick={event => {
               try {
-                const saved = sessionStorage.getItem(workbenchDraftKey);
+                const saved = sessionStorage.getItem(workbenchDraftKey + prefix);
                 const rubric = saved ? parseRubric(JSON.parse(saved)) : null;
                 if (!rubric) { setNotice("No Circuit Builder draft is available in this tab."); return; }
                 const fields = event.currentTarget.form?.elements;
@@ -688,7 +684,7 @@ export function Circuit({ v24 = false }: { v24?: boolean }) {
                 setNotice("Draft loaded. Review the criteria and choose the funding details before signing.");
               } catch { setNotice("Unable to read the draft in this tab."); }
             }}>Load workbench draft</button>
-          </div>}
+          </div>
           <label>Start from a template<select defaultValue="" onChange={event=>{
             if (!event.currentTarget.value) return;
             const template = templates[Number(event.currentTarget.value)];
@@ -989,7 +985,7 @@ export function Circuit({ v24 = false }: { v24?: boolean }) {
             <Digest label="Rubric hash" value={task.rubricHash} />
             <Digest label="Submission hash" value={task.submissionHash} />
             <Digest label="Hold hash" value={task.holdHash} />
-            {!v24 && (task.participation || task.panelSize || task.quorumThreshold) && <Link href={`/workflows?id=${task.id}`}>Open workflow controls</Link>}
+            {(task.participation || task.panelSize || task.quorumThreshold) && <Link href={`${prefix}/workflows?id=${task.id}`}>Open workflow controls</Link>}
             <Digest label="Verdict hash" value={task.verdictHash} />
             <h3>Transaction receipts</h3>
             {receipt && (
@@ -1041,7 +1037,7 @@ export function Circuit({ v24 = false }: { v24?: boolean }) {
               <h2>Submit work</h2>
               {task.participation && task.participation !== "open" && <p>
                 {task.participation === "team" ? "Confirm the payout shares with your team" : "Check your assigned wallet and reservation"}{" "}
-                {v24 ? "on the Onyx V24 realm" : <>in <Link href={`/workflows?id=${task.id}`}>Workflow Garage</Link></>} before signing.
+                in <Link href={`${prefix}/workflows?id=${task.id}`}>Workflow Garage</Link> before signing.
               </p>}
               <label>
                 Deliverable and evidence
