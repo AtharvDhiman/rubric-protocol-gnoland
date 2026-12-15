@@ -6,9 +6,11 @@
   border-block: 1px solid var(--line);
   scroll-margin-top: 84px;
   background:
-    radial-gradient(ellipse at center, #506a3916, transparent 74%) 0 0/100% 74svh,
-    radial-gradient(circle, #ceffad20 1px, transparent 1.2px) center/26px 26px,
-    #0b100f;
+    radial-gradient(ellipse at center, #125a7335, transparent 72%) 0 0/100% 74svh,
+    linear-gradient(90deg, #86ebff0a 1px, transparent 1px) center/104px 104px,
+    linear-gradient(#86ebff0a 1px, transparent 1px) center/104px 104px,
+    radial-gradient(circle, #89edff30 1px, transparent 1.2px) center/26px 26px,
+    #060d11;
 }
 .route-art {
   position: absolute;
@@ -36,7 +38,7 @@
 .road-trip article[data-active="false"] .stage-story { transform: translateY(6px); }
 .stage-story .eyebrow {
   gap: 15px;
-  color: var(--paper);
+  color: var(--ice);
   flex-wrap: wrap;
 }
 .sector-flag {
@@ -50,7 +52,7 @@
   content: "";
   height: 1px;
   flex: 1;
-  background: linear-gradient(90deg, #74866f, transparent);
+  background: linear-gradient(90deg, #5392a2, transparent);
 }
 .road-trip .stage-story h3 {
   letter-spacing: -.025em;
@@ -82,7 +84,7 @@
   min-height: 44px;
   font-weight: 600;
 }
-.stage-link svg, .stage-link:hover { color: var(--lime); }
+.stage-link svg, .stage-link:hover { color: var(--ice); }
 
 /* The sector buttons share their state with the car on the route. */
 .lap-hud {
@@ -97,9 +99,9 @@
   margin: 0 auto -68px;
   width: min(900px, 94%);
   height: 68px;
-  background: linear-gradient(110deg, #293027 0, #151b18 33%, #101514 80%);
-  border: 1px solid #465448;
-  border-radius: 8px;
+  background: linear-gradient(110deg, #18313a 0, #101b21 33%, #080f13 80%);
+  border: 1px solid #36515e;
+  border-radius: 4px;
   font: 600 12px var(--mono);
   box-shadow: 0 12px 32px #0008;
 }
@@ -141,13 +143,13 @@
   position: absolute;
   inset: 2px 1px;
   transform: skewX(-14deg);
-  background: #2b332e;
+  background: #203037;
   z-index: -1;
   transition: background .18s;
 }
-.lap-controls button[data-complete="true"] { color: var(--lime); }
-.lap-controls button[data-complete="true"]::before { background: #333f20; }
-.lap-controls button:hover::before { background: #485543; }
+.lap-controls button[data-complete="true"] { color: var(--ice); }
+.lap-controls button[data-complete="true"]::before { background: #193a45; }
+.lap-controls button:hover::before { background: #325460; }
 .lap-controls button[aria-current]::before { background: var(--lime); }
 .lap-controls button[aria-current] { color: var(--ink); }
 .lap-hud .autopilot {

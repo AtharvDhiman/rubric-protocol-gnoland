@@ -70,7 +70,7 @@ export default async function Home() {
               </a>
             </div>
           </div>
-          {v24 && example && featured && (
+          {example && featured && (
             <SettlementMap
               href={links.payout}
               receipts={example.receipts.map(({ method, height }) => ({ method, height }))}

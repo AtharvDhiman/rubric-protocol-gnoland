@@ -5,8 +5,9 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { ArrowUpRight, Menu, X } from "lucide-react";
+import { ArrowUpRight, ChevronRight, Menu, X } from "lucide-react";
 import { CircuitSearch } from "./CircuitSearch";
+import styles from "./SiteHeader.module.css";
 
 const v24Links = [
   { href: "/v24/workflows", label: "Workflows" },
@@ -45,22 +46,28 @@ export function SiteHeader({ defaultV24 }: { defaultV24: boolean }) {
 
   return (
     <header
-      className="topbar"
+      className={`topbar ${styles.header}`}
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
       }}
       onKeyDown={(event) => {
-        if (event.key !== "Escape" || !open) return;
+        if (event.key !== "Escape" || !open || event.currentTarget.querySelector("dialog[open]")) return;
         setOpen(false);
         toggle.current?.focus();
       }}
     >
-      <div className="wrap top-inner">
-        <Link href="/" className="wordmark" aria-label="Rubric home" onClick={() => setOpen(false)}>
+      <div className={`wrap top-inner ${styles.row}`}>
+        <Link
+          href="/"
+          className={`wordmark ${styles.brand}`}
+          aria-label="Rubric home"
+          aria-current={path === "/" ? "page" : undefined}
+          onClick={() => setOpen(false)}
+        >
           <Image src="/proof-circuit-logo.png" alt="" width={38} height={38} />
           RUBRIC<span>PROOF CIRCUIT</span>
         </Link>
-        <nav ref={navigation} id="site-navigation" aria-label="Primary navigation" data-open={open}>
+        <nav ref={navigation} className={styles.nav} id="site-navigation" aria-label="Primary navigation" data-open={open}>
           {links.map(({ href, label }) => {
             const selected = href === path || (href === prefix + "/proof" && path.startsWith(href + "/"));
             return (
@@ -70,19 +77,24 @@ export function SiteHeader({ defaultV24 }: { defaultV24: boolean }) {
                 aria-current={selected ? "page" : undefined}
                 onClick={() => setOpen(false)}
               >
-                {label}
+                {label} <ChevronRight size={17} aria-hidden />
               </Link>
             );
           })}
         </nav>
-        <div className="header-actions">
-          <CircuitSearch key={path} prefix={prefix} />
-          <Link href={prefix + "/circuit"} className="button outline launch" onClick={() => setOpen(false)}>
-            {v24 ? "Onyx V24" : "Launch app"} <ArrowUpRight size={15} aria-hidden="true" />
+        <div className={`header-actions ${styles.actions}`}>
+          <CircuitSearch key={path} prefix={prefix} onVisit={() => setOpen(false)} />
+          <Link
+            href={prefix + "/circuit"}
+            className={`button outline launch ${styles.launch}`}
+            aria-current={path === prefix + "/circuit" ? "page" : undefined}
+            onClick={() => setOpen(false)}
+          >
+            {v24 ? "Onyx V24" : "Launch app"} <ArrowUpRight size={17} aria-hidden />
           </Link>
           <button
             ref={toggle}
-            className="button outline menu-toggle"
+            className={`button outline menu-toggle ${styles.toggle}`}
             type="button"
             aria-label={open ? "Close navigation" : "Open navigation"}
             aria-expanded={open}

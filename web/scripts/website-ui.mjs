@@ -33,6 +33,23 @@ for (const width of sizes) {
     await snapshot("home");
     if (process.env.RUBRIC_HOME_ONLY) continue;
     await audit("home");
+    const overlay = map.getByRole("group", { name: "Car overlay checkpoints" });
+    await button("HUD car overlay").click();
+    await overlay.waitFor({ state: "hidden" });
+    assert.equal(await button("HUD car overlay").getAttribute("aria-pressed"), "false");
+    await button("HUD car overlay").click();
+    await overlay.getByRole("button", { name: "02 · Submit" }).click();
+    await map.getByText(/1,869,832/).waitFor();
+    assert.equal(await button("Work submitted").getAttribute("aria-pressed"), "true");
+    await button("03 · Payout").click();
+    await button("Play Onyx replay").click();
+    await map.getByText(/1,869,818/).waitFor();
+    await button("Pause Onyx replay").click();
+    await button("Play Onyx replay").click();
+    await map.getByText(/1,869,832/).waitFor();
+    await map.getByText(/1,869,834/).waitFor();
+    await button("Play Onyx replay").waitFor();
+    assert.equal(await button("03 · Payout").getAttribute("aria-pressed"), "true");
     await button("Next receipt").click();
     await map.getByText(/1,869,818/).waitFor();
     await button("Work submitted").click();
@@ -116,9 +133,12 @@ for (const width of sizes) {
     const stops = rail.getByRole("button");
     await stops.first().waitFor();
     assert.equal(await stops.count(), 9);
+    const replay = page.getByRole("region", { name: "Race Replay" });
+    await replay.getByText("00:00:00.000", { exact: true }).waitFor();
     await stops.first().press("End");
     await page.waitForFunction(() => document.querySelector('select[aria-label="Timeline event"]')?.value === "8" ||
       document.querySelector('ol[aria-label="On-chain receipts and signed review activity"] li:last-child [aria-current="step"]'));
+    await replay.getByText("00:07:24.051", { exact: true }).waitFor();
     const tx = page.getByRole("link", { name: "Inspect transaction", exact: true }).first();
     assert.match(await tx.getAttribute("href"), /68c167d8b1a666f0a4c9ab9cc70ae3a20bdde00ba5115a2afac3ac38f04c3aee/i);
     await rail.evaluate(e => e.scrollIntoView({ block: "center" }));

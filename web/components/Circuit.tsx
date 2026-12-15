@@ -3,12 +3,16 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Activity, ArrowRight, ArrowUpRight, Flag, LockKeyhole, Plus, Radio, RefreshCw, Wallet } from "lucide-react";
+import {
+  Activity, ArrowRight, ArrowUpRight, Clock3, FileSearch, Flag, LockKeyhole,
+  Plus, Radio, RefreshCw, Search, SlidersHorizontal, Wallet,
+} from "lucide-react";
 import { BountyDraft } from "./BountyDraft";
 import { CircuitTools } from "./CircuitTools";
 import { bountyQuote, evidenceRoute, walletQuote } from "@/lib/bounty-preflight";
 import { FundingPreview, ImageCheck, TaskGuidance, WalletCheck } from "./BountyPreflight";
 import preflight from "./BountyPreflight.module.css";
+import styles from "./Circuit.module.css";
 import { assertRouteNetwork as assertNetwork } from "@/lib/realm-paths";
 import { onyxV24Realm } from "@/lib/onyx-v24";
 import { checkFunds, connectWallet, currentAccount, callRealm, signNote, UnknownTransactionError } from "@/lib/adena";
@@ -584,12 +588,19 @@ export function Circuit({ v24 = false }: { v24?: boolean }) {
         </button>
       </DashboardHeader>
       {v24 && (
-        <p className="message">
+        <p className={`message ${styles.network}`}>
           <strong>Onyx V24 testnet</strong> · Use test GNOT only. Bounties and proofs here are separate from the{" "}
           <Link href="/circuit">original V1 circuit</Link>.
         </p>
       )}
-      <CircuitTools view={view}>
+      <CircuitTools
+        view={view}
+        action={
+          <Link className="new-bounty-link" aria-current={view === "create" ? "page" : undefined} href={circuitPath + "?view=create"}>
+            <Plus size={16} aria-hidden="true" /> New bounty
+          </Link>
+        }
+      >
         <Link aria-current={view === "grid" ? "page" : undefined} href={circuitPath}>
           <Flag size={16} /> Bounties
         </Link>
@@ -612,11 +623,8 @@ export function Circuit({ v24 = false }: { v24?: boolean }) {
         <Link href={prefix + "/workflows"}>Workflows</Link>
         {v24 && <Link href="/v24/teams">Teams</Link>}
         <Link aria-current={view === "review" ? "page" : undefined} href={circuitPath + "?view=review"}>Review</Link>
-        <Link className="new-bounty-link" aria-current={view === "create" ? "page" : undefined} href={circuitPath + "?view=create"}>
-          <Plus size={16} /> New bounty
-        </Link>
       </CircuitTools>
-      <div className="wallet-help">
+      <div className={`wallet-help ${styles.resources}`}>
         <a href="https://adena.app/">Get Adena ↗</a> {walletChain === "onyx-1" && <a href="https://faucet.gno.land/">Get test GNOT ↗</a>}
         {net?.realm && net.explorer && (
           <a href={net.explorer + "/" + net.realm.replace("gno.land/", "")}>View realm ↗</a>
@@ -727,7 +735,7 @@ export function Circuit({ v24 = false }: { v24?: boolean }) {
       {state?.ready && (view === "grid" || view === "mine" || view === "review") && (
         <>
           {view === "grid" && (
-            <form key={["q", "minimum", "due", "sort"].map(key => params.get(key)).join("|")} className="panel grid-toolbar" onSubmit={event => {
+            <form key={["q", "minimum", "due", "sort"].map(key => params.get(key)).join("|")} className={`panel grid-toolbar ${styles.filters}`} onSubmit={event => {
               event.preventDefault();
               const data = new FormData(event.currentTarget);
               const search = new URLSearchParams(filters);
@@ -740,16 +748,20 @@ export function Circuit({ v24 = false }: { v24?: boolean }) {
               search.delete("page");
               router.replace(circuitPath + "?" + search);
             }}>
-              <label>Bounty title or ID<input name="q" maxLength={120} defaultValue={params.get("q") ?? ""} /></label>
-              <label>Minimum GNOT<input name="minimum" inputMode="decimal" defaultValue={params.get("minimum") ?? ""} /></label>
+              <label className={styles.query}>
+                Bounty title or ID
+                <Search size={17} aria-hidden="true" />
+                <input name="q" maxLength={120} defaultValue={params.get("q") ?? ""} />
+              </label>
+              <label>Minimum GNOT<input name="minimum" inputMode="decimal" placeholder="Any amount" defaultValue={params.get("minimum") ?? ""} /></label>
               <label>Deadline by (UTC)<input name="due" type="date" defaultValue={params.get("due") ?? ""} /></label>
               <label>Sort<select name="sort" defaultValue={params.get("sort") ?? ""}>
                 <option value="">Bounty ID</option><option value="reward">Highest reward</option><option value="deadline">Soonest deadline</option>
               </select></label>
-              <button className="button outline">Apply filters</button>
+              <button className="button outline"><SlidersHorizontal size={16} aria-hidden="true" /> Apply filters</button>
             </form>
           )}
-          <div className="grid-toolbar">
+          <div className={`grid-toolbar ${styles.results}`}>
             <label>
               Status
               <select
@@ -790,16 +802,18 @@ export function Circuit({ v24 = false }: { v24?: boolean }) {
                 </select>
               </label>
             )}
-            <span>{state.total} tasks</span>
-            <Link
-              className="button outline"
-              href={params.get("q") ? `${proofPath}?search=${encodeURIComponent(params.get("q")!)}` : proofPath}
-            >
-              Search proofs
-            </Link>
-            <button className="button outline" onClick={() => void refresh()}>
-              <RefreshCw size={15} /> Refresh
-            </button>
+            <div className={styles.shortcuts}>
+              <span><strong>{state.total}</strong> {state.total === 1 ? "task" : "tasks"}</span>
+              <Link
+                className="button outline"
+                href={params.get("q") ? `${proofPath}?search=${encodeURIComponent(params.get("q")!)}` : proofPath}
+              >
+                <FileSearch size={16} aria-hidden="true" /> Search proofs
+              </Link>
+              <button className="button outline" onClick={() => void refresh()}>
+                <RefreshCw size={15} aria-hidden="true" /> Refresh
+              </button>
+            </div>
           </div>
           {view === "review" && <p className="message">{state.reviewer
             ? "Independent reviewers can sign findings for held tasks during the review window."
@@ -811,22 +825,23 @@ export function Circuit({ v24 = false }: { v24?: boolean }) {
           {view === "mine" && !address ? (
             <p className="panel empty">Connect Adena to find tasks you posted or worked on.</p>
           ) : view === "review" && !state.reviewer ? null : tasks.length ? (
-            <div className="task-grid">
+            <div className={`task-grid ${styles.grid}`}>
               {tasks.map((t) => (
-                <Link className="panel task-card" key={t.id} href={`${circuitPath}?id=${t.id}`}>
+                <Link className={`panel task-card ${styles.card}`} key={t.id} href={`${circuitPath}?id=${t.id}`}>
                   <div className="task-card-meta">
                     <span className="status-chip" data-status={t.status}>{statusLabels[t.status]}</span>
                     <span>{t.rubric?.category ?? "Uncategorized"}</span>
                   </div>
                   <h2>{t.rubric?.title ?? `Task ${t.id.slice(0, 8)}`}</h2>
-                  {view === "mine" && (
+                  <div className={styles.record}>
                     <span>
-                      {t.poster === address ? "Posted" : t.worker === address ? "Worked" : "Reviewed"} ·{" "}
-                      {t.decidedAt
-                        ? "Closed " + new Date(t.decidedAt * 1000).toLocaleString()
-                        : "Due " + new Date(t.deadline * 1000).toLocaleString()}
+                      <Clock3 size={14} aria-hidden="true" />
+                      {view === "mine" && (t.poster === address ? "Posted · " : t.worker === address ? "Worked · " : "Reviewed · ")}
+                      {t.decidedAt ? "Closed " : "Due "}
+                      {new Date((t.decidedAt || t.deadline) * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
                     </span>
-                  )}
+                    {t.rubric && <code title={t.id}>#{t.id.slice(0, 8)}</code>}
+                  </div>
                   {view === "mine" &&
                     state.activity[t.id]?.map((a, i) => (
                       <small title={a.hash} key={i}>

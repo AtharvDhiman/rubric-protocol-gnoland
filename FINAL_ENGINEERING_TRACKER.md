@@ -1,5 +1,12 @@
 # Rubric Protocol — Final Engineering Completion & Production Upgrade Tracker
 
+## 15 December 2026 (IST) / Interactive Onyx replay and racing interface
+
+- [x] Link the three controls above the stationary car to the archived Seal, SubmitWork and RecordVerdict receipts. Add overlay visibility, pause and step controls. The home replay advances every 2.4 seconds for presentation.
+- [x] Show elapsed time from recorded timestamps in Race Replay and keep the evidence links with their events.
+- [x] Refresh navigation, keyboard search, bounty cards and filters, race guide and footer. Keep the existing logo and proof routes.
+- [x] Pass lint, type checks, production build, 441 tests and browser accessibility checks. Check for clipped buttons, overflow and collisions with the car overlay at 16 sizes each in Chrome and Firefox.
+
 ## 15 December 2026 (IST) / Race guide and settlement comparison
 
 - [x] Use plain E in Sector 07 (Parc ferme). Add keyboard navigation, direct tool links for each sector, and compact landscape playback controls.

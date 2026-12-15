@@ -227,19 +227,19 @@ export function RaceGuide({ prefix, payout }: { prefix: string; payout: string }
         <g fill="none" strokeLinecap="butt">
           {[
             [154, "url(#runoff)"],
-            [120, "#0a0f0e"],
-            [110, "#47574a"],
-            [108, "#18241f"],
-            [95, "#0c1210"],
-            [86, "#e3ead9"],
-            [86, "#bc472e", "13 14"],
+            [120, "#061013"],
+            [110, "#316773"],
+            [108, "#10252e"],
+            [95, "#061013"],
+            [86, "#86eafb"],
+            [86, "#213d48", "13 14"],
             [74, "url(#asphalt)"],
             [66, "#ffffff66"],
-            [64, "#252d2c"],
-            [48, "#10171866"],
-            [36, "#2d3534"],
-            [12, "#191e1a44"],
-            [1, "#cedfc6aa", "10 14"],
+            [64, "#1c292f"],
+            [48, "#060e1466"],
+            [36, "#233039"],
+            [12, "#0c141c44"],
+            [1, "#c6ddeeaa", "10 14"],
           ].map(([width, color, dash], i) => (
             <use
               key={i}
@@ -264,8 +264,9 @@ export function RaceGuide({ prefix, payout }: { prefix: string; payout: string }
               <path d="M-30 -8h6m-6 8h6m-6 8h6M24 -8h6m-6 8h6m-6 8h6" stroke="white" opacity=".6" strokeWidth="2.5" />
             )}
             <g className="sector-marker" transform={`translate(${i % 2 ? -112 : 112} 0)`} fill={i <= lap ? "#d5ff38" : "#829188"}>
-              <circle r="23" fill="#101612" stroke="currentColor" strokeOpacity=".25" />
-              <path d="M-22 0a22 22 0 0 1 44 0" stroke="currentColor" fill="none" strokeDasharray="2 3" />
+              <circle r="23" fill="#0b151b" stroke="var(--ice)" strokeOpacity=".35" />
+              <circle r="25" stroke="var(--ice)" fill="none" strokeDasharray="1 3" />
+              <path d="M-21 0a21 21 0 0 1 42 0" stroke={i === lap ? "var(--lime)" : "var(--ice)"} fill="none" />
               <text y="6" fontFamily="var(--display)" fontWeight="800" fontStyle="italic" fontSize="19" textAnchor="middle">0{i + 1}</text>
             </g>
           </g>

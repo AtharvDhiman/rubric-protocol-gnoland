@@ -1,7 +1,8 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import styles from "./Circuit.module.css";
 
-export function CircuitTools({ view, children }: { view: string; children: ReactNode }) {
+export function CircuitTools({ view, children, action }: { view: string; children: ReactNode; action: ReactNode }) {
   const row = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -49,10 +50,12 @@ export function CircuitTools({ view, children }: { view: string; children: React
   }
 
   return (
-    <nav className="dashboard-nav" aria-label="Circuit tools">
+    <nav className={`dashboard-nav ${styles.tools}`} aria-label="Circuit tools">
       <button type="button" aria-label="Scroll tools left" onClick={() => scroll(-1)}><ChevronLeft size={18} /></button>
-      <div ref={row}>{children}</div>
+      {/* Keep the action in reach while browsing. On its own page it scrolls like the other active links. */}
+      <div ref={row}>{children}{view === "create" && action}</div>
       <button type="button" aria-label="Scroll tools right" onClick={() => scroll(1)}><ChevronRight size={18} /></button>
+      {view !== "create" && action}
     </nav>
   );
 }

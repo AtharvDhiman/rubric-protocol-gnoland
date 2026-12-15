@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import {
-  ArrowDown, ArrowUpRight, BadgeCheck, ChevronLeft, ChevronRight, Flag, Pause, Play, Timer,
+  ArrowDown, ArrowUpRight, BadgeCheck, CalendarClock, ChevronLeft, ChevronRight, Pause, Play, Timer,
 } from "lucide-react";
 import { gnot, parseRubric } from "@/lib/circuit";
 import { onyxTxURL } from "@/lib/onyx-proofs";
@@ -24,6 +24,13 @@ type Props = {
 };
 
 const number = (i: number) => String(i + 1).padStart(2, "0");
+
+function elapsed(milliseconds: number) {
+  const seconds = Math.floor(milliseconds / 1000);
+  const clock = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+    .map(part => String(part).padStart(2, "0")).join(":");
+  return clock + "." + String(milliseconds % 1000).padStart(3, "0");
+}
 
 // The deciding reveal can share a transaction with RecordVerdict. Only the
 // terminal event carries a payment, even when navigating backwards through it.
@@ -159,11 +166,43 @@ export function RaceReplay(props: Props) {
   return (
     <section aria-label="Race Replay" className={styles.replay}>
       <div className={styles.header}>
-        <h3><Flag size={22} aria-hidden /> Race Replay</h3>
+        <h3>Race Replay</h3>
         <span className={styles.source} data-verified={verified}>
           {verified && <BadgeCheck size={16} aria-hidden />}
           {verified ? "Checked against chain" : live ? "Indexed events" : "Imported archive"}
         </span>
+      </div>
+      <div className={styles.transport}>
+        <div className={styles.timing}>
+          <span>Event <b>{number(current)}</b> / {number(last)}</span>
+          <span className={styles.segments} aria-hidden>
+            {events.map((item, position) => <span key={item.id} data-past={position < current}
+              data-current={position === current} />)}
+          </span>
+          <span className={styles.clock} title="Time since the first recorded event">
+            <Timer size={15} aria-hidden /> Elapsed <b>{elapsed(event.time - events[0].time)}</b>
+          </span>
+        </div>
+        <div className={"proof-controls " + styles.controls}>
+          {motionAllowed && last > 0 && <button type="button" className="button primary" onClick={() => {
+            if (play) setPlaying(false);
+            else {
+              if (current >= last) setIndex(0);
+              setPlaying(true);
+            }
+          }}>
+            {play ? <Pause size={15} aria-hidden /> : <Play size={15} aria-hidden />}
+            <span>{play ? "Pause replay" : "Play replay"}</span>
+          </button>}
+          <button type="button" className="button outline" aria-label="Previous event" title="Previous event"
+            disabled={current <= 0} onClick={() => select(current - 1)}><ChevronLeft size={18} aria-hidden /></button>
+          <button type="button" className="button outline" aria-label="Next event" title="Next event"
+            disabled={current >= last} onClick={() => select(current + 1)}><ChevronRight size={18} aria-hidden /></button>
+        </div>
+        <select className={"proof-controls " + styles.picker} aria-label="Timeline event"
+          value={current} onChange={e => select(Number(e.target.value))}>
+          {events.map((item, position) => <option key={item.id} value={position}>{position + 1}. {item.title}</option>)}
+        </select>
       </div>
       <ol ref={track} className={styles.track} aria-label="On-chain receipts and signed review activity">
         {events.map((item, position) => (
@@ -171,41 +210,25 @@ export function RaceReplay(props: Props) {
             <button type="button" aria-current={position === current ? "step" : undefined}
               onKeyDown={e => navigate(e, position)} onClick={() => select(position)}>
               <span className={styles.node}>{number(position)}</span>
-              <span className={styles.block}> / {item.receipt ? "Block " + item.receipt.height : "Signed off-chain"}</span>
               <strong>{stage(item, bundle)}</strong>
+              <span className={styles.block}>
+                {item.receipt ? "Block " + item.receipt.height.toLocaleString("en-US") : "Signed off-chain"}
+              </span>
             </button>
           </li>
         ))}
       </ol>
-      <div className={"proof-controls " + styles.controls}>
-        {motionAllowed && last > 0 && <button type="button" className="button primary" onClick={() => {
-          if (play) setPlaying(false);
-          else {
-            if (current >= last) setIndex(0);
-            setPlaying(true);
-          }
-        }}>{play ? <Pause size={15} aria-hidden /> : <Play size={15} aria-hidden />}{play ? "Pause replay" : "Play replay"}</button>}
-        <button type="button" className="button outline" aria-label="Previous event" title="Previous event"
-          disabled={current <= 0} onClick={() => select(current - 1)}><ChevronLeft size={18} aria-hidden /></button>
-        <button type="button" className="button outline" aria-label="Next event" title="Next event"
-          disabled={current >= last} onClick={() => select(current + 1)}><ChevronRight size={18} aria-hidden /></button>
-        <label><span>Timeline event</span>
-          <select value={current} onChange={e => select(Number(e.target.value))}>
-            {events.map((item, position) => <option key={item.id} value={position}>{position + 1}. {item.title}</option>)}
-          </select>
-        </label>
-      </div>
       <div className={styles.detail} onFocus={() => setPlaying(false)}>
         <div className={styles.description} aria-live={play ? "off" : "polite"} aria-atomic="true">
+          <span className={styles.announcement}>Event {current + 1} of {events.length}</span>
           <div className={styles.method}>
-            <span>Event {number(current)} / {number(last)}</span>
             {receipt?.method ?? "Signed off-chain"}
+            {receipt && <span>Block {receipt.height.toLocaleString("en-US")}</span>}
           </div>
           <h4>{event.title}</h4>
-          <time dateTime={date.toISOString()}><Timer size={15} aria-hidden />{date.toUTCString()}</time>
+          <time dateTime={date.toISOString()}><CalendarClock size={15} aria-hidden />{date.toUTCString()}</time>
           {context.text && <p>{context.text}</p>}
           <div className={styles.links}>
-            {receipt && <span>Block {receipt.height}</span>}
             {url && <a href={url} target="_blank" rel="noopener noreferrer">
               Inspect transaction <ArrowUpRight size={14} aria-hidden /></a>}
             {context.field && <a className="proof-controls" href={"#" + evidenceId + "-" + context.field}>

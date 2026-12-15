@@ -1,0 +1,337 @@
+p.network {
+  padding-block: 10px;
+  font-size: .875rem;
+  background: linear-gradient(90deg, #89edff0e, transparent);
+  border-color: var(--ice);
+}
+
+.network strong {
+  color: var(--ice);
+}
+
+nav.tools {
+  gap: 5px;
+  margin-bottom: 6px;
+  background: linear-gradient(180deg, #17212ae0, #0b1015f5);
+  border-color: #b6ddff33;
+  box-shadow: inset 0 1px #ffffff08;
+}
+
+nav.tools a {
+  font-size: .855rem;
+  white-space: nowrap;
+  color: #c3cfd8;
+  transition: color .18s, background-color .18s;
+}
+
+nav.tools a:hover,
+nav.tools > button:enabled:hover {
+  color: var(--paper);
+  border-color: transparent;
+  background: #89edff14;
+}
+
+nav.tools a[aria-current] {
+  background: linear-gradient(0deg, #d5ff3817, #d5ff3805);
+  border-color: transparent;
+  box-shadow: inset 0 -2px var(--lime);
+  color: var(--lime);
+}
+
+nav.tools > button {
+  background: #89edff0a;
+  color: var(--ice);
+}
+
+.tools[data-scroll] > div:not(:focus-within) {
+  mask-image: linear-gradient(90deg, transparent, black var(--fade-left, 0px), black calc(100% - var(--fade-right, 0px)), transparent);
+}
+
+.tools > button:enabled + div { --fade-left: 12px; }
+.tools > div:has(+ button:enabled) { --fade-right: 12px; }
+
+nav.tools a:global(.new-bounty-link) {
+  position: relative;
+  isolation: isolate;
+  color: var(--ink);
+  padding-inline: 13px;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.tools :global(.new-bounty-link)::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--lime);
+  clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+}
+
+.tools :global(.new-bounty-link):hover::before {
+  background: #eaff97;
+}
+
+.tools :global(.new-bounty-link):focus-visible {
+  outline-color: var(--ink);
+  outline-offset: -5px;
+}
+
+div.resources {
+  gap: 0 16px;
+  margin-bottom: 12px;
+}
+
+.resources a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+}
+
+/* The first row submits as a form. The second filters the current results immediately. */
+form.filters:global(.grid-toolbar),
+div.results:global(.grid-toolbar) {
+  padding: clamp(12px, 1.6vw, 20px);
+  gap: 12px;
+  background: #0c1218e6;
+}
+
+form.filters:global(.grid-toolbar) {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(120px, 1fr) repeat(2, minmax(160px, 1.2fr)) auto;
+  margin-bottom: 0;
+  border-radius: 10px 10px 0 0;
+  background: linear-gradient(110deg, #15232e, #10171e 60%);
+}
+
+.filters + .results:global(.grid-toolbar) {
+  border-top: 0;
+  border-radius: 0 0 10px 10px;
+  padding-block: 12px;
+}
+
+form.filters label,
+div.results label {
+  color: #b9cbd6;
+  font-size: .8rem;
+  min-width: 0;
+  max-width: none;
+}
+
+div.results label {
+  max-width: 208px;
+}
+
+.filters :is(input, select),
+.results select {
+  min-width: 0;
+  height: 44px;
+  padding: 6px 10px;
+  background: #080e13;
+  border-color: #465b69;
+  color: var(--paper);
+  font: 400 .91rem var(--body);
+}
+
+.filters input::placeholder {
+  color: var(--muted);
+}
+
+.filters .query {
+  position: relative;
+}
+
+.query svg {
+  position: absolute;
+  inset: auto auto 14px 12px;
+  color: var(--ice);
+  pointer-events: none;
+}
+
+.filters .query input {
+  padding-left: 38px;
+}
+
+.filters button:global(.button) {
+  min-height: 44px;
+  background: #d5ff380a;
+  border-color: #d5ff3866;
+  color: var(--lime);
+}
+
+.shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.results .shortcuts span {
+  margin: 0 10px 0 0;
+  font-size: .87rem;
+}
+
+.shortcuts strong {
+  color: var(--ice);
+  font: 700 1.25rem var(--display);
+  font-variant-numeric: tabular-nums;
+}
+
+.results .shortcuts :global(.button) {
+  min-height: 44px;
+  padding-inline: 10px;
+  background: transparent;
+  border-color: transparent;
+}
+
+.shortcuts :global(.button):is(:hover, :focus-visible) {
+  background: #89edff0a;
+  color: var(--ice);
+}
+
+.grid .card:global(.task-card) {
+  padding: clamp(16px, 1.6vw, 22px);
+  grid-template-rows: auto 1fr auto auto;
+  gap: 14px;
+  background:
+    linear-gradient(125deg, #a8dfff0f, transparent 60%),
+    linear-gradient(180deg, #111922, #0c1218);
+  border-color: #bbdfff30;
+  box-shadow: inset 0 1px #e8f8ff0a, 0 10px 22px #0002;
+}
+
+.grid a.card:is(:hover, :focus-visible) {
+  border-color: #d5ff3899;
+  transform: none;
+}
+
+.grid a.card h2 {
+  font-size: clamp(1.8rem, 2.55vw, 2.25rem);
+  line-height: 1.05;
+  text-wrap: pretty;
+}
+
+.card :global(.task-card-meta) {
+  flex-wrap: wrap;
+}
+
+.grid .card [data-status="SETTLED"] {
+  --status-ink: var(--ice);
+}
+
+.grid .card [data-status="SETTLED"]::before {
+  width: 12px;
+  height: 8px;
+  border-radius: 0;
+  transform: skewX(-15deg);
+  background: conic-gradient(currentColor 25%, transparent 0 50%, currentColor 0 75%, transparent 0) center / 8px 8px;
+}
+
+.card .record,
+.card > small {
+  font-size: .79rem;
+  color: var(--muted);
+}
+
+.card .record {
+  align-items: center;
+  gap: 6px 10px;
+  flex-wrap: wrap;
+}
+
+.record span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.record svg {
+  flex: none;
+}
+
+.record code {
+  font-size: .74rem;
+  letter-spacing: .025em;
+}
+
+.card :global(.task-card-footer) strong {
+  font: italic 800 2.15rem/1 var(--display);
+  font-variant-numeric: tabular-nums;
+}
+
+.card :global(.task-card-footer)::before {
+  content: "";
+  order: 1;
+  flex: 1;
+  height: 10px;
+  background: repeating-linear-gradient(115deg, transparent 0 5px, #bfdef82e 5px 7px);
+  mask-image: linear-gradient(90deg, transparent, black);
+}
+
+.grid .card :global(.card-arrow) {
+  order: 2;
+  color: var(--paper);
+  background: #89edff0a;
+  transition: background-color .18s, color .18s;
+}
+
+.card:is(:hover, :focus-visible) :global(.card-arrow) {
+  background: var(--lime);
+  color: var(--ink);
+}
+
+@media (max-width: 960px) {
+  form.filters:global(.grid-toolbar) {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .query { grid-column: 1 / -1; }
+}
+
+@media (max-width: 740px) {
+  form.filters:global(.grid-toolbar),
+  div.results:global(.grid-toolbar) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  div.results label { max-width: none; }
+  .shortcuts {
+    grid-column: 1 / -1;
+    margin: 0;
+  }
+  .results .shortcuts span { margin-right: auto; }
+  .results .shortcuts :global(.button) { padding-inline: 4px; }
+}
+
+@media (max-width: 480px) {
+  nav.tools {
+    gap: 2px;
+    padding: 4px;
+  }
+  nav.tools a { font-size: .8rem; }
+  nav.tools > button { flex-basis: 32px; }
+  nav.tools a:global(.new-bounty-link) {
+    padding-inline: 8px;
+    gap: 3px;
+  }
+  .filters :is(input, select),
+  .results select {
+    padding-inline: 5px;
+    font-size: .84rem;
+  }
+  .filters button:global(.button) { padding-inline: 6px; }
+  .shortcuts :global(.button) {
+    font-size: .8rem;
+    gap: 4px;
+  }
+}
+
+@media (max-width: 360px) {
+  form.filters:global(.grid-toolbar) { grid-template-columns: minmax(0, 1fr) minmax(138px, 1.2fr); }
+  div.resources { gap: 0 10px; }
+  .shortcuts svg, .tools > :global(.new-bounty-link) svg { display: none; }
+  .filters button:global(.button) { gap: 5px; }
+  form.filters label, div.results label { font-size: .76rem; }
+}

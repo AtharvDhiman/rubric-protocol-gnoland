@@ -15,9 +15,9 @@
   border: 1px solid var(--line);
   border-radius: 13px;
   background:
-    radial-gradient(ellipse at 8% 0, #c4ff3510, transparent 51%),
+    radial-gradient(ellipse at 8% 0, #29bade1f, transparent 61%),
     repeating-linear-gradient(115deg, transparent 0 5px, #ffffff03 5px 6px),
-    #111613;
+    #0a1115;
 }
 
 /* Keep the whole nose inside the frame even when wallet alerts make the banner taller. */
@@ -30,17 +30,19 @@
   max-height: 32vw;
   margin-block: auto;
   background:
-    linear-gradient(0deg, #111613, transparent 18% 88%, #111613),
+    linear-gradient(0deg, #0a1115, transparent 18% 88%, #0a1115),
     url("/garage-centered.webp") center 51% / 100% auto no-repeat;
   mask-image: linear-gradient(100deg, transparent 6%, black 32%);
 }
 
 .label {
   text-wrap: balance;
+  color: var(--ice);
 }
 
 .label::after {
   content: "";
+  color: var(--lime);
   flex: 0 0 48px;
   height: 12px;
   margin-left: 5px;

@@ -2,29 +2,33 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowUpRight, CornerDownLeft, Search, X } from "lucide-react";
+import {
+  ArrowUpRight, Bell, Blocks, Bot, Code2, CornerDownLeft, Fingerprint,
+  Gauge, LayoutGrid, Plus, Radio, ScanLine, Search, ShieldCheck, TriangleAlert,
+  Trophy, Users, Workflow, X, type LucideIcon,
+} from "lucide-react";
 import { proofSearchValue } from "@/lib/proof-search";
 import styles from "./CircuitSearch.module.css";
 
 const destinations = [
-  ["New bounty", "/circuit?view=create", "create fund seal criteria"],
-  ["Bounty board", "/circuit", "browse jobs work rewards"],
-  ["Proof Explorer", "/proof", "receipts payouts verify transaction"],
-  ["Workbench", "/workbench", "draft rubric"],
-  ["Workflows", "/workflows", "milestones automation revisions"],
-  ["Telemetry", "/telemetry", "metrics dashboard"],
-  ["Agent Garage", "/garage", "ai marketplace"],
-  ["Team Garage", "/teams", "dao organization"],
-  ["Evidence Lab", "/evidence", "hash files"],
-  ["Activity", "/activity", "notifications"],
-  ["Podium", "/podium", "leaderboard"],
-  ["Developer Hub", "/developers", "api sdk"],
-  ["Safety Car", "/safety-car", "fraud risk"],
-  ["Pit Wall", "/pit-wall", "reviewers"],
-  ["Verifiers", "/verifiers", "monitor"],
+  ["New bounty", "/circuit?view=create", "create fund seal criteria", Plus],
+  ["Bounty board", "/circuit", "browse jobs work rewards", LayoutGrid],
+  ["Proof Explorer", "/proof", "receipts payouts verify transaction", Fingerprint],
+  ["Workbench", "/workbench", "draft rubric", Blocks],
+  ["Workflows", "/workflows", "milestones automation revisions", Workflow],
+  ["Telemetry", "/telemetry", "metrics dashboard", Gauge],
+  ["Agent Garage", "/garage", "ai marketplace", Bot],
+  ["Team Garage", "/teams", "dao organization", Users],
+  ["Evidence Lab", "/evidence", "hash files", ScanLine],
+  ["Activity", "/activity", "notifications", Bell],
+  ["Podium", "/podium", "leaderboard", Trophy],
+  ["Developer Hub", "/developers", "api sdk", Code2],
+  ["Safety Car", "/safety-car", "fraud risk", TriangleAlert],
+  ["Pit Wall", "/pit-wall", "reviewers", Radio],
+  ["Verifiers", "/verifiers", "monitor", ShieldCheck],
 ] as const;
 
-export function CircuitSearch({ prefix }: { prefix: string }) {
+export function CircuitSearch({ prefix, onVisit }: { prefix: string; onVisit: () => void }) {
   const router = useRouter();
   const list = useId();
   const modal = useRef<HTMLDialogElement>(null);
@@ -32,10 +36,14 @@ export function CircuitSearch({ prefix }: { prefix: string }) {
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const term = proofSearchValue(query);
-  const matches: { title: string; href: string }[] = destinations
+  const matches: { title: string; href: string; icon: LucideIcon }[] = destinations
     .filter(([title, , tags]) => (title + " " + tags).toLowerCase().includes(term.toLowerCase()))
-    .map(([title, target]) => ({ title, href: prefix + target }));
-  if (term) matches.push({ title: "Search proofs for “" + term + "”", href: prefix + "/proof?search=" + encodeURIComponent(term) });
+    .map(([title, target, , icon]) => ({ title, href: prefix + target, icon }));
+  if (term) matches.push({
+    title: "Search proofs for “" + term + "”",
+    href: prefix + "/proof?search=" + encodeURIComponent(term),
+    icon: Search,
+  });
 
   function show() {
     setActive(0);
@@ -58,6 +66,7 @@ export function CircuitSearch({ prefix }: { prefix: string }) {
 
   function visit(index: number) {
     modal.current?.close();
+    onVisit();
     router.push(matches[index].href);
   }
 
@@ -95,17 +104,25 @@ export function CircuitSearch({ prefix }: { prefix: string }) {
               }} />
             <button type="button" aria-label="Close search" onClick={() => modal.current?.close()}><X size={19} /></button>
           </div>
-          <div className={styles.scope}>{prefix ? "Onyx V24" : "Proof Circuit"} / {term ? "Results" : "Quick links"}</div>
+          <div className={styles.scope}>
+            {term ? "Results" : "Quick links"}
+            <span>{prefix ? "Onyx V24" : "Proof Circuit"}</span>
+          </div>
           <ul id={list} role="listbox" aria-label="Destinations">
-            {matches.map(({ title, href }, index) => (
+            {matches.map(({ title, href, icon: Icon }, index) => (
               <li id={list + "-" + index} key={href} role="option" aria-selected={active === index}
                 onMouseMove={() => setActive(index)} onClick={() => visit(index)}>
+                <Icon size={18} aria-hidden />
                 <span>{title}</span>
                 {active === index ? <CornerDownLeft size={17} aria-hidden /> : <ArrowUpRight size={16} aria-hidden />}
               </li>
             ))}
           </ul>
-          <div className={styles.tips}>↑ ↓ &nbsp; Navigate &nbsp; · &nbsp; Enter &nbsp; Open &nbsp; · &nbsp; Esc &nbsp; Close</div>
+          <div className={styles.tips}>
+            <span><kbd>↑</kbd><kbd>↓</kbd> Navigate</span>
+            <span><kbd>Enter</kbd> Open</span>
+            <span><kbd>Esc</kbd> Close</span>
+          </div>
         </div>
       </dialog>
     </>
