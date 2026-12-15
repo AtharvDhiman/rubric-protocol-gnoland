@@ -1,6 +1,6 @@
 import { addressPattern, type CircuitNetwork, type Task } from "../circuit";
 import { onyxV24Realm } from "../onyx-v24";
-import { transfers } from "../proof";
+import { onyxV25Realm, transfers } from "../proof";
 
 export type ChainEvent = {
   "@type": string;
@@ -16,6 +16,7 @@ export type ChainEvent = {
 const escrow = new Map([
   [onyxV24Realm.replace(/\/v24$/, ""), "g1xkutlm74hzt2rjyze6s45rk0svt42j6vrjxf4y"],
   [onyxV24Realm, "g1ggyghz4a858lmrjr30m7227z98wu6djxmxd7wl"],
+  [onyxV25Realm, "g1s9t6lw84narcka5rkj0hxaxgymrx0uvvg3c8mq"],
 ]);
 const terminal = new Set(["RecordVerdict", "Reclaim", "CancelBounty"]);
 

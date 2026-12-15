@@ -1,5 +1,13 @@
 # Release validation
 
+## 15 December 2026 (IST) / Onyx V25 settlement
+
+The [faucet transfer](https://rpc.onyx.testnets.gno.land/tx?hash=0x3ca96348fa7353b5e5b735691ff5c63e2e963863bdd4fb4b967e8a60d3c3bc5e) credited 100 test GNOT to the deployer. The [upload](https://rpc.onyx.testnets.gno.land/tx?hash=0x1406730ca4d5a4a284549d27782d08645851f6cae213c48b91e0b6b4aa0e1cab) used 10.3198 test GNOT including storage. The realm returned `live` with a 300-second commitment period.
+
+The test used project-controlled gnokey accounts, the local application verifier, an isolated SQLite store and the public Onyx chain. Gemini 3.1 Flash Lite assessed the semantic criterion alongside two literal checks. The creator challenged the positive proposal at 12:22:27 IST. The second commit timed out at the client. The recorded call at block 1,872,070 matched the original commitment, so the runner recovered the transaction without resending it. An early reveal simulation failed with `invalid panel reveal phase`.
+
+Reveals opened at 12:27:27 IST. The first kept 100,000 ugnot in escrow. At 12:28:14 IST [the second reveal](https://rpc.onyx.testnets.gno.land/tx?hash=0x68c167d8b1a666f0a4c9ab9cc70ae3a20bdde00ba5115a2afac3ac38f04c3aee) changed the worker balance from 274,600 to 372,600 ugnot, credited 2,000 ugnot in fees and left zero locked. The [certificate](web/public/proofs/onyx-v25-panel.json) covers nine events across eight transaction hashes. Run `npm run verify:onyx -- --panel-v25` from `web/` for an independent chain read. The operator [paused new QA deposits](https://rpc.onyx.testnets.gno.land/tx?hash=0x6030d0ef1d376565d8cfe428ce7c6763d04c465ce7e6065368e9ef963d989684) and removed the three temporary reviewer permissions after settlement.
+
 ## 15 December 2026 (IST) / Five-minute test panel
 
 The V25 candidate ran on an isolated Gno v1.8.1 validator with disposable accounts, real signatures and the validator clock. The test waited five minutes from the dispute. It rejected an early reveal, kept the escrow locked after the first valid reveal, then reached `SETTLED` on the second matching vote. The worker balance increased by 98,000 ugnot from a 100,000 ugnot bounty. All nine events verified. The local deciding transaction was `43bee5936f89a11e2085a1c60039a47f8dc323d344731e650a28b8601b6f35fb`. [Reproduction](TESTING.md#five-minute-panel-test).

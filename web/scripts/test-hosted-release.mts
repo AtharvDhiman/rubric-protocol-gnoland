@@ -63,7 +63,8 @@ assert.deepEqual(revisedTask.receipts.map((r: { method: string }) => r.method),
   ["Seal", "SubmitWork", "RecordHold", "RequestRevision", "SubmitRevision", "RecordVerdict"]);
 const featured = demoLinks(true).payout;
 const timedPanel = "/v24/proof/" + onyxV24PanelId;
-pages.push(featured, proofPath(revision), timedPanel);
+const shortPanel = "/v25/proof";
+pages.push(featured, proofPath(revision), timedPanel, shortPanel);
 const panelProof = parseBundle((await scoped("/api/v24/proof?id=" + onyxV24PanelId)).proof);
 assert.ok(panelProof?.panel && panelProof.observedAt && panelProof.network.realm === onyxV24Realm);
 const commits = panelProof.receipts.filter(row => row.method === "CommitPanelVote");
@@ -123,6 +124,19 @@ for (const [engine, width] of [[chromium, 1440], [firefox, 390]] as const) {
       if (path === "/v24/proof") {
         assert.equal(await page.getByRole("link", { name: /Onyx reviewer panel/ }).getAttribute("href"), timedPanel);
       }
+      if (path === "/v24/proof" || path === "/proof") {
+        assert.equal(await page.getByRole("link", { name: /View panel payout/ }).getAttribute("href"), shortPanel);
+      }
+      if (path === shortPanel) {
+        const timeline = page.getByRole("region", { name: "Five-minute vote timeline" });
+        const times = await timeline.locator("time").evaluateAll(nodes => nodes.map(node =>
+          Date.parse(node.getAttribute("datetime") ?? "")));
+        // The realm computes commitUntil from the block's Unix time in whole seconds.
+        assert.equal(times[1] / 1000 - Math.floor(times[0] / 1000), 300);
+        assert.ok(times[2] >= times[1]);
+        const url = await timeline.getByRole("link", { name: "Payout transaction" }).getAttribute("href");
+        assert.match(url ?? "", /^https:\/\/rpc\.onyx\.testnets\.gno\.land\/tx\?hash=0x[0-9a-f]{64}$/i);
+      }
       if (path === timedPanel) {
         const section = page.getByRole("region", { name: "Reviewer panel" });
         await section.getByText("Reviewer wallets and vote status").click();
@@ -138,7 +152,7 @@ for (const [engine, width] of [[chromium, 1440], [firefox, 390]] as const) {
           assert.equal(await section.getByText(/Refresh failed/).count(), 0);
         }
       }
-      if (path === featured || path === proofPath(revision) || path === timedPanel) {
+      if (path === featured || path === proofPath(revision) || path === timedPanel || path === shortPanel) {
         await page.getByRole("button", { name: "Verify proof", exact: true }).click();
         await page.getByText(/Proof matches confirmed chain records/).first().waitFor({ timeout: 45000 });
       }

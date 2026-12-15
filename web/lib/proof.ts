@@ -18,6 +18,7 @@ import { quorumSchema, quorumTranscriptSchema, validateAssessment, verifierAsses
 
 export const proofNoteLimit = 20;
 export const proofReceiptLimit = 16;
+export const onyxV25Realm = "gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit/v25";
 
 const receiptSchema = z.object({
   task: z.string().max(32),
@@ -201,8 +202,11 @@ export function verifyChainReference(bundle: ProofBundle, reference: unknown) {
   // Only the independently fetched reference can attest to bank transfers.
   // Older references and other deployments support receipt checks alone.
   const settlements = chain.receipts.filter(row => row.task === task.id && row.transfersMatch !== undefined);
-  const panelPayment = task.method === "panel" && chain.chainId === "onyx-1" && chain.realm === onyxV24Realm;
+  const panelPayment = task.method === "panel" && chain.chainId === "onyx-1" &&
+    (chain.realm === onyxV24Realm || chain.realm === onyxV25Realm);
+  const verdict = bundle.receipts.find(row => row.method === "RecordVerdict" && row.commitment === task.verdictHash);
   const transfersMatch = panelPayment && !settlements.some(row => row.method === "RecordVerdict" &&
+    row.hash === verdict?.hash && row.height === verdict.height && row.time === verdict.time &&
     row.commitment === task.verdictHash && row.transfersMatch === true) ? false :
     settlements.length ? settlements.every(row => row.transfersMatch) : undefined;
   const invalidReview = verifyReviewActivity(bundle).some(review => !review.signature);

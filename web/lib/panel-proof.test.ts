@@ -74,19 +74,29 @@ describe("reviewer panel certificates", () => {
     expect(verifyPanelEvidence(bundle)).toBe(false);
   });
 
-  it("requires positive bank transfer confirmation for an Onyx panel payment", () => {
+  it.each(["v24", "v25"])("requires bank transfers in the deciding Onyx %s panel transaction", version => {
     const bundle = settled();
     bundle.network.chainId = "onyx-1";
-    bundle.network.realm = onyxV24Realm;
+    bundle.network.realm = onyxV24Realm.replace(/v24$/, version);
     const { task, receipts } = bundle;
-    task.disputeHash = receipts[3].commitment = challengeHash("onyx-1", onyxV24Realm, task.id,
+    if (version === "v25") {
+      bundle.panel!.commitSeconds = 300;
+      bundle.panel!.commitUntil = Math.floor(receipts[3].time / 1000) + 300;
+      task.decidedAt = bundle.observedAt = bundle.panel!.commitUntil + 10;
+      receipts[6].time = bundle.panel!.commitUntil * 1000;
+      receipts[7].time = receipts[8].time = task.decidedAt * 1000;
+    }
+    task.disputeHash = receipts[3].commitment = challengeHash("onyx-1", bundle.network.realm, task.id,
       task.proposedHash!, String(bundle.evidence.dispute));
     const verdict = bundle.evidence.verdict as { dispute: string };
     verdict.dispute = task.disputeHash;
     task.verdictHash = receipts.at(-1)!.commitment = hashVerdictHex(verdict);
     const chain = reference(bundle);
-    expect(verifyChainReference(bundle, chain).verified).toBe(true);
+    expect(verifyChainReference(bundle, chain)).toMatchObject({ transfersMatch: true, verified: true });
     expect(verifyChainReference(bundle, { ...chain, receipts })).toMatchObject({ transfersMatch: false, verified: false });
+    const unrelated = { ...receipts.at(-1)!, hash: "e".repeat(64), transfersMatch: true };
+    expect(verifyChainReference(bundle, { ...chain, receipts: [...receipts, unrelated] }))
+      .toMatchObject({ transfersMatch: false, verified: false });
   });
 
   it("rejects mislabeled events, invalid quorum, duplicate votes and receipts outside their window", () => {

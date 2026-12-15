@@ -1,0 +1,339 @@
+{
+  "version": 1,
+  "generatedAt": "2026-12-15T06:58:23.222Z",
+  "network": {
+    "chainId": "onyx-1",
+    "rpc": "https://rpc.onyx.testnets.gno.land",
+    "realm": "gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit/v25",
+    "explorer": "https://onyx.testnets.gno.land"
+  },
+  "task": {
+    "id": "b72bec1d95ccd352981d48041568cbb5",
+    "poster": "g1juzmvuadv3sfltcc2v422zmzjuzevc5qjv43fq",
+    "worker": "g1zgrdhwerzfm2j75vjd632cwfnaxvy8a0kw6yxs",
+    "signer": "g1fgvv5av8efsnpvj6tsrjge6lege3gvsexka3zm",
+    "rubricHash": "f14300101da420a280c520bbe5c711a2f4657e9e8f8942d97224b91dda5c2b19",
+    "submissionHash": "ebbd7e14fbcd20cbd08210bfae5b4cf4610088facbf87692b4bf3435a147288a",
+    "holdHash": "",
+    "verdictHash": "b633a2163cdab87812c984b0f6ee6e84f921f21e5b0f344a39ab7d8d13b0a318",
+    "amount": 100000,
+    "deadline": 1797490193,
+    "decidedAt": 1797317894,
+    "confidence": 100,
+    "status": "SETTLED",
+    "method": "panel",
+    "panelSize": 3,
+    "challenge": true,
+    "challengeUntil": 1797403876,
+    "proposedHash": "d96607ee25e416282b35454abb21e1bffd9fc84f6278ffa21b4d376e307f457c",
+    "proposedSigner": "g152n6jm2nxw2l3g8rc7du8p77fchpxlshsdrc2v",
+    "proposedApproved": true,
+    "disputeHash": "abcf0fb375a867d0d72c50972d670980bda120b175ea5984da43c1dc9504e971",
+    "challenger": "g1juzmvuadv3sfltcc2v422zmzjuzevc5qjv43fq"
+  },
+  "feeBps": 200,
+  "evidence": {
+    "rubric": {
+      "category": "Verification",
+      "title": "Rubric V25 | Pit lane release for car 25",
+      "clauses": [
+        "Contains exact text: CAR 25",
+        "Contains exact text: PIT EXIT CLEAR",
+        "The message confirms that car 25 can leave the pit lane after a completed tyre check."
+      ]
+    },
+    "submission": "CAR 25: The tyre check is complete. Race control confirms PIT EXIT CLEAR. Car 25 may now leave the pit lane.",
+    "hold": null,
+    "verdict": {
+      "approved": true,
+      "dispute": "abcf0fb375a867d0d72c50972d670980bda120b175ea5984da43c1dc9504e971",
+      "policy": "rubric-panel-v1",
+      "proposal": "d96607ee25e416282b35454abb21e1bffd9fc84f6278ffa21b4d376e307f457c",
+      "quorum": 2,
+      "votes": [
+        {
+          "approved": true,
+          "evidence": "9fde5712f9109a24c0b63d4617ad06a81764027df89d148870e772553a975f5a",
+          "reviewer": "g13fj5gz4rkrpepvc3qm0dmv5xze508p8magrcq4"
+        },
+        {
+          "approved": true,
+          "evidence": "2a02fb86f2068f19b6e1909b404f0bb21d4807759edffecd61bcf99fc1924fc6",
+          "reviewer": "g1fgvv5av8efsnpvj6tsrjge6lege3gvsexka3zm"
+        }
+      ]
+    },
+    "assessment": null,
+    "proposal": {
+      "outcome": "approved",
+      "approved": true,
+      "confidence": 100,
+      "clauses": [
+        {
+          "index": 0,
+          "passed": true,
+          "status": "pass",
+          "confidence": 100,
+          "evidence": "CAR 25",
+          "reason": "The submitted text contains the sealed literal.",
+          "missing": "",
+          "improvement": ""
+        },
+        {
+          "index": 1,
+          "passed": true,
+          "status": "pass",
+          "confidence": 100,
+          "evidence": "PIT EXIT CLEAR",
+          "reason": "The submitted text contains the sealed literal.",
+          "missing": "",
+          "improvement": ""
+        },
+        {
+          "index": 2,
+          "passed": true,
+          "status": "pass",
+          "confidence": 100,
+          "evidence": "The tyre check is complete. Race control confirms PIT EXIT CLEAR. Car 25 may now leave the pit lane.",
+          "missing": "",
+          "improvement": "",
+          "reason": "The submission confirms both the completion of the tyre check and that the car may leave the pit lane."
+        }
+      ],
+      "summary": "The submission meets all three criteria defined in the rubric. All required phrases and confirmations are present.",
+      "model": "gemini-3.1-flash-lite",
+      "rubricTitle": "Rubric V25 | Pit lane release for car 25",
+      "clauseCount": 3,
+      "metadata": {
+        "provider": "gemini",
+        "evaluatedAt": "2026-12-15T06:51:08.698Z",
+        "rubricVersion": 2,
+        "submissionHash": "ebbd7e14fbcd20cbd08210bfae5b4cf4610088facbf87692b4bf3435a147288a",
+        "method": "hybrid"
+      },
+      "criteria": [
+        {
+          "index": 0,
+          "passed": true,
+          "status": "pass",
+          "confidence": 100,
+          "evidence": "CAR 25",
+          "reason": "The submitted text contains the sealed literal.",
+          "missing": "",
+          "improvement": "",
+          "id": "criterion-1",
+          "text": "Contains exact text: CAR 25"
+        },
+        {
+          "index": 1,
+          "passed": true,
+          "status": "pass",
+          "confidence": 100,
+          "evidence": "PIT EXIT CLEAR",
+          "reason": "The submitted text contains the sealed literal.",
+          "missing": "",
+          "improvement": "",
+          "id": "criterion-2",
+          "text": "Contains exact text: PIT EXIT CLEAR"
+        },
+        {
+          "index": 2,
+          "passed": true,
+          "status": "pass",
+          "confidence": 100,
+          "evidence": "The tyre check is complete. Race control confirms PIT EXIT CLEAR. Car 25 may now leave the pit lane.",
+          "missing": "",
+          "improvement": "",
+          "reason": "The submission confirms both the completion of the tyre check and that the car may leave the pit lane.",
+          "id": "criterion-3",
+          "text": "The message confirms that car 25 can leave the pit lane after a completed tyre check."
+        }
+      ],
+      "trace": {
+        "policy": "rubric-hybrid-v2.2",
+        "rubricHash": "f14300101da420a280c520bbe5c711a2f4657e9e8f8942d97224b91dda5c2b19",
+        "submissionHash": "ebbd7e14fbcd20cbd08210bfae5b4cf4610088facbf87692b4bf3435a147288a",
+        "durationMs": 1960,
+        "criteria": [
+          {
+            "index": 0,
+            "adapter": "literal",
+            "mandatory": true,
+            "state": "pass"
+          },
+          {
+            "index": 1,
+            "adapter": "literal",
+            "mandatory": true,
+            "state": "pass"
+          },
+          {
+            "index": 2,
+            "adapter": "semantic",
+            "mandatory": true,
+            "state": "pass"
+          }
+        ],
+        "adapterVersion": "rubric-artifact/2",
+        "findings": [
+          {
+            "agent": "requirement",
+            "index": 0,
+            "status": "pass",
+            "detail": "Mandatory criterion routed to literal verification."
+          },
+          {
+            "agent": "evidence",
+            "index": 0,
+            "status": "pass",
+            "detail": "A supporting excerpt or deterministic result is attached."
+          },
+          {
+            "agent": "requirement",
+            "index": 1,
+            "status": "pass",
+            "detail": "Mandatory criterion routed to literal verification."
+          },
+          {
+            "agent": "evidence",
+            "index": 1,
+            "status": "pass",
+            "detail": "A supporting excerpt or deterministic result is attached."
+          },
+          {
+            "agent": "requirement",
+            "index": 2,
+            "status": "observation",
+            "detail": "Name the evidence a reviewer should inspect."
+          },
+          {
+            "agent": "evidence",
+            "index": 2,
+            "status": "pass",
+            "detail": "A supporting excerpt or deterministic result is attached."
+          },
+          {
+            "agent": "critic",
+            "status": "pass",
+            "detail": "Deterministic consistency and evidence requirements were applied."
+          }
+        ],
+        "observations": [],
+        "decision": "approved",
+        "critic": "rules-only",
+        "scope": "onyx-1:gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit/v25",
+        "bounty": "b72bec1d95ccd352981d48041568cbb5"
+      }
+    },
+    "dispute": "Onyx V25 timed QA dispute. Check the clearance, car number and completed tyre inspection directly against the sealed work before releasing escrow."
+  },
+  "receipts": [
+    {
+      "task": "b72bec1d95ccd352981d48041568cbb5",
+      "method": "Seal",
+      "hash": "58af935250c844cb8e187e0606b748da094564efd721846d9bf3bbb5ea3deb32",
+      "height": 1872036,
+      "time": 1797317450212,
+      "signer": "",
+      "commitment": "f14300101da420a280c520bbe5c711a2f4657e9e8f8942d97224b91dda5c2b19"
+    },
+    {
+      "task": "b72bec1d95ccd352981d48041568cbb5",
+      "method": "SubmitWork",
+      "hash": "e5d02758f4004c7e3f75b47967a450dcdfd727b5b2b6e65f0d81411e76d58617",
+      "height": 1872040,
+      "time": 1797317463467,
+      "signer": "",
+      "commitment": "ebbd7e14fbcd20cbd08210bfae5b4cf4610088facbf87692b4bf3435a147288a"
+    },
+    {
+      "task": "b72bec1d95ccd352981d48041568cbb5",
+      "method": "ProposeVerdict",
+      "hash": "eb4d56e37772312d8164a4147348092b4a59840cc985555c69d569cfd4065b8f",
+      "height": 1872044,
+      "time": 1797317476758,
+      "signer": "g152n6jm2nxw2l3g8rc7du8p77fchpxlshsdrc2v",
+      "commitment": "d96607ee25e416282b35454abb21e1bffd9fc84f6278ffa21b4d376e307f457c"
+    },
+    {
+      "task": "b72bec1d95ccd352981d48041568cbb5",
+      "method": "OpenDispute",
+      "hash": "1682c1ea0e21a1b21fa38f6079587fe9be42c43b9a0c39472cf5feb59224f241",
+      "height": 1872064,
+      "time": 1797317547849,
+      "signer": "g1juzmvuadv3sfltcc2v422zmzjuzevc5qjv43fq",
+      "commitment": "abcf0fb375a867d0d72c50972d670980bda120b175ea5984da43c1dc9504e971"
+    },
+    {
+      "task": "b72bec1d95ccd352981d48041568cbb5",
+      "method": "CommitPanelVote",
+      "hash": "8f0734563c95240fea64d6805417188997a659796f440cdcc6733e1ac2539d21",
+      "height": 1872068,
+      "time": 1797317561155,
+      "signer": "g13fj5gz4rkrpepvc3qm0dmv5xze508p8magrcq4",
+      "commitment": "ac93dad31af7a58d617050bc7089e174cbc76d544a4627407a0ae631c58dfdb7"
+    },
+    {
+      "task": "b72bec1d95ccd352981d48041568cbb5",
+      "method": "CommitPanelVote",
+      "hash": "0257e7c300f6146c7a64080b091c436b390123e30edc0bd2ac00a4606848dc75",
+      "height": 1872070,
+      "time": 1797317567834,
+      "signer": "g1fgvv5av8efsnpvj6tsrjge6lege3gvsexka3zm",
+      "commitment": "df2dd46a0a4a1060f677ff342285cde6e3ab6c07e49514ecaead33cdb665be6e"
+    },
+    {
+      "task": "b72bec1d95ccd352981d48041568cbb5",
+      "method": "RevealPanelVote",
+      "hash": "f2b7e5f5169eee57a397dd0fafc69a8e4f843ee2073d0a509a7c205e88a61e95",
+      "height": 1872149,
+      "time": 1797317880401,
+      "signer": "g13fj5gz4rkrpepvc3qm0dmv5xze508p8magrcq4",
+      "commitment": "9fde5712f9109a24c0b63d4617ad06a81764027df89d148870e772553a975f5a"
+    },
+    {
+      "task": "b72bec1d95ccd352981d48041568cbb5",
+      "method": "RevealPanelVote",
+      "hash": "68c167d8b1a666f0a4c9ab9cc70ae3a20bdde00ba5115a2afac3ac38f04c3aee",
+      "height": 1872153,
+      "time": 1797317894263,
+      "signer": "g1fgvv5av8efsnpvj6tsrjge6lege3gvsexka3zm",
+      "commitment": "2a02fb86f2068f19b6e1909b404f0bb21d4807759edffecd61bcf99fc1924fc6"
+    },
+    {
+      "task": "b72bec1d95ccd352981d48041568cbb5",
+      "method": "RecordVerdict",
+      "hash": "68c167d8b1a666f0a4c9ab9cc70ae3a20bdde00ba5115a2afac3ac38f04c3aee",
+      "height": 1872153,
+      "time": 1797317894263,
+      "signer": "",
+      "commitment": "b633a2163cdab87812c984b0f6ee6e84f921f21e5b0f344a39ab7d8d13b0a318"
+    }
+  ],
+  "panel": {
+    "status": "SETTLED",
+    "quorum": 2,
+    "commitUntil": 1797317847,
+    "commitSeconds": 300,
+    "revealUntil": 1798094993,
+    "members": [
+      {
+        "wallet": "g13fj5gz4rkrpepvc3qm0dmv5xze508p8magrcq4",
+        "committed": true,
+        "revealed": true
+      },
+      {
+        "wallet": "g1fgvv5av8efsnpvj6tsrjge6lege3gvsexka3zm",
+        "committed": true,
+        "revealed": true
+      },
+      {
+        "wallet": "g1lkp4uh28ygzphh7an00lfat70djxrkq7s93vgz",
+        "committed": false,
+        "revealed": false
+      }
+    ]
+  },
+  "observedAt": 1797317897.803,
+  "reviewActivity": []
+}

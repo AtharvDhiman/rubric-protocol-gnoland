@@ -16,6 +16,10 @@ const browserPolicy = [
 
 const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
+    "/proof": ["./public/proofs/onyx-v25-panel.json"],
+    "/v24/proof": ["./public/proofs/onyx-v25-panel.json"],
+    "/v25/proof": ["./public/proofs/onyx-v25-panel.json"],
+    "/api/v25/proof": ["./public/proofs/onyx-v25-panel.json"],
     "/api/circuit": ["./.rubric-tools/gnokey"],
     "/api/v24/circuit": ["./.rubric-tools/gnokey"],
     "/api/circuit/health": ["./.rubric-tools/gnokey"],

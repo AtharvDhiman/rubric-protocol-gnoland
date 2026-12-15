@@ -14,7 +14,7 @@
 - [ ] After the 12-hour commit window, verify both live reveals, the decision transcript and the settlement transfers. The window opens at 16:54:58 UTC on 15 December 2026.
 - [x] Use a five-minute commit phase in the V25 test build. Read the terms before funding, recheck chain time before signing and preserve older panel proofs.
 - [x] Run the real five-minute clock with signed calls on a local validator, reject early reveal and verify majority settlement, all nine events and the worker balance. [Results](TEST_REPORT.md#15-december-2026-ist--five-minute-test-panel).
-- [ ] Publish V25 separately on Onyx when resources permit. The read-only check at block 1,871,687 found no V25 deployment and 4.511208 test GNOT available against a 10.4 test GNOT preflight budget. V24 stays live on its original terms.
+- [x] Deploy V25 separately at Onyx block 1,871,960, verify the 300-second window, Gemini proposal, two votes and [payout at block 1,872,153](https://rpc.onyx.testnets.gno.land/tx?hash=0x68c167d8b1a666f0a4c9ab9cc70ae3a20bdde00ba5115a2afac3ac38f04c3aee). V24 stays on its original terms.
 - [x] Separate receipt lag from verifier heartbeat and bound scheduled recovery on both realms.
 - [x] Confirm the [recovery run](https://github.com/AtharvDhiman/rubric-protocol-gnoland/actions/runs/49463692849) reached both chain heads and link telemetry directly to the monitor.
 - [x] Run the hosted V24 flow using two dedicated Adena QA profiles. Verify the [Gemini payout](https://rubric-protocol-gnoland.vercel.app/v24/proof/a42395a0b7c94dcd8500fcd9613397c6) and use it as the live example on the homepage and practice page.

@@ -4,7 +4,7 @@ import { proofSearchParams, proofSearchValue } from "@/lib/proof-search";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { onyxV24PanelId, onyxV24Realm } from "@/lib/onyx-v24";
-import { matchOnyxRecords } from "@/lib/onyx-proofs";
+import { matchOnyxRecords, onyxTxURL } from "@/lib/onyx-proofs";
 import { OnyxProofs } from "./OnyxProofs";
 import { ArrowUpRight, Copy, Download, ExternalLink, FileCheck2, Printer, RefreshCw, ScanLine, Search } from "lucide-react";
 import { DashboardHeader } from "./DashboardHeader";
@@ -16,6 +16,7 @@ import styles from "./ProofReceipt.module.css";
 import panelStyles from "./PanelProgress.module.css";
 import { gnot, parseRubric, type Task } from "@/lib/circuit";
 import {
+  onyxV25Realm,
   parseBundle,
   receiptURL,
   transfers,
@@ -76,7 +77,9 @@ function decisionLabel(method: Task["method"], evidence: unknown) {
   return "Automated verdict";
 }
 
-export function ProofExplorer({ id, v24 = false, showOnyx = false, initialQuery = "" }: { initialQuery?: string; id?: string; v24?: boolean; showOnyx?: boolean }) {
+export function ProofExplorer({ id, v24 = false, showOnyx = false, initialQuery = "", showPanelArchive = false }: {
+  initialQuery?: string; id?: string; v24?: boolean; showOnyx?: boolean; showPanelArchive?: boolean;
+}) {
   const prefix = v24 ? "/v24" : "";
   const [query, setQuery] = useState(initialQuery);
   const [cursor, setCursor] = useState("");
@@ -259,6 +262,11 @@ export function ProofExplorer({ id, v24 = false, showOnyx = false, initialQuery 
           <span>Onyx reviewer panel</span>
           <strong>View voting proof <ArrowUpRight size={16} aria-hidden /></strong>
         </Link>}
+      {showPanelArchive && !id && !cursor && !query &&
+        <Link className={panelStyles.feature} href="/v25/proof" prefetch={false}>
+          <span>Onyx V25 · 5-minute vote window</span>
+          <strong>View panel payout <ArrowUpRight size={16} aria-hidden /></strong>
+        </Link>}
       {featured && <OnyxProofs key={query} {...featured} />}
       {busy && (
         <p role="status" className="message">
@@ -365,7 +373,7 @@ export function ProofExplorer({ id, v24 = false, showOnyx = false, initialQuery 
             {notice}
           </p>
         )}
-        {imported && !imported.example && (
+        {imported && !imported.example && imported.bundle.network.realm !== onyxV25Realm && (
           <>
             <button type="button" className="button outline" onClick={() => void restore()}>
               Restore evidence that matches the live realm
@@ -378,8 +386,8 @@ export function ProofExplorer({ id, v24 = false, showOnyx = false, initialQuery 
   );
 }
 
-export function Certificate({ bundle, live, onRefresh, refreshing, refreshFailed }: {
-  bundle: ProofBundle; live: boolean; onRefresh?: () => void; refreshing?: boolean; refreshFailed?: boolean;
+export function Certificate({ bundle, live, onRefresh, refreshing, refreshFailed, archive = false }: {
+  bundle: ProofBundle; live: boolean; onRefresh?: () => void; refreshing?: boolean; refreshFailed?: boolean; archive?: boolean;
 }) {
   const checks = verifyBundle(bundle).sort((a, b) => evidenceSequence.indexOf(a.field) - evidenceSequence.indexOf(b.field));
   const activity = verifyReviewActivity(bundle);
@@ -387,7 +395,8 @@ export function Certificate({ bundle, live, onRefresh, refreshing, refreshFailed
   const panelValid = verifyPanelEvidence(bundle);
   const { task, evidence, network, receipts, workflow } = bundle;
   const v24 = network.chainId === "onyx-1" && network.realm === onyxV24Realm;
-  const prefix = v24 ? "/v24" : "";
+  const v25 = network.chainId === "onyx-1" && network.realm === onyxV25Realm;
+  const prefix = v24 ? "/v24" : v25 ? "/v25" : "";
   const rubric = checks.some(c => c.field === "rubric" && c.status === "matching") ? parseRubric(evidence.rubric) : null;
   const decision = decisionLabel(task.method, checks.some(c => c.field === "verdict" && c.status === "matching") ? evidence.verdict : undefined);
   const amounts = transfers(bundle);
@@ -435,8 +444,8 @@ export function Certificate({ bundle, live, onRefresh, refreshing, refreshFailed
   return (
     <article className={"panel detail proof-certificate " + styles.certificate}>
       <div className={styles.row}>
-        <p className="eyebrow">{chain?.verified ? "Verified on chain" : live ? "Indexed proof" : "Imported data · chain provenance unchecked"}</p>
-        <span className={styles.caption}>{v24 ? "Onyx V24 · " : ""}{network.chainId} · Collected {new Date(bundle.generatedAt).toLocaleString()}</span>
+        <p className="eyebrow">{chain?.verified ? "Verified on chain" : live ? "Indexed proof" : archive ? "Archived proof · chain check available" : "Imported data · chain provenance unchecked"}</p>
+        <span className={styles.caption}>{v24 ? "Onyx V24 · " : v25 ? "Onyx V25 · " : ""}{network.chainId} · Collected {new Date(bundle.generatedAt).toLocaleString()}</span>
       </div>
       <h2>{rubric?.title || "Bounty proof"}</h2>
       <div className={styles.summary} data-refund={task.status === "REFUNDED"}>
@@ -610,8 +619,8 @@ export function Certificate({ bundle, live, onRefresh, refreshing, refreshFailed
         <ul className={styles.references}>
           {receipts.map((receipt, index) => (
             <li key={receipt.method + receipt.hash + index}>
-              {live ? (
-                <a href={receiptURL(network, receipt)} target="_blank" rel="noopener noreferrer" className="eyebrow">
+              {live || (archive && v25) ? (
+                <a href={archive ? onyxTxURL(receipt) : receiptURL(network, receipt)} target="_blank" rel="noopener noreferrer" className="eyebrow">
                   {receipt.method} · Block {receipt.height} ↗
                 </a>
               ) : (

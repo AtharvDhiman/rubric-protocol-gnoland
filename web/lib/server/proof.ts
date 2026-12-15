@@ -55,11 +55,13 @@ export async function chainProof(id: string): Promise<ProofBundle | null> {
   };
 }
 
-export async function proofReference(id: string) {
+// A bundled archive can supply lookup hints without copying receipts into the
+// production database. Every hash is still re-read from the selected chain.
+export async function proofReference(id: string, archivedReceipts?: ProofBundle["receipts"]) {
   const task = await getTask(id);
   if (!task) return null;
   const [head, config, cached, workflow, quorum, panel] = await Promise.all([
-    chainHead(), getSettings(), receipts(scope(), id), task.participation ? getWorkflow(id) : null,
+    chainHead(), getSettings(), archivedReceipts ?? receipts(scope(), id), task.participation ? getWorkflow(id) : null,
     task.quorumThreshold ? getVerifierQuorum(id) : null,
     task.panelSize ? getPanel(id) : null,
   ]);

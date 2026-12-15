@@ -1,4 +1,6 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { bech32 } from "@scure/base";
 import { describe, expect, it } from "vitest";
 import { parseBundle, verifyChainReference } from "../proof";
 import { onyxV24Realm } from "../onyx-v24";
@@ -20,6 +22,24 @@ const verdict = (t: Task) => event("RecordVerdict", { id: t.id, reasoning: t.ver
 const match = (t: Task, payments: ChainEvent[]) => matchSettlement(network, t, 200, "RecordVerdict", [...payments, verdict(t)]);
 
 describe("Onyx transfer checks", () => {
+  it.each(["v24", "v25"])("accepts only the %s realm bank account for its own settlement", version => {
+    const path = (v: string) => onyxV24Realm.replace(/v24$/, v);
+    const bank = (v: string) => bech32.encode("g", bech32.toWords(
+      createHash("sha256").update("pkgPath:" + path(v)).digest().subarray(0, 20),
+    ));
+    const other = version === "v25" ? "v24" : "v25";
+    const net = { ...network, realm: path(version) };
+    const matchInRealm = (source: string, eventPath = net.realm) =>
+      matchSettlement(net, task, 200, "RecordVerdict", [
+        payment(task.worker, 980000, source), payment(task.signer, 20000, source),
+        { ...verdict(task), pkg_path: eventPath },
+      ]);
+    expect(matchInRealm(bank(version))).toBe(true);
+    expect(matchInRealm(bank(other))).toBe(false);
+    expect(matchInRealm(bank(version), path(other))).toBe(false);
+    expect(matchSettlement({ ...net, realm: path("v250") }, task, 200, "RecordVerdict", [])).toBeUndefined();
+  });
+
   it("checks the escrow, payee, fee, and every split down to one ugnot", () => {
     const fee = payment(task.signer, 20000);
     expect(match(task, [payment(task.worker, 980000), fee])).toBe(true);

@@ -1,11 +1,13 @@
 // Optional live audit. All requests are GETs to fixed origins, never URLs in a certificate.
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { onyxOperations, onyxProofs, type OnyxProof, type OnyxReceipt } from "../lib/onyx-proofs";
 import { onyxV24PanelId, onyxV24Realm } from "../lib/onyx-v24";
 import { chainHead, getPanel, getSettings, getTask } from "../lib/server/chain";
 import { confirmReceipts } from "../lib/server/receipts";
-import { parseBundle, transfers, verifyChainReference } from "../lib/proof";
+import { onyxV25Realm, parseBundle, transfers, verifyChainReference } from "../lib/proof";
+import { onyxV25PanelId, panelArchive } from "../lib/onyx-v25-panel";
 import { addPackageCreator } from "../lib/server/gno-evidence";
 import { onyxRPC } from "../lib/server/rpc";
 import { auditWorkflow, refreshWorkflows } from "./onyx-workflows.mjs";
@@ -174,14 +176,23 @@ const operations = new Map<number, Check>([
 
 // Verify the timed run separately from the archive of terminal certificates.
 // The service supplies lookup hints. Reconstruct events directly from Onyx.
-async function verifyTimedPanel() {
-  Object.assign(process.env, { RUBRIC_CHAIN_ID: "onyx-1", RUBRIC_REALM: onyxV24Realm, RUBRIC_RPC: onyxRPC });
-  const id = onyxV24PanelId;
-  const bundle = parseBundle((await get(origin + "/api/v24/proof?id=" + id)).proof);
+async function verifyTimedPanel(v25: boolean) {
+  const realm = v25 ? onyxV25Realm : onyxV24Realm;
+  const bank = v25 ? "g1s9t6lw84narcka5rkj0hxaxgymrx0uvvg3c8mq" : escrow.V24;
+  Object.assign(process.env, { RUBRIC_CHAIN_ID: "onyx-1", RUBRIC_REALM: realm, RUBRIC_RPC: onyxRPC });
+  const id = v25 ? onyxV25PanelId : onyxV24PanelId;
+  const bundle = v25
+    ? panelArchive(JSON.parse(await readFile(new URL("../public/proofs/onyx-v25-panel.json", import.meta.url), "utf8")))?.bundle
+    : parseBundle((await get(origin + "/api/v24/proof?id=" + id)).proof);
   const [task, panel, { feeBps }, head] = await Promise.all([getTask(id), getPanel(id), getSettings(), chainHead()]);
   assert.ok(bundle && panel && task && task.id === id && task.amount === 100000);
   assert.equal(panel.quorum, 2);
   assert.equal(panel.members.length, 3);
+  if (v25) {
+    assert.equal(panel.commitSeconds, 300);
+    assert.equal(task.status, "SETTLED");
+    assert.equal(bundle.receipts.length, 9);
+  }
   const hashes = [...new Set(bundle.receipts.map(r => r.hash))];
   const confirmed = [];
   for (const hash of hashes) {
@@ -190,12 +201,16 @@ async function verifyTimedPanel() {
     const { payments, time } = await transaction(events[0]);
     assert.ok(events.every(event => event.time === time && event.height <= head.height));
     if (events.some(r => r.method === "Seal"))
-      assert.deepEqual(payments, [payment(task.poster, escrow.V24, task.amount)]);
+      assert.deepEqual(payments, [payment(task.poster, bank, task.amount)]);
+    if (v25 && events.some(r => r.method === "RecordVerdict")) {
+      assert.deepEqual(payments, [payment(bank, task.worker, 98000),
+        payment(bank, "g18dn9ycx5jkexv578uk0hasnnm592f0hdgql5ga", 2000)]);
+    }
     confirmed.push(...events);
     console.log("PASS", events[0].height, events.map(r => r.method).join(" + "), hash);
   }
   const checks = verifyChainReference(bundle, {
-    chainId: "onyx-1", realm: onyxV24Realm, block: head.height, task, panel, feeBps, receipts: confirmed,
+    chainId: "onyx-1", realm, block: head.height, task, panel, feeBps, receipts: confirmed,
   });
   assert.ok(checks.verified, JSON.stringify(checks));
   assert.ok(panel.members.filter(m => m.committed).length >= 2);
@@ -208,8 +223,8 @@ async function verifyTimedPanel() {
   }
 }
 
-if (process.argv.includes("--panel")) {
-  await verifyTimedPanel();
+if (process.argv.includes("--panel") || process.argv.includes("--panel-v25")) {
+  await verifyTimedPanel(process.argv.includes("--panel-v25"));
 } else if (process.argv.includes("--refresh-workflows")) {
   await refreshWorkflows(transaction);
 } else {

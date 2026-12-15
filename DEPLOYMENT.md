@@ -130,7 +130,7 @@ upload=(bash scripts/deploy-realm.sh "$chain" "$rpc" "$key" "$deployer")
 "${upload[@]}" --check
 ```
 
-V25 is a separate candidate. A local simulation used 10,219,800 ugnot of storage. Its Onyx preflight reserves a maximum of 10,300,000 ugnot for storage plus 100,000 ugnot for gas. Recheck actual usage on the target network. The original and V24 deployments, proof URLs and deadlines remain intact. Confirm `panelCommitSeconds` equals 300 on a new test deployment before testing a shorter vote. The deployment script preserves 43,200 seconds for real-value builds.
+The V25 path is occupied on Onyx at [block 1,871,960](https://rpc.onyx.testnets.gno.land/tx?hash=0x1406730ca4d5a4a284549d27782d08645851f6cae213c48b91e0b6b4aa0e1cab). Its preflight reserves 10,300,000 ugnot for storage plus 100,000 ugnot for gas. The live configuration reports `panelCommitSeconds=300`. New V25 deposits are paused after QA. Restore an active verifier and reviewer roster before reopening funding. Public creation, previous proofs and deadlines remain on their original realms. The deployment script preserves 43,200 seconds for real-value builds.
 
 ## Frontend and production deployment
 

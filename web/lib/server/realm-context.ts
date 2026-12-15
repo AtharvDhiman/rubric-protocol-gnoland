@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { CircuitNetwork } from "../circuit";
 import { onyxV24FirstBlock, onyxV24Realm } from "../onyx-v24";
+import { onyxV25Realm } from "../proof";
 import { mainnetRPC, onyxRPC, rpcOrigins } from "./rpc";
 
 const legacyRealm = onyxV24Realm.replace(/\/v24$/, "");
@@ -51,6 +52,13 @@ export function withOnyxV24(handler: () => Promise<Response>) {
 
 export function onyxV24Route(handler: (request: Request) => Promise<Response>) {
   return (request: Request) => withOnyxV24(() => handler(request));
+}
+
+// Only the read-only panel archive uses this scope. No route parameters or
+// imported JSON can choose a realm or RPC endpoint.
+export function inOnyxV25Archive<T>(read: () => Promise<T>) {
+  if (!supportsOnyxV24()) throw new Error("Onyx archive unavailable.");
+  return scopedNetwork.run(Object.freeze({ ...configuredNetwork(), realm: onyxV25Realm, rpc: onyxRPC }), read);
 }
 
 /** Next's after() may invoke this callback outside the route's async context. */
