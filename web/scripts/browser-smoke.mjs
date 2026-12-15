@@ -83,6 +83,17 @@ const checkBrowser = async (browserType, options, width) => {
       (initial) => document.querySelector(".race-car")?.getAttribute("transform") !== initial,
       start,
     );
+    const lastSector = page.getByRole("button", { name: "Parc ferme", exact: true });
+    await lastSector.click();
+    await page.locator("#sector-07[data-active=true]").waitFor();
+    assert.equal(await page.locator("#sector-07 .eyebrow").textContent(), "Sector 07 Parc ferme");
+    assert.equal(await page.locator("#sector-07 .stage-link").getAttribute("href"), prefix + "/telemetry");
+    await lastSector.press("Home");
+    await page.locator("#sector-01[data-active=true]").waitFor();
+    await page.getByRole("button", { name: "Start the circuit" }).press("Enter");
+    await page.locator("#sector-02[data-active=true]").waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement === document.querySelector("#sector-02 h3")), true);
+    assert.equal(await page.locator("#sector-06 .stage-link").getAttribute("href"), expectedPayout);
     await page.route((url) => url.pathname === "/api" + prefix + "/circuit", (route) => route.fulfill({
       status: 502, contentType: "text/html", body: "<h1>Bad Gateway</h1>",
     }), { times: 1 });

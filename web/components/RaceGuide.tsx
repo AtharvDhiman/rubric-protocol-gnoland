@@ -2,39 +2,56 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowDown, Pause, Play } from "lucide-react";
+import { ArrowDown, ArrowUpRight, Pause, Play } from "lucide-react";
 
 const stages = [
-  ["Starting grid", "Set the rules", "Post a bounty with criteria a worker and a verifier can both apply."],
+  [
+    "Starting grid",
+    "Set the rules",
+    "Write clear acceptance criteria so the worker knows what to deliver and the verifier knows what to check.",
+    "Draft a bounty", "/circuit?view=create",
+  ],
   [
     "Lock in",
     "Seal the deal",
     "Fund the bounty in GNOT. Gno.land records the criteria hash and locks the payment in one transaction.",
+    "View escrow flows", "/workflows",
   ],
   [
     "Full throttle",
     "Let work speak",
-    "Submit the deliverable as text and commit its hash with your Gno.land wallet.",
+    "Choose a bounty and submit your work. Sign its fingerprint with your Gno.land wallet.",
+    "Find work", "/circuit",
   ],
   [
     "Pit stop",
     "Check the evidence",
     "The verifier evaluates each sealed clause. Uncertain rulings can go to an independent reviewer.",
+    "Open evidence lab", "/evidence",
   ],
   [
     "Race control",
     "Inspect the verdict",
-    "Read the finding on every clause and check its digest against the signed on-chain record.",
+    "Read the finding for each criterion and compare its fingerprint with the signed record on Gno.land.",
+    "Explore proofs", "/proof",
   ],
   [
     "Finish line",
     "Settle the bounty",
-    "An approval pays the worker less the 2% protocol fee. Rejection or expiry returns the full bounty to the poster.",
+    "On approval, the worker gets 98% and the protocol gets 2%. A rejection or expiry returns the bounty to the poster.",
+    "Trace a payout",
   ],
-  ["Parc fermé", "Review the record", "Browse the public proof trail and check aggregate settlement activity."],
-];
+  [
+    "Parc ferme",
+    "Review the record",
+    "Trace a bounty from deposit to payout. See how many bounties have settled across the circuit.",
+    "View telemetry", "/telemetry",
+  ],
+] as const;
 
-export function RaceGuide() {
+const last = stages.length - 1;
+
+export function RaceGuide({ prefix, payout }: { prefix: string; payout: string }) {
   const [lap, setLap] = useState(0);
   const [drive, setDrive] = useState(false);
   const track = useRef<HTMLElement>(null);
@@ -42,11 +59,16 @@ export function RaceGuide() {
   const car = useRef<SVGGElement>(null);
   const progress = useRef<SVGUseElement>(null);
   const bar = useRef<HTMLSpanElement>(null);
+  // Leave the same clearance for the sticky navigation as scrollIntoView.
+  const clearance = useRef(0);
 
-  function go(index: number) {
-    const section = track.current?.querySelectorAll("article")[index];
-    section?.scrollIntoView({
-      block: "center",
+  function go(index: number, focusStory = false) {
+    setDrive(false);
+    const story = track.current?.querySelectorAll<HTMLElement>(".stage-story")[index];
+    if (!story) return;
+    if (focusStory) story.querySelector("h3")?.focus({ preventScroll: true });
+    story.scrollIntoView({
+      block: story.offsetHeight + clearance.current > innerHeight ? "start" : "center",
       behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
     });
   }
@@ -69,10 +91,10 @@ export function RaceGuide() {
       if (!active || !root.isConnected) return;
       const rect = root.getBoundingClientRect();
       if (rect.top > innerHeight || rect.bottom < 0 || !length) return;
-      const y = innerHeight * 0.5 - rect.top;
+      const y = (innerHeight + clearance.current) / 2 - rect.top;
       const index = centers.reduce((best, v, i) => (Math.abs(v - y) < Math.abs(centers[best] - y) ? i : best), 0);
       setLap(index);
-      const target = reduced.matches ? centers[index] : Math.min(centers[6], Math.max(centers[0], y));
+      const target = reduced.matches ? centers[index] : Math.min(centers[last], Math.max(centers[0], y));
       // The S bends are monotone in y. Map the viewport to actual arc length.
       let low = 0,
         high = length;
@@ -95,12 +117,13 @@ export function RaceGuide() {
     const layout = () => {
       if (!active || !root.isConnected) return;
       const width = root.clientWidth;
-      const narrow = width <= 760;
-      scale = Math.min(1.95, Math.max(1.12, width / 680));
+      clearance.current = parseFloat(getComputedStyle(root).getPropertyValue("--hud")) || 0;
+      const narrow = matchMedia("(max-width: 760px)").matches;
+      scale = narrow ? Math.min(1.28, width / 365) : Math.min(1.95, width / 680);
       root.style.setProperty("--lane", String(scale));
       centers = Array.from(root.querySelectorAll("article"), (el) => el.offsetTop + el.offsetHeight / 2);
       const side = (i: number) =>
-        narrow ? width - (i % 2 ? 62 : 103) : width / 2 + (i % 2 ? -1 : 1) * Math.min(width * 0.253, 340);
+        narrow ? width - scale * (i % 2 ? 60 : 86) : width / 2 + (i % 2 ? -1 : 1) * Math.min(width * 0.253, 340);
       let d = `M ${side(0)} ${centers[0]}`;
       for (let i = 1; i < centers.length; i++) {
         const mid = (centers[i - 1] + centers[i]) / 2;
@@ -109,9 +132,9 @@ export function RaceGuide() {
       path.setAttribute("d", d);
       length = path.getTotalLength();
       root
-        .querySelectorAll(".stripe")
+        .querySelectorAll(".checkpoint")
         .forEach((el, i) =>
-          el.setAttribute("transform", `translate(${side(i * 6)} ${centers[i * 6]}) scale(${scale})`),
+          el.setAttribute("transform", `translate(${side(i)} ${centers[i]}) scale(${scale})`),
         );
       schedule();
     };
@@ -133,25 +156,30 @@ export function RaceGuide() {
   useEffect(() => {
     if (!drive) return;
     let frame = 0,
-      last = performance.now(),
+      previousTime = performance.now(),
       position = scrollY;
     const stop = () => setDrive(false);
     const tick = (now: number) => {
       const lastStage = track.current?.querySelector("article:last-child");
       if (!lastStage?.isConnected) return;
       const end = lastStage.getBoundingClientRect();
-      const remaining = end.top + end.height / 2 - innerHeight / 2;
+      const remaining = end.top + end.height / 2 - (innerHeight + clearance.current) / 2;
       if (remaining <= 1) return stop();
-      position += Math.min(remaining, (Math.min(50, now - last) * Math.max(135, innerHeight / 5)) / 1000);
-      last = now;
+      position += Math.min(remaining, (Math.min(50, now - previousTime) * Math.max(135, innerHeight / 5)) / 1000);
+      previousTime = now;
       window.scrollTo({ top: position, behavior: "instant" });
       frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
-    for (const event of ["wheel", "touchstart", "keydown"]) window.addEventListener(event, stop, { passive: true });
+    const interrupt = (event: Event) => {
+      if (event.target instanceof Element && event.target.closest(".autopilot") &&
+          (event.type === "touchstart" || (event instanceof KeyboardEvent && ["Enter", " "].includes(event.key)))) return;
+      stop();
+    };
+    for (const event of ["wheel", "touchstart", "keydown"]) window.addEventListener(event, interrupt, { passive: true });
     return () => {
       cancelAnimationFrame(frame);
-      for (const event of ["wheel", "touchstart", "keydown"]) window.removeEventListener(event, stop);
+      for (const event of ["wheel", "touchstart", "keydown"]) window.removeEventListener(event, interrupt);
     };
   }, [drive]);
 
@@ -159,8 +187,8 @@ export function RaceGuide() {
     <section id="format" aria-label="Race format" className="road-trip" ref={track}>
       <svg className="route-art" aria-hidden="true">
         <defs>
-          <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
-            <path d="M32 0H0V32" fill="none" stroke="#9caa96" strokeOpacity=".09" strokeWidth="1" />
+          <pattern id="runoff" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(32)">
+            <path d="M0 0V6" stroke="#a9be9b" strokeOpacity=".18" strokeWidth="2" />
           </pattern>
           <pattern id="check" width="14" height="14" patternUnits="userSpaceOnUse">
             <rect width="14" height="14" fill="#d4dacf" />
@@ -198,15 +226,19 @@ export function RaceGuide() {
         <path ref={road} id="racing-line" fill="none" />
         <g fill="none" strokeLinecap="butt">
           {[
-            [104, "#090c09"],
-            [94, "#495448"],
-            [85, "#ccd4bd"],
-            [85, "#ba4c39", "13 14"],
+            [154, "url(#runoff)"],
+            [120, "#0a0f0e"],
+            [110, "#47574a"],
+            [108, "#18241f"],
+            [95, "#0c1210"],
+            [86, "#e3ead9"],
+            [86, "#bc472e", "13 14"],
             [74, "url(#asphalt)"],
-            [64, "#ffffff38"],
-            [62, "#2d3530"],
-            [44, "#191e1a55"],
-            [34, "#303934"],
+            [66, "#ffffff66"],
+            [64, "#252d2c"],
+            [48, "#10171866"],
+            [36, "#2d3534"],
+            [12, "#191e1a44"],
             [1, "#cedfc6aa", "10 14"],
           ].map(([width, color, dash], i) => (
             <use
@@ -219,19 +251,23 @@ export function RaceGuide() {
           ))}
           <use ref={progress} href="#racing-line" stroke="var(--lime)" strokeWidth="3" opacity=".82" />
         </g>
-        {[0, 6].map((i) => (
-          <g key={i} className="stripe">
-            <rect x="-37" y="-14" width="74" height="28" fill="url(#check)" />
-            <text
-              y={i ? 57 : -47}
-              textAnchor="middle"
-              fill="#d5ff38"
-              fontFamily="monospace"
-              fontSize="11"
-              letterSpacing="3"
-            >
-              {i ? "FINISH" : "START"}
-            </text>
+        {stages.map(([phase], i) => (
+          <g key={phase} className="checkpoint">
+            {i === 0 || i === last ? (
+              <g className="stripe">
+                <rect x="-37" y="-14" width="74" height="28" fill="url(#check)" />
+                <text y={i ? 57 : -55} textAnchor="middle" fill="#d5ff38" fontFamily="monospace" fontSize="11" letterSpacing="3">
+                  {i ? "FINISH" : "START"}
+                </text>
+              </g>
+            ) : (
+              <path d="M-30 -8h6m-6 8h6m-6 8h6M24 -8h6m-6 8h6m-6 8h6" stroke="white" opacity=".6" strokeWidth="2.5" />
+            )}
+            <g className="sector-marker" transform={`translate(${i % 2 ? -112 : 112} 0)`} fill={i <= lap ? "#d5ff38" : "#829188"}>
+              <circle r="23" fill="#101612" stroke="currentColor" strokeOpacity=".25" />
+              <path d="M-22 0a22 22 0 0 1 44 0" stroke="currentColor" fill="none" strokeDasharray="2 3" />
+              <text y="6" fontFamily="var(--display)" fontWeight="800" fontStyle="italic" fontSize="19" textAnchor="middle">0{i + 1}</text>
+            </g>
           </g>
         ))}
         <g ref={car} className="race-car" filter="url(#shadow)">
@@ -286,16 +322,21 @@ export function RaceGuide() {
         <div className="lap-count">
           <strong>0{lap + 1}</strong>/07 <span>{stages[lap][0]}</span>
         </div>
-        <div className="lap-controls">
+        <div className="lap-controls" role="group" aria-label="Jump to a sector">
           {stages.map(([name], i) => (
             <button
               key={name}
               aria-label={name}
               title={name}
               aria-current={lap === i ? "step" : undefined}
-              onClick={() => {
-                setDrive(false);
-                go(i);
+              data-complete={i < lap}
+              onClick={() => go(i)}
+              onKeyDown={(event) => {
+                const next = { ArrowLeft: Math.max(0, i - 1), ArrowRight: Math.min(last, i + 1), Home: 0, End: last }[event.key];
+                if (typeof next !== "number") return;
+                event.preventDefault();
+                event.currentTarget.parentElement?.querySelectorAll("button")[next].focus({ preventScroll: true });
+                go(next);
               }}
             >
               0{i + 1}
@@ -305,7 +346,7 @@ export function RaceGuide() {
         <button
           className="autopilot"
           onClick={() => {
-            if (!drive && lap === 6) track.current?.scrollIntoView({ behavior: "instant" });
+            if (!drive && lap === last) track.current?.scrollIntoView({ behavior: "instant" });
             setDrive(!drive);
           }}
         >
@@ -325,32 +366,31 @@ export function RaceGuide() {
           <span ref={bar} />
         </div>
       </div>
-      {stages.map(([phase, title, body], i) => (
-        <article key={phase} data-active={i === lap}>
+      {stages.map(([phase, title, body, label, path], i) => (
+        <article id={`sector-0${i + 1}`} key={phase} data-active={i === lap}>
           <div className="wrap">
             <div className="stage-story">
               <div className="eyebrow">
-                <span className="signal" /> Sector 0{i + 1} / {phase}
+                <span className="sector-flag">Sector 0{i + 1}</span> {phase}
               </div>
-              <h3>
+              <h3 tabIndex={-1}>
                 {title.slice(0, title.lastIndexOf(" "))} <em>{title.split(" ").at(-1)}.</em>
               </h3>
               <p>{body}</p>
-              {i === 6 ? (
-                <Link className="button primary" href="/demo">
-                  Try a bounty <ArrowDown size={16} />
+              <div className="stage-actions">
+                {i === last ? (
+                  <Link className="button primary" href="/demo">
+                    Try a bounty <ArrowUpRight size={16} aria-hidden />
+                  </Link>
+                ) : (
+                  <button className="button outline" onClick={() => go(i + 1, true)}>
+                    {i === 0 ? "Start the circuit" : "Next sector"} <ArrowDown size={15} aria-hidden />
+                  </button>
+                )}
+                <Link className="stage-link" href={path ? prefix + path : payout}>
+                  {label} <ArrowUpRight size={15} aria-hidden />
                 </Link>
-              ) : (
-                <button
-                  className="button outline"
-                  onClick={() => {
-                    setDrive(false);
-                    go(i + 1);
-                  }}
-                >
-                  {i === 0 ? "Start the circuit" : "Next sector"} <ArrowDown size={15} />
-                </button>
-              )}
+              </div>
             </div>
           </div>
         </article>

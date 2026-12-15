@@ -1,0 +1,109 @@
+.masthead {
+  --inset: clamp(20px, 3.1vw, 44px);
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 18px;
+  min-height: clamp(210px, 20vw, 278px);
+  margin-bottom: 20px;
+  padding-block: clamp(23px, 2.3vw, 34px);
+  padding-inline: var(--inset) 44%;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background:
+    radial-gradient(ellipse at 8% 0, #c4ff3510, transparent 51%),
+    repeating-linear-gradient(115deg, transparent 0 5px, #ffffff03 5px 6px),
+    #111613;
+}
+
+/* Keep the whole nose inside the frame even when wallet alerts make the banner taller. */
+.masthead::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 0 auto;
+  width: 56%;
+  max-height: 32vw;
+  margin-block: auto;
+  background:
+    linear-gradient(0deg, #111613, transparent 18% 88%, #111613),
+    url("/garage-centered.webp") center 51% / 100% auto no-repeat;
+  mask-image: linear-gradient(100deg, transparent 6%, black 32%);
+}
+
+.label {
+  text-wrap: balance;
+}
+
+.label::after {
+  content: "";
+  flex: 0 0 48px;
+  height: 12px;
+  margin-left: 5px;
+  transform: skewX(-18deg);
+  background: conic-gradient(currentColor 25%, transparent 0 50%, currentColor 0 75%, transparent 0) left / 12px 12px;
+  mask-image: linear-gradient(90deg, #000, transparent);
+}
+
+.heading h1 {
+  margin-block: 10px 13px;
+  font: italic 800 clamp(2.8rem, 6.35vw, 5.625rem) / 0.95 var(--display);
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+
+.heading p {
+  max-width: 56ch;
+  line-height: 1.5;
+  color: #ced8d0;
+  text-wrap: pretty;
+}
+
+.action :global(.form) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
+
+.action :global(.button.outline) {
+  max-width: 100%;
+  white-space: normal;
+  border-color: #d5ff3866;
+  background: #d5ff380a;
+}
+
+.action :global(.button.outline):is(:hover, :focus-visible) {
+  color: var(--ink);
+  border-color: var(--lime);
+  background: var(--lime);
+}
+
+@media (max-width: 680px) {
+  .masthead {
+    --photo-height: max(115px, 31vw);
+    padding: var(--photo-height) var(--inset) 22px;
+    gap: 15px;
+  }
+
+  .masthead::before {
+    width: 100%;
+    height: calc(var(--photo-height) + 16px);
+    max-height: none;
+    margin: 0;
+    background-position: center, center 53%;
+    mask-image: linear-gradient(0deg, transparent, black 24%);
+  }
+
+  .heading h1 {
+    font-size: clamp(2.2rem, 10.5vw, 4rem);
+  }
+
+  .label::after {
+    flex-basis: 24px;
+  }
+}

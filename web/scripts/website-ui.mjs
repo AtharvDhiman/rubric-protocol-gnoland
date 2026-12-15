@@ -41,6 +41,38 @@ for (const width of sizes) {
     await map.getByText(/1,869,834/).waitFor();
     assert.equal(await map.getByRole("link").getAttribute("href"), "/v24/proof/a42395a0b7c94dcd8500fcd9613397c6");
 
+    const receipts = page.locator("#receipts");
+    await receipts.evaluate(e => e.scrollIntoView({ block: "start" }));
+    for (const [label, id, block, fee, recipient, amount] of [
+      ["Reviewer", "c71da121c4964185aec5e8afa42cea84", "1,861,043", "0.002", "Worker", "0.098"],
+      ["Refund", "85aed8e8eb9341f588ca98602a30bbd2", "1,858,853", "0", "Returned", "0.1"],
+      ["AI payout", "a42395a0b7c94dcd8500fcd9613397c6", "1,869,834", "0.002", "Worker", "0.098"],
+    ]) {
+      await button(label).click();
+      assert.equal(await button(label).getAttribute("aria-pressed"), "true");
+      assert.equal(await receipts.getByRole("link", { name: /Inspect the Onyx/ }).getAttribute("href"), "/v24/proof/" + id);
+      const tx = await receipts.getByRole("link", { name: new RegExp(block) }).getAttribute("href");
+      assert.match(tx, /^https:\/\/rpc\.onyx\.testnets\.gno\.land\/tx\?hash=0x[a-f\d]{64}$/i);
+      assert.deepEqual(await receipts.locator("dt").allTextContents(), ["Escrow", "Fee", recipient]);
+      assert.deepEqual(await receipts.locator("dd").allTextContents(), ["0.1", fee, amount + " test GNOT"]);
+    }
+    await snapshot("receipts");
+    const guide = page.getByRole("group", { name: "Jump to a sector" });
+    await guide.getByRole("button", { name: "Starting grid" }).click();
+    await page.keyboard.press("End");
+    await guide.locator('[aria-current="step"][aria-label="Parc ferme"]').waitFor();
+    assert.equal(await page.locator("#sector-07 .eyebrow").textContent(), "Sector 07 Parc ferme");
+    assert.equal(await page.locator("#sector-07 .stage-link").getAttribute("href"), "/v24/telemetry");
+    await snapshot("finish");
+    await page.keyboard.press("ArrowLeft");
+    await guide.locator('[aria-current="step"][aria-label="Finish line"]').waitFor();
+    assert.equal(await page.locator("#sector-06 .stage-link").getAttribute("href"), "/v24/proof/a42395a0b7c94dcd8500fcd9613397c6");
+    await page.keyboard.press("Home");
+    await guide.locator('[aria-current="step"][aria-label="Starting grid"]').waitFor();
+    await page.keyboard.press("ArrowRight");
+    await guide.locator('[aria-current="step"][aria-label="Lock in"]').waitFor();
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+
     const field = page.getByRole("combobox", { name: "Search tools, bounty IDs or transactions" });
     await button("Search tools and proofs").click();
     await field.fill("escaped & #");
@@ -97,6 +129,6 @@ for (const width of sizes) {
     await page.getByRole("link", { name: "View evidence", exact: true }).first().click();
     assert.ok(new URL(page.url()).hash.endsWith("-verdict"));
     assert.deepEqual(issues, []);
-    console.log("PASS", width, "home replay, keyboard search, draft selection, panel events, evidence and accessibility");
+    console.log("PASS", width, "receipt comparison, sector keys, home replay, keyboard search, draft selection, panel events, evidence and accessibility");
   } finally { await browser.close(); }
 }

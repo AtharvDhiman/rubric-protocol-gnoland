@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import styles from "./DashboardHeader.module.css";
 
 export function DashboardHeader({
   label,
@@ -12,16 +13,16 @@ export function DashboardHeader({
   children?: ReactNode;
 }) {
   return (
-    <header className="dash-header dash-banner">
-      <div className="dash-heading">
-        <div className="eyebrow">{label}</div>
+    <header className={`dash-header dash-banner ${styles.masthead}`}>
+      <div className={styles.heading}>
+        <div className={`eyebrow ${styles.label}`}>{label}</div>
         <h1>
           {title}
           <em aria-hidden="true">.</em>
         </h1>
         {description && <p>{description}</p>}
       </div>
-      {children && <div className="dash-action">{children}</div>}
+      {children && <div className={styles.action}>{children}</div>}
     </header>
   );
 }

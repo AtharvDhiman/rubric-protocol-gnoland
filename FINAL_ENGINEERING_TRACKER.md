@@ -1,5 +1,12 @@
 # Rubric Protocol — Final Engineering Completion & Production Upgrade Tracker
 
+## 15 December 2026 (IST) / Race guide and settlement comparison
+
+- [x] Use plain E in Sector 07 (Parc ferme). Add keyboard navigation, direct tool links for each sector, and compact landscape playback controls.
+- [x] Refresh the homepage, group the Onyx replay controls and keep the static garage car clear of wallet actions and archive links.
+- [x] Compare a V24 AI payout, reviewer payout and refund using recorded Onyx verdicts. Derive the fee and destination amounts from the existing transfer calculation. Retain the V1 proof on the original route.
+- [x] Run the production build, lint, type checks, 441 tests including the live verifier, and Chrome and Firefox browser and accessibility checks. Check the circuit layout at nine viewport sizes in each browser.
+
 ## 15 December 2026 (IST) / Website controls and replay
 
 - [x] Show the three recorded V24 Adena transactions on the homepage. Keep the V25 panel in a separate read-only archive.

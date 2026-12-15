@@ -3,9 +3,10 @@ import Link from "next/link";
 import { ArrowDown, ArrowRight, ArrowUpRight, Fingerprint, Flag, LockKeyhole, ScanLine } from "lucide-react";
 import { RaceGuide } from "@/components/RaceGuide";
 import { SettlementMap } from "@/components/SettlementMap";
+import { SettlementExamples } from "@/components/SettlementExamples";
 import { demoLinks } from "@/lib/public-demo";
 import { gnot } from "@/lib/circuit";
-import { onyxProofs, proofPath } from "@/lib/onyx-proofs";
+import { onyxProofs, onyxTxURL, proofPath, type OnyxProof } from "@/lib/onyx-proofs";
 import { transfers } from "@/lib/proof";
 import { readPanelArchive } from "@/lib/server/onyx-v25-archive";
 import { supportsOnyxV24 } from "@/lib/server/realm-context";
@@ -16,10 +17,37 @@ const capabilities = [
   { icon: Flag, title: "Settle on-chain", description: "Trace a payout or refund.", target: "/proof" },
 ];
 
+function describeProof(record: OnyxProof) {
+  const verdict = record.receipts.find(receipt => receipt.method === "RecordVerdict");
+  if (!verdict) return [];
+  const { fee, refund, payout } = transfers({ task: record, feeBps: record.feeBps });
+  const refunded = record.status === "REFUNDED";
+  return [{
+    label: refunded ? "Refund" : record.method === "human" ? "Reviewer" : "AI payout",
+    title: record.title,
+    version: record.version,
+    href: proofPath(record),
+    height: verdict.height.toLocaleString("en-US"),
+    transaction: onyxTxURL(verdict),
+    escrow: gnot(record.amount),
+    fee: gnot(fee),
+    paid: gnot(refunded ? refund : payout),
+    refunded,
+  }];
+}
+
 export default async function Home() {
   const v24 = supportsOnyxV24();
   const links = demoLinks(v24);
   const example = onyxProofs.find(record => proofPath(record) === links.payout);
+  const examples = [
+    example,
+    ...(v24 ? [
+      onyxProofs.find(p => p.version === "V24" && p.method === "human" && p.status === "SETTLED" && p.receipts.some(r => r.method === "RecordHold")),
+      onyxProofs.find(p => p.version === "V24" && p.method === "ai" && p.status === "REFUNDED"),
+    ] : []),
+  ].flatMap(record => record ? describeProof(record) : []);
+  const featured = examples.find(item => item.href === links.payout);
   const panel = v24 && await readPanelArchive();
   return (
     <>
@@ -42,12 +70,12 @@ export default async function Home() {
               </a>
             </div>
           </div>
-          {v24 && example && (
+          {v24 && example && featured && (
             <SettlementMap
               href={links.payout}
               receipts={example.receipts.map(({ method, height }) => ({ method, height }))}
-              escrow={gnot(example.amount)}
-              payout={gnot(transfers({ task: example, feeBps: example.feeBps }).payout)}
+              escrow={featured.escrow}
+              payout={featured.paid}
             />
           )}
         </div>
@@ -72,7 +100,7 @@ export default async function Home() {
         </ul>
       </section>
 
-      <section className="wrap proof-feature" aria-labelledby="proof-feature-title">
+      <section id="receipts" className="wrap proof-feature" aria-labelledby="proof-feature-title">
         <div className="proof-feature-copy">
           <div className="eyebrow">
             <ScanLine size={17} aria-hidden="true" /> Proof Explorer
@@ -82,21 +110,10 @@ export default async function Home() {
             <br />
             <em>THE RECEIPT.</em>
           </h2>
-          <p>
-            See how two Adena wallets settled {v24 ? "an Onyx V24" : "an Onyx"} bounty. Follow the sealed criteria,
-            Gemini verdict and test GNOT payout in the public proof.
-          </p>
-          <div className="actions">
-            <Link className="button outline" href={links.payout}>
-              Inspect the Onyx payout <ArrowUpRight size={17} />
-            </Link>
-            <a className="button outline" href={links.gnoweb}>
-              Open Gnoweb <ArrowUpRight size={17} />
-            </a>
-          </div>
+          <SettlementExamples examples={examples} gnoweb={links.gnoweb} />
         </div>
         <div className="proof-feature-art">
-          <Image src="/garage-centered.webp" alt="" fill sizes="(max-width: 850px) 100vw, 60vw" />
+          <Image src="/garage-centered.webp" alt="" fill sizes="(max-width: 850px) 100vw, (max-width: 1200px) 80vw, 1000px" />
           {panel && <Link href="/v25/proof" className="panel-archive">
             <Flag size={19} aria-hidden />
             <span><small>Onyx V25 · Testnet archive</small>Review the panel payout</span>
@@ -105,7 +122,7 @@ export default async function Home() {
         </div>
       </section>
 
-      <RaceGuide />
+      <RaceGuide prefix={v24 ? "/v24" : ""} payout={links.payout} />
 
       <section className="finish">
         <div className="wrap finish-inner">

@@ -1,12 +1,14 @@
 .road-trip {
   --lane: 1;
+  --hud: 158px;
   position: relative;
   isolation: isolate;
-  scroll-margin-top: 72px;
+  border-block: 1px solid var(--line);
+  scroll-margin-top: 84px;
   background:
-    radial-gradient(ellipse at center, #90bc3210, transparent 70%) 0 0/100% 70vh,
-    linear-gradient(90deg, #8cb2870a 1px, transparent 1px) center/48px 48px,
-    linear-gradient(#8cb2870a 1px, transparent 1px) center/48px 48px;
+    radial-gradient(ellipse at center, #506a3916, transparent 74%) 0 0/100% 74svh,
+    radial-gradient(circle, #ceffad20 1px, transparent 1.2px) center/26px 26px,
+    #0b100f;
 }
 .route-art {
   position: absolute;
@@ -16,145 +18,189 @@
   pointer-events: none;
   z-index: -1;
 }
+.race-car:not([transform]), .checkpoint:not([transform]) { visibility: hidden; }
 .road-trip article {
   display: grid;
   align-items: center;
-  min-height: max(550px, 83svh);
-  padding: 80px 0;
+  min-height: max(540px, 74svh);
+  padding-block: 100px;
+  scroll-margin-top: var(--hud);
 }
-.road-trip article:nth-of-type(even) .stage-story {
-  margin-left: auto;
-}
+.road-trip article:nth-of-type(even) .stage-story { margin-left: auto; }
 .road-trip .stage-story {
   width: 42%;
-  transition:
-    opacity 0.38s,
-    transform 0.45s;
+  scroll-margin-top: var(--hud);
+  transition: transform .36s ease;
   animation: none;
 }
-.road-trip article[data-active="false"] .stage-story {
-  opacity: 0.84;
-  transform: translateY(8px);
+.road-trip article[data-active="false"] .stage-story { transform: translateY(6px); }
+.stage-story .eyebrow {
+  gap: 15px;
+  color: var(--paper);
+  flex-wrap: wrap;
 }
-.stage-story .button {
-  margin-top: 24px;
+.sector-flag {
+  color: var(--ink);
+  background: var(--lime);
+  padding: 5px 16px 5px 9px;
+  letter-spacing: .08em;
+  clip-path: polygon(0 0,100% 0,calc(100% - 9px) 100%,0 100%);
 }
+.stage-story .eyebrow::after {
+  content: "";
+  height: 1px;
+  flex: 1;
+  background: linear-gradient(90deg, #74866f, transparent);
+}
+.road-trip .stage-story h3 {
+  letter-spacing: -.025em;
+  margin: 22px 0;
+  line-height: .9;
+  text-wrap: balance;
+}
+.stage-story h3 em { display: block; }
+.road-trip .stage-story p {
+  color: #c1cbc2;
+  max-width: 405px;
+  font-size: clamp(.95rem, 1.3vw, 1.08rem);
+  text-wrap: pretty;
+}
+.stage-actions {
+  margin-top: 28px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 24px;
+}
+.stage-actions .button { min-height: 46px; }
+.stage-link {
+  color: var(--paper);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: .87rem;
+  min-height: 44px;
+  font-weight: 600;
+}
+.stage-link svg, .stage-link:hover { color: var(--lime); }
+
+/* The sector buttons share their state with the car on the route. */
 .lap-hud {
   position: sticky;
-  top: 84px;
+  top: 82px;
   z-index: 2;
   display: flex;
-  gap: 22px;
+  gap: 14px;
   align-items: center;
   justify-content: space-between;
-  padding: 8px 16px;
-  margin: 0 auto -62px;
-  width: min(860px, 94%);
-  height: 62px;
-  background: #111611f7;
-  border: 1px solid #47513f;
+  padding: 10px 18px;
+  margin: 0 auto -68px;
+  width: min(900px, 94%);
+  height: 68px;
+  background: linear-gradient(110deg, #293027 0, #151b18 33%, #101514 80%);
+  border: 1px solid #465448;
+  border-radius: 8px;
   font: 600 12px var(--mono);
-  box-shadow: 0 8px 30px #0005;
+  box-shadow: 0 12px 32px #0008;
 }
-.lap-count,
-.autopilot,
-.lap-controls {
+.lap-count, .autopilot, .lap-controls {
   display: flex;
   align-items: center;
 }
 .lap-count {
   text-transform: uppercase;
   color: var(--muted);
+  white-space: nowrap;
 }
 .lap-count strong {
-  font: italic 800 32px var(--display);
+  font: italic 800 36px/1 var(--display);
   color: var(--lime);
-  margin-right: 4px;
+  margin-right: 5px;
 }
 .lap-count span {
+  padding-left: 14px;
+  border-left: 1px solid #4b5c50;
   margin-left: 14px;
   color: var(--paper);
-  min-width: 102px;
+  min-width: 119px;
+  letter-spacing: .07em;
 }
+.lap-controls { flex: 1; max-width: 410px; gap: 3px; }
 .lap-hud button {
+  position: relative;
+  isolation: isolate;
   border: 0;
   background: transparent;
-  color: var(--muted);
-  min-height: 38px;
+  color: #c7d2c9;
+  min-height: 40px;
   padding: 0 12px;
 }
+.lap-controls button { flex: 1; padding: 0; }
+.lap-controls button::before {
+  content: "";
+  position: absolute;
+  inset: 2px 1px;
+  transform: skewX(-14deg);
+  background: #2b332e;
+  z-index: -1;
+  transition: background .18s;
+}
+.lap-controls button[data-complete="true"] { color: var(--lime); }
+.lap-controls button[data-complete="true"]::before { background: #333f20; }
+.lap-controls button:hover::before { background: #485543; }
+.lap-controls button[aria-current]::before { background: var(--lime); }
+.lap-controls button[aria-current] { color: var(--ink); }
 .lap-hud .autopilot {
   gap: 8px;
   color: var(--lime);
-  border: 1px solid var(--line);
+  border: 1px solid #525e46;
+  border-radius: 4px;
+  white-space: nowrap;
 }
-.lap-hud button:hover,
-.lap-hud button[aria-current] {
-  background: var(--lime);
-  color: var(--ink);
-}
+.autopilot svg { fill: currentColor; }
+.lap-hud .autopilot:hover { color: var(--ink); background: var(--lime); }
+.lap-hud .track-line { inset: auto 8px 0; height: 2px; }
+
 @media (max-width: 850px) {
-  .lap-count span {
-    display: none;
-  }
-  .lap-hud {
-    gap: 6px;
-  }
+  .lap-count span { display: none; }
 }
 @media (max-width: 760px) {
-  .road-trip article {
-    min-height: max(520px, 78svh);
-  }
-  .road-trip .stage-story {
-    width: calc(100% - 146px);
-    min-width: 134px;
-  }
-  .road-trip article:nth-of-type(even) .stage-story {
-    margin-left: 0;
-  }
-  .road-trip .stage-story h3 {
-    font-size: clamp(2rem, 8vw, 3.3rem);
-  }
-  .road-trip .stage-story p {
-    font-size: 0.91rem;
-  }
-  .road-trip .eyebrow {
-    font-size: 0.6rem;
-  }
-  .lap-hud {
-    top: 74px;
-    padding: 5px 8px;
-    font-size: 11px;
-  }
-  .lap-hud button {
-    padding: 0 7px;
-  }
-  .road-trip .button {
-    font-size: 0.77rem;
-    padding: 0 9px;
-  }
+  .road-trip { --hud: 148px; }
+  .sector-marker { display: none; }
+  .road-trip article { min-height: max(505px, 72svh); padding-block: 70px; }
+  .road-trip .stage-story { width: calc(100% - 139px * var(--lane)); }
+  .road-trip article:nth-of-type(even) .stage-story { margin-left: 0; }
+  .road-trip .stage-story h3 { font-size: clamp(2.15rem, 10vw, 3.65rem); margin-block: 18px; }
+  .road-trip .stage-story p { font-size: .92rem; }
+  .stage-story .eyebrow { gap: 7px; font-size: .63rem; letter-spacing: .075em; }
+  .lap-hud { top: 73px; padding: 5px 12px; font-size: 11px; gap: 12px; }
+  .lap-hud .autopilot { padding: 0 8px; }
+  .stage-actions { margin-top: 18px; gap: 2px 16px; }
+  .stage-actions .button { font-size: .82rem; padding: 0 12px; }
+  .stage-link { font-size: .81rem; }
 }
-@media (max-width: 520px) {
-  .lap-hud {
-    flex-wrap: wrap;
-    height: 86px;
-    margin-bottom: -86px;
-    gap: 0;
-  }
-  .lap-controls {
-    order: 3;
-    justify-content: space-around;
-    width: 100%;
-  }
-  .lap-controls button {
-    flex: 1;
-    min-height: 33px;
-  }
-  .lap-count span {
-    display: inline;
-    min-width: 0;
-    margin-left: 7px;
-  }
+@media (max-width: 540px) {
+  .road-trip { --hud: 178px; }
+  .lap-hud { flex-wrap: wrap; height: 98px; margin-bottom: -98px; gap: 0; }
+  .lap-controls { order: 3; flex-basis: 100%; max-width: none; }
+  .lap-count span { display: inline; min-width: 0; margin-left: 8px; padding-left: 8px; }
+  .lap-count strong { font-size: 28px; }
+  .stage-story .eyebrow::after { display: none; }
+}
+@media (max-width: 374px) {
+  .lap-hud { padding-inline: 9px; font-size: 10px; }
+  .stage-story .eyebrow { font-size: .58rem; }
+  .stage-actions .button { font-size: .77rem; padding-inline: 8px; }
+}
+@media (max-height: 540px) {
+  .road-trip { --hud: 130px; }
+  .lap-hud { top: 72px; height: 48px; margin-bottom: -48px; padding-block: 2px; flex-wrap: nowrap; }
+  .lap-count { display: none; }
+  .lap-controls { flex-basis: auto; max-width: none; order: 0; }
+  .lap-hud .autopilot { margin-left: 10px; }
+}
+@media (max-height: 540px) and (max-width: 420px) {
+  .lap-hud .autopilot { font-size: 0; gap: 0; padding-inline: 12px; }
 }
 .sr-title {
   position: absolute;
@@ -162,16 +208,4 @@
   height: 1px;
   clip-path: inset(50%);
   overflow: hidden;
-}
-@media (max-width: 375px) {
-  .road-trip .stage-story {
-    width: calc(100% - 148px);
-  }
-  .road-trip .stage-story h3 {
-    font-size: 1.85rem;
-  }
-  .road-trip .button {
-    font-size: 0.73rem;
-    padding: 0 6px;
-  }
 }
