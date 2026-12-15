@@ -811,6 +811,8 @@ type TaskFilter = {
   title?: string; minimum?: number; dueBefore?: number; dueAfter?: number; sort?: "reward" | "deadline";
 };
 
+const panelVoteMethods = "('CommitPanelVote','RevealPanelVote')";
+
 export async function taskPage(scope: string, options: TaskFilter = {}) {
   const where = ["t.scope=?"];
   const bindings: Value[] = [scope];
@@ -839,12 +841,15 @@ export async function taskPage(scope: string, options: TaskFilter = {}) {
   }
   if (options.viewer) {
     const viewer = options.viewer;
+    const panelSize = dialect === "postgres" ? "CAST(t.body::jsonb->>'panelSize' AS INTEGER)" : "json_extract(t.body,'$.panelSize')";
     const review = `(t.signer=? OR EXISTS(SELECT 1 FROM receipts r WHERE r.scope=t.scope AND r.task=t.id AND r.method='RecordHold' AND r.signer=?)
+        OR (${panelSize}>0 AND EXISTS(SELECT 1 FROM revision_receipts r WHERE r.scope=t.scope AND r.task=t.id
+          AND r.method IN ${panelVoteMethods} AND r.signer=? AND r.signer<>t.poster AND r.signer<>t.worker))
         OR EXISTS(SELECT 1 FROM notes n WHERE n.scope=t.scope AND n.task=t.id AND n.signer=?))`;
     if (options.role === "Posted") filter("t.poster=?", viewer);
     else if (options.role === "Worked") filter("t.worker=?", viewer);
-    else if (options.role === "Reviewed") filter(review, viewer, viewer, viewer);
-    else filter("(t.poster=? OR t.worker=? OR " + review + ")", viewer, viewer, viewer, viewer, viewer);
+    else if (options.role === "Reviewed") filter(review, viewer, viewer, viewer, viewer);
+    else filter("(t.poster=? OR t.worker=? OR " + review + ")", viewer, viewer, viewer, viewer, viewer, viewer);
   }
   if (options.search) {
     const search = options.search;
@@ -872,8 +877,10 @@ export async function taskPage(scope: string, options: TaskFilter = {}) {
 
 export async function receiptsForTasks(scope: string, ids: string[]) {
   if (!ids.length) return [];
-  return rows<Receipt>(`SELECT task,method,hash,height,time,signer,commitment FROM receipts
-    WHERE scope=? AND task IN (${ids.map(() => "?").join(",")}) ORDER BY height,method`, scope, ...ids);
+  const where = `scope=? AND task IN (${ids.map(() => "?").join(",")})`;
+  return rows<Receipt>(`SELECT task,method,hash,height,time,signer,commitment FROM receipts WHERE ${where}
+    UNION ALL SELECT task,method,hash,height,time,signer,commitment FROM revision_receipts
+    WHERE ${where} AND method IN ${panelVoteMethods} ORDER BY height,method`, scope, ...ids, scope, ...ids);
 }
 
 export async function snapshotProgress(scope: string) {

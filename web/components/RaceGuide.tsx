@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowDown, ArrowUpRight, Pause, Play } from "lucide-react";
 import { LaunchGrid, type DriveMode } from "./LaunchGrid";
+import { scopedHref } from "@/lib/public-demo";
 
 const stages = [
   [
@@ -550,7 +551,7 @@ function Track({ prefix, payout, mode, setMode }: TrackProps) {
                     {i === 0 ? "Start the circuit" : "Next sector"} <ArrowDown size={15} aria-hidden />
                   </button>
                 )}
-                <Link className="stage-link" href={path ? prefix + path : payout}>
+                <Link className="stage-link" href={path ? scopedHref(prefix, path) : payout}>
                   {label} <ArrowUpRight size={15} aria-hidden />
                 </Link>
               </div>

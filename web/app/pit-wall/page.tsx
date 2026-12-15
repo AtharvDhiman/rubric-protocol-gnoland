@@ -1,6 +1,7 @@
 "use client";
 
 import { useRealmPaths } from "@/lib/use-realm-paths";
+import { scopedHref } from "@/lib/public-demo";
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { DashboardHeader } from "@/components/DashboardHeader";
@@ -350,7 +351,7 @@ export default function PitWall() {
               )}
             </>
           )}
-          <Link href={prefix + "/proof"}>Browse public proofs</Link>
+          <Link href={scopedHref(prefix, "/proof")}>Browse public proofs</Link>
         </section>
 
         <section className="panel form">

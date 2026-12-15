@@ -11,7 +11,7 @@ import { hashPattern, idPattern } from "@/lib/circuit";
 import { sha256Bytes, stableStringify, toHex } from "@/lib/hash";
 import type { PortableArchive } from "@/lib/server/replication";
 import type { OcrResult } from "@/lib/ocr-browser";
-import { publicRepository } from "@/lib/public-demo";
+import { publicRepository, scopedHref } from "@/lib/public-demo";
 import { requestJson, useWalletWebSession } from "@/lib/wallet-web";
 
 type AvailabilityReport = {
@@ -427,7 +427,7 @@ function EvidenceArchive({ report, wallet, pending }: { report: Manifest | null;
       <p className="muted">{availability.externalReplication.note}</p>
       <a className="button outline" href={url + "&export=1&public=1"} download="rubric-public-archive.json">Export public archive with SHA-256</a>
       {wallet && bounty && <a className="button outline" href={url + "&export=1"} download={`rubric-archive-${task}.json`}>Export permitted records with SHA-256</a>}
-      <small>A digest detects changes to an archive. Use <Link href={prefix + "/proof"}>Proof Explorer</Link> to check a settlement.</small>
+      <small>A digest detects changes to an archive. Use <Link href={scopedHref(prefix, "/proof")}>Proof Explorer</Link> to check a settlement.</small>
     </div>}
     {report && <form key={task + report.sha256} className="form" onSubmit={saveReport}>
       <h3>Save a private manifest</h3>

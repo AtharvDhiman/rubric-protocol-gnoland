@@ -5,7 +5,7 @@ import Link from "next/link";
 import { DashboardHeader } from "@/components/DashboardHeader";
 import { GitHubActivity } from "@/components/GitHubActivity";
 import { VerifierJobs } from "@/components/VerifierJobs";
-import { publicRepository } from "@/lib/public-demo";
+import { publicRepository, scopedHref } from "@/lib/public-demo";
 
 export function DeveloperHub() {
   const { api, prefix, circuitApi, v24, v25 } = useRealmPaths();
@@ -29,7 +29,7 @@ export function DeveloperHub() {
             <li><Link href={api + "/agents/jobs"}>Agent scheduler, task matches &amp; executions</Link></li>
             <li><Link href={api + "/podium"}>Contributor rankings (reputation-v2)</Link></li>
             <li><Link href={api + "/metrics?days=7"}>5-pillar verification &amp; protocol telemetry</Link></li>
-            <li><Link href={prefix + "/proof"}>Find and independently check exported proofs</Link></li>
+            <li><Link href={scopedHref(prefix, "/proof")}>Find and independently check exported proofs</Link></li>
           </ul>
           <a href={publicRepository + "/blob/main/API.md"}>Read full API reference</a>
         </section>

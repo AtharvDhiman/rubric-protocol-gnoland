@@ -6,6 +6,7 @@ import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { DashboardHeader } from "@/components/DashboardHeader";
+import { useCreationPrefix } from "@/components/BountyDestination";
 import { WorkbenchActivity } from "@/components/WorkbenchActivity";
 import { DraftVersions } from "@/components/DraftVersions";
 import { PrivateDraftReview } from "@/components/PrivateDraftReview";
@@ -15,6 +16,7 @@ import { auditDraft, rubricQuality, suggestCriteria, workbenchDraftKey } from "@
 
 export default function Workbench() {
   const { circuitApi, prefix, v24, v25 } = useRealmPaths();
+  const creationPrefix = useCreationPrefix(prefix);
   const router = useRouter();
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState<typeof categories[number]>("Code");
@@ -207,12 +209,13 @@ export default function Workbench() {
           const parsed = parseRubric(rubric);
           if (!parsed) return;
           try {
-            sessionStorage.setItem(workbenchDraftKey + prefix, JSON.stringify(parsed));
-            router.push(prefix + "/circuit?view=create");
+            sessionStorage.setItem(workbenchDraftKey + creationPrefix, JSON.stringify(parsed));
+            router.push(creationPrefix + "/circuit?view=create");
           } catch {
             setMessage("Draft transfer is unavailable in this browser. You can copy the criteria into the create form.");
           }
         }}>Review in bounty form</button>
+        {creationPrefix !== prefix && <p>New drafts open on Onyx V25. Select Load workbench draft there to review your criteria.</p>}
         <p role="status">{message}</p>
       </section>
       <section className="panel form">

@@ -20,6 +20,7 @@ const nextConfig: NextConfig = {
     "/v24/proof": ["./public/proofs/onyx-v25-panel.json"],
     "/v25/proof": ["./public/proofs/onyx-v25-panel.json"],
     "/api/v25/proof": ["./public/proofs/onyx-v25-panel.json"],
+    "/api/v25/proof-badge": ["./public/proofs/onyx-v25-panel.json"],
     "/api/circuit": ["./.rubric-tools/gnokey"],
     "/api/v24/circuit": ["./.rubric-tools/gnokey"],
     "/api/v25/circuit": ["./.rubric-tools/gnokey"],

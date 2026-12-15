@@ -1,6 +1,10 @@
 import { ImageResponse } from "next/og";
 import { idPattern } from "@/lib/circuit";
 import { verifyChainReference } from "@/lib/proof";
+import { onyxV25PanelId } from "@/lib/onyx-v25-panel";
+import { isV25Realm } from "@/lib/realm-release";
+import { readPanelArchive } from "@/lib/server/onyx-v25-archive";
+import { network } from "@/lib/server/realm-context";
 import { chainProof, proofReference } from "@/lib/server/proof";
 import { throttle } from "@/lib/server/request-policy";
 
@@ -16,9 +20,13 @@ export async function GET(request: Request) {
   if (!idPattern.test(id)) return error(400, "A valid bounty ID is required.");
   let chainId: string;
   try {
-    const bundle = await chainProof(id);
+    // The first V25 payout predates the hosted evidence store. The archive
+    // supplies its evidence and transaction hashes, never the chain verdict.
+    const archived = id === onyxV25PanelId && isV25Realm(network());
+    const bundle = archived ? (await readPanelArchive())?.bundle : await chainProof(id);
+    if (archived && !bundle) return error(503, "V25 archive unavailable.");
     if (!bundle || bundle.task.status !== "SETTLED") return error(404, "A paid bounty proof is required.");
-    const reference = await proofReference(id);
+    const reference = await proofReference(id, archived ? bundle.receipts : undefined);
     if (!reference || !verifyChainReference(bundle, reference).verified)
       return error(409, "A complete confirmed chain reference is required.");
     chainId = bundle.network.chainId;

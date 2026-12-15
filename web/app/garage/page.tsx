@@ -1,6 +1,8 @@
 "use client";
 
 import { useRealmPaths } from "@/lib/use-realm-paths";
+import { scopedHref } from "@/lib/public-demo";
+import { useCreationPrefix } from "@/components/BountyDestination";
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { DashboardHeader } from "@/components/DashboardHeader";
@@ -26,6 +28,7 @@ type SchedulerState = {
 
 export default function Garage() {
   const { api, prefix } = useRealmPaths();
+  const creationPrefix = useCreationPrefix(prefix);
   const session = useWalletWebSession();
   const { wallet } = session;
   const [mine, setMine] = useState<{ wallet: string; profile: AgentListing | null } | null>(null);
@@ -379,8 +382,8 @@ export default function Garage() {
           !schedulerError && (scheduler ? <div className={styles.links}>
             <p>No indexed bounties are open. Fund a task to make it available, or inspect an existing proof.</p>
             <div className="actions">
-              <Link href={prefix + "/circuit?view=create"}>New bounty ↗</Link>
-              <Link href={prefix + "/proof"}>Proof Explorer ↗</Link>
+              <Link href={creationPrefix + "/circuit?view=create"}>New bounty ↗</Link>
+              <Link href={scopedHref(prefix, "/proof")}>Proof Explorer ↗</Link>
             </div>
           </div> : <p className="muted">Loading open bounties…</p>)
         )}

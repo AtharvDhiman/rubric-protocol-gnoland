@@ -23,7 +23,7 @@ import {
 import { recordProviderTelemetry } from "./storage-ops";
 import { capture } from "./receipts";
 import { verifierResources } from "./realm-context";
-import { dailyLimit, hashPattern, idPattern, matchesRubric, matchesSubmission, parseRubric, parseSubmission,
+import { dailyLimit, hashPattern, idPattern, legacyPanelCommitSeconds, matchesRubric, matchesSubmission, parseRubric, parseSubmission,
   type RealmConfig, type Task } from "../circuit";
 import { hashVerdictHex } from "../hash";
 import { reviewHoldHash } from "../review";
@@ -99,8 +99,13 @@ function eligibleVerifier(task: Task, verifier: string) {
 }
 
 function needsReviewTime(task: Task, config: RealmConfig, now: number) {
-  return task.challenge && (!config.challengeWindow ||
-    now + config.challengeWindow * (task.panelSize ? 2 : 1) + 120 >= task.deadline + config.grace);
+  if (!task.challenge) return false;
+  if (!config.challengeWindow) return true;
+  // Match fitsChallengeWindow in the realm. A dispute may open at the end
+  // of the challenge window, so reserve both the commit and reveal phases.
+  const minPanelReveal = 12 * 60 * 60;
+  const panelTime = task.panelSize ? (config.panelCommitSeconds ?? legacyPanelCommitSeconds) + minPanelReveal : 0;
+  return now + config.challengeWindow + panelTime + 120 >= task.deadline + config.grace;
 }
 
 function confirmed(task: Task, pending: Settlement) {

@@ -67,6 +67,28 @@ beforeEach(() => {
 afterAll(() => vi.unstubAllEnvs());
 
 describe("Settlement queue with an in-memory database and isolated signer", () => {
+  it.each([
+    [300, 40 * 3600, "RecordVerdict"],
+    [undefined, 40 * 3600, "RecordHold"],
+    [43200, 48 * 3600 + 120, "RecordHold"],
+    [undefined, 48 * 3600 + 121, "RecordVerdict"],
+    [300, 36 * 3600 + 300 + 120, "RecordHold"],
+    [300, 36 * 3600 + 300 + 121, "RecordVerdict"],
+  ] as const)("reserves challenge, %s-second commits, reveal and signing time with %s seconds left", async (commit, left, expected) => {
+    const task = await fixture(exact, "RELEASE " + left + " " + commit);
+    task.challenge = true;
+    task.panelSize = 3;
+    const grace = 7 * 86400;
+    vi.mocked(getSettings).mockResolvedValue({
+      admin: wallet("e"), feeRecipient: wallet("f"), verifier, maxBounty: 200, feeBps: 200, paused: false,
+      grace, challengeWindow: 86400, panelCommitSeconds: commit,
+    });
+    vi.mocked(chainTime).mockResolvedValue(task.deadline + grace - left);
+    await verify(task.id);
+    expect(signSettlement).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(signSettlement).mock.calls[0][1].method).toBe(expected);
+  });
+
   it.each(["HELD", "SETTLED", "REFUNDED"] as const)("keeps republished %s evidence out of the verifier queue", async status => {
     const task = await fixture();
     const replayKey = key + "/replay";

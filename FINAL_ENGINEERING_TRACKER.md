@@ -1,5 +1,15 @@
 # Rubric Protocol — Final Engineering Completion & Production Upgrade Tracker
 
+## 15 December 2026 (IST) / V25 cutover recheck
+
+- [x] Compare the deployed V25 source with the current realm and V24 with its original release. Verify the three operator and deposit transactions with `npm run verify:onyx -- --release`. Read all eight receipts for the earlier V25 panel payout, including the 98,000 ugnot worker payment and 2,000 ugnot fee.
+- [x] Fix the archived V25 payout badge. Require a fresh chain reference before rendering the PNG. Test missing transfers, archive isolation and the 320 × 68 image in the browser.
+- [x] Route new Workbench drafts and creation links to V25 while keeping old work in its original realm. Send proof searches to the live explorer. Test the transition with funding paused.
+- [x] Use the realm's commit duration for late verdicts, retain the 12-hour minimum reveal opportunity and test the signing margin on both versions. Include authenticated panel members' own votes in My Activity and show the decisive transaction only once.
+- [x] Keep V25 scheduled recovery available when the original realm reports an outage. Test the chain and realm checks, partial outcomes and receipt checkpoints.
+- [x] Pass 508 web tests with live Gemini enabled, 26 Python tests and three deployment checks. Two earlier live test runs each encountered one provider failure. The complete rerun passed without skipping any tests.
+- [ ] The two V24 panel commitments still need authorized reveals. This recheck made no wallet transactions, changed no grants and did not start another bounty.
+
 ## 15 December 2026 (IST) / Onyx V25 funding
 
 - [x] Match V24's verifier and fee recipient at block 1,879,658. Open V25 at 1,879,766. Verify the staged production build and public funding checks before pausing V24 deposits at 1,879,796. [Admin receipts](README.md#verified-onyx-testnet-transactions)

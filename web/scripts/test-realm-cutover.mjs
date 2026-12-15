@@ -98,6 +98,18 @@ try {
   for (const [prefix, id] of historical) {
     await checkFunding(prefix);
     await checkProof(prefix, id, () => visit(prefix + "/proof/" + id));
+    await visit(prefix + "/workbench");
+    const title = "Draft from " + (prefix || "V1") + " Workbench";
+    const clauses = "Include the install command for the project.\nDocument the expected output of the install command.";
+    await page.getByLabel("Task title").fill(title);
+    await page.getByLabel("Editable criteria, one per line").fill(clauses);
+    await button("Review in bounty form").click();
+    await page.waitForURL(site + "/v25/circuit?view=create");
+    await button("Load workbench draft").click();
+    await page.getByText(/Draft loaded\. Review the criteria/).waitFor();
+    assert.equal(await page.getByLabel("Task title").inputValue(), title);
+    assert.equal(await page.getByLabel("Acceptance criteria", { exact: true }).inputValue(), clauses);
+    console.log("PASS", prefix + "/workbench", "transferred draft to V25");
   }
   await checkFunding("/v25");
   for (const [prefix, id, seconds] of [["/v24", longPanel, 43200], ["/v25", fastPanel, 300]]) {
@@ -115,7 +127,13 @@ try {
     }
     console.log("PASS", prefix + "/workflows", "panel", seconds, "seconds");
   }
-  await visit("/v25/proof");
+  await visit("/v25/developers");
+  const lookup = link("Find and independently check exported proofs");
+  assert.equal(await lookup.getAttribute("href"), "/v25/proof?search=");
+  await readWhile("/api/v25/proof", () => lookup.click());
+  await page.getByRole("searchbox").waitFor();
+  await page.getByRole("link", { name: /View panel payout/i }).click();
+  await page.waitForURL(site + "/v25/proof");
   await byRole("region", "Five-minute vote timeline").waitFor();
   await page.getByText("Archived proof · chain check available", { exact: true }).waitFor();
   const explorer = page.locator(".proof-explorer").getByRole("link", { name: "Proof Explorer", exact: true });
@@ -138,6 +156,12 @@ try {
   assert.equal(proof.task.id, fastPanel);
   assert.equal(proof.task.status, "SETTLED");
   assert.equal(proof.panel.commitSeconds, 300);
+  const badge = await page.request.get("/api/v25/proof-badge?id=" + fastPanel);
+  assert.equal(badge.status(), 200, "The archived V25 payout needs a confirmed badge");
+  assert.match(badge.headers()["content-type"], /^image\/png/);
+  const png = await badge.body();
+  assert.equal(png.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
+  assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [320, 68]);
   const archive = page.locator("article.proof-certificate");
   await archive.getByText("Wallets, bounty ID and realm").click();
   await archive.getByText(proof.task.id, { exact: true }).first().waitFor();

@@ -14,6 +14,8 @@ Rubric seals the acceptance criteria for a bounty and locks its GNOT in a Gno.la
 | [1,879,766](https://rpc.onyx.testnets.gno.land/tx?hash=0x7bda9a91904c05aaa6ff68347e85a82af2f28bdda237654eeb3a18fe3937c544) | V25 opened with a 0.1 test GNOT limit per bounty. |
 | [1,879,796](https://rpc.onyx.testnets.gno.land/tx?hash=0x088ae1c73af9ce5645df684d3048e1059addc39f8ec3ec5ab3e510ff984c11c7) | V24 stopped accepting new deposits. Its existing escrow remains in V24. |
 
+Run `npm run verify:onyx -- --release` from `web/` to check all three transactions against the Onyx RPC. The check reads the confirmed calls, their arguments, the admin address and the block heights without signing anything.
+
 The [live circuit](https://rubric-protocol-gnoland.vercel.app/v25/circuit?view=create) checks the verifier, its gas reserve and the on-chain terms before funding. A V25 panel has five minutes to commit after a dispute opens. Reveals follow that window. Panel members need active reviewer grants on that version. The release did not reinstate temporary QA reviewers.
 
 **15 December 2026 · [V25 five-minute panel payout](https://rubric-protocol-gnoland.vercel.app/v25/proof)**

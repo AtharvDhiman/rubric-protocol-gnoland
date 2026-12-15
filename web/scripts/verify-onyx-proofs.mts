@@ -65,9 +65,28 @@ function message(bytes: Buffer, type: string, ...fields: Buffer[]) {
   assert.equal(bytes[expected.length], 0x12, "Expected the fee after one message");
 }
 
-function call(bytes: Buffer, realm: string, signer: string, method: string, args: string[], amount = 0) {
+function call(bytes: Buffer, realm: string, signer: string, method: string, args: string[], amount = 0, maxDeposit = 5_000_000) {
   message(bytes, "/vm.m_call", field(1, signer), ...(amount ? [field(2, amount + "ugnot")] : []),
-    field(3, "5000000ugnot"), field(4, realm), field(5, method), ...args.map(arg => field(6, arg)));
+    field(3, maxDeposit + "ugnot"), field(4, realm), field(5, method), ...args.map(arg => field(6, arg)));
+}
+
+// Check the actual admin calls, not just the final state. All three messages
+// used a smaller storage limit than the earlier V24 deployment transactions.
+async function verifyRelease() {
+  const changes = [
+    { realm: onyxV25Realm, method: "SetOperators", args: [verifier, admin],
+      height: 1879658, hash: "75f861e78bf52ecb62d82d92d91d2b139802abd14b977fbdaaf451144dd6d86d" },
+    { realm: onyxV25Realm, method: "SetLimits", args: ["100000", "false"],
+      height: 1879766, hash: "7bda9a91904c05aaa6ff68347e85a82af2f28bdda237654eeb3a18fe3937c544" },
+    { realm: onyxV24Realm, method: "SetLimits", args: ["100000", "true"],
+      height: 1879796, hash: "088ae1c73af9ce5645df684d3048e1059addc39f8ec3ec5ab3e510ff984c11c7" },
+  ];
+  for (const change of changes) {
+    const { bytes, payments } = await transaction(change);
+    call(bytes, change.realm, admin, change.method, change.args, 0, 100_000);
+    assert.deepEqual(payments, []);
+    console.log("PASS", change.height, change.realm, change.method, change.args, change.hash);
+  }
 }
 
 function payment(from: string, to: string, amount: number) {
@@ -223,7 +242,9 @@ async function verifyTimedPanel(v25: boolean) {
   }
 }
 
-if (process.argv.includes("--panel") || process.argv.includes("--panel-v25")) {
+if (process.argv.includes("--release")) {
+  await verifyRelease();
+} else if (process.argv.includes("--panel") || process.argv.includes("--panel-v25")) {
   await verifyTimedPanel(process.argv.includes("--panel-v25"));
 } else if (process.argv.includes("--refresh-workflows")) {
   await refreshWorkflows(transaction);

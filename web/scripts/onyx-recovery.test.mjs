@@ -6,6 +6,8 @@ const endpoint = "https://rubric-protocol-gnoland.vercel.app/api/circuit";
 const health = {
   network: "onyx-1", realm: "gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit", callable: true,
 };
+const v25HealthUrl = "https://rubric-protocol-gnoland.vercel.app/api/v25/circuit/health";
+const v25Health = { ...health, realm: health.realm + "/v25" };
 const secret = "scheduler-test-only".repeat(2);
 const index = remaining => ({ indexed: true, index: { remaining } });
 const checkpoint = (v1, v24) => ({ ...index(v1), v24: index(v24) });
@@ -42,12 +44,70 @@ describe("hosted recovery", () => {
   it("retries a temporary preflight failure once and leaves an unavailable realm untouched", async () => {
     vi.stubEnv("RUN_VERIFIER", "true");
     fetchStub.mockReset().mockRejectedValueOnce(new Error("timeout"))
-      .mockResolvedValueOnce(Response.json({ ...health, callable: false }));
+      .mockResolvedValueOnce(Response.json({ ...health, callable: false }))
+      .mockResolvedValueOnce(Response.json({ ...v25Health, callable: false }));
     const task = recoverOnyx();
     await vi.runAllTimersAsync();
     await task;
-    expect(urls()).toEqual([endpoint + "/health", endpoint + "/health"]);
+    expect(urls()).toEqual([endpoint + "/health", endpoint + "/health", v25HealthUrl]);
     expect(console.warn).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([404, 503])("skips work when V1 is inactive and V25 is unavailable (%i)", async status => {
+    fetchStub.mockReset().mockResolvedValueOnce(Response.json({ ...health, callable: false }))
+      .mockResolvedValueOnce(new Response(null, { status }));
+    await recoverOnyx();
+    expect(urls()).toEqual([endpoint + "/health", v25HealthUrl]);
+    expect(fetchStub.mock.calls.every(([, init]) => !init.headers.authorization)).toBe(true);
+  });
+
+  it("checks the exact V25 network and realm before calling the shared scheduler", async () => {
+    for (const state of [{ network: "gnoland-1" }, { realm: health.realm }, { realm: health.realm + "/v24" }]) {
+      fetchStub.mockReset().mockResolvedValueOnce(Response.json({ ...health, callable: false }))
+        .mockResolvedValueOnce(Response.json({ ...v25Health, ...state }));
+      await expect(recoverOnyx()).rejects.toThrow("Unexpected production realm.");
+      expect(urls()).toEqual([endpoint + "/health", v25HealthUrl]);
+      expect(fetchStub.mock.calls.every(([, init]) => !init.headers.authorization)).toBe(true);
+    }
+  });
+
+  it("recovers V25 and V24 during a V1 outage, including a mixed 503 response", async () => {
+    vi.stubEnv("RUN_VERIFIER", "true");
+    const partial = v25 => Response.json({ error: "Monitor unavailable.", v24: index(10),
+      v25: { results: [], ...v25 } }, { status: 503 });
+    fetchStub.mockReset().mockResolvedValueOnce(Response.json({ ...health, callable: false }))
+      .mockResolvedValueOnce(Response.json({ ...v25Health, fundingError: "New funding paused" }))
+      .mockResolvedValueOnce(partial(index(1200)))
+      .mockResolvedValueOnce(partial({ indexed: false, index: null }))
+      .mockResolvedValueOnce(Response.json({ ...checkpoint(0, 51), v25: index(0) }))
+      .mockResolvedValueOnce(partial(index(50)));
+    await recoverOnyx();
+    expect(urls()).toEqual([endpoint + "/health", v25HealthUrl, endpoint + "/monitor?work=index",
+      endpoint + "/monitor?work=verify", endpoint + "/monitor?work=index", endpoint + "/monitor?work=index"]);
+    for (const [url, init] of fetchStub.mock.calls) {
+      expect(init.redirect).toBe("error");
+      expect(init.headers.authorization).toBe(url.endsWith("/health") ? undefined : "Bearer " + secret);
+    }
+    expect(console.warn).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps V25 failures visible while V1 is inactive and never retries verification", async () => {
+    vi.stubEnv("RUN_VERIFIER", "true");
+    fetchStub.mockReset().mockResolvedValueOnce(Response.json({ ...health, callable: false }))
+      .mockResolvedValueOnce(Response.json(v25Health))
+      .mockResolvedValueOnce(Response.json({ ...index(0), v25: index(0) }))
+      .mockResolvedValueOnce(Response.json({ error: secret, v25: { error: secret } }, { status: 503 }));
+    await expect(recoverOnyx()).rejects.toThrow("A scheduled workload failed.");
+    expect(urls().filter(url => url.endsWith("work=verify"))).toHaveLength(1);
+    expect(JSON.stringify([console.log.mock.calls, console.warn.mock.calls])).not.toContain(secret);
+  });
+
+  it("refuses a missing V25 index checkpoint after preflighting a callable V25", async () => {
+    fetchStub.mockReset().mockResolvedValueOnce(Response.json({ ...health, callable: false }))
+      .mockResolvedValueOnce(Response.json(v25Health))
+      .mockResolvedValueOnce(Response.json(checkpoint(0, 0)));
+    await expect(recoverOnyx()).rejects.toThrow("A scheduled workload failed.");
+    expect(indexCalls()).toBe(1);
   });
 
   it("checks both realms until each is within 50 blocks and carries no token on health checks", async () => {

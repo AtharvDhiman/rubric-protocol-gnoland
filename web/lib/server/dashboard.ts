@@ -18,8 +18,8 @@ export function selectTasks(
   const category = params.get("category");
   const status = params.get("status");
   const role = params.get("role");
-  const held = new Set(events.filter((r) => r.method === "RecordHold" && r.signer === viewer).map((r) => r.task));
-  for (const note of notes) held.add(note.task);
+  const reviewed = new Set(events.filter((r) => r.method === "RecordHold" && r.signer === viewer).map((r) => r.task));
+  for (const note of notes) reviewed.add(note.task);
   const activity = new Map<string, { label: string; time: number; hash?: string }[]>();
   function add(task: string, label: string, time: number, hash?: string) {
     const rows = activity.get(task) ?? [];
@@ -28,12 +28,22 @@ export function selectTasks(
   }
   if (mine && viewer) {
     const byID = new Map(tasks.map((t) => [t.id, t]));
+    const verdicts = new Map(events.filter(r => r.method === "RecordVerdict").map(r => [r.task, r.hash]));
     for (const r of events) {
       const task = byID.get(r.task);
       if (!task) continue;
       if (r.method === "Seal" && task.poster === viewer) add(r.task, "Funded", r.time, r.hash);
       if (r.method === "SubmitWork" && task.worker === viewer) add(r.task, "Work submitted", r.time, r.hash);
       if (r.method === "RecordHold" && r.signer === viewer) add(r.task, "Placed on hold", r.time, r.hash);
+      if (task.panelSize && r.signer === viewer && viewer !== task.poster && viewer !== task.worker &&
+          (r.method === "CommitPanelVote" || r.method === "RevealPanelVote")) {
+        reviewed.add(r.task);
+        // The deciding reveal emits RecordVerdict in the same transaction.
+        // Keep its existing signed verdict entry instead of showing it twice.
+        if (r.method === "CommitPanelVote") add(r.task, "Committed panel vote", r.time, r.hash);
+        else if (task.signer !== viewer || verdicts.get(r.task) !== r.hash)
+          add(r.task, "Revealed panel vote", r.time, r.hash);
+      }
       if (r.method === "ProposeVerdict" && r.signer === viewer) add(r.task, "Proposed verdict", r.time, r.hash);
       if (r.method === "OpenDispute" && r.signer === viewer) add(r.task, "Challenged verdict", r.time, r.hash);
       if (r.method === "RecordVerdict" && task.signer === viewer) add(r.task, "Signed verdict", r.time, r.hash);
@@ -50,7 +60,7 @@ export function selectTasks(
     const roles = [
       t.poster === viewer && "Posted",
       t.worker === viewer && "Worked",
-      (t.signer === viewer || held.has(t.id)) && "Reviewed",
+      (t.signer === viewer || reviewed.has(t.id)) && "Reviewed",
     ];
     return role ? roles.includes(role) : roles.some(Boolean);
   });

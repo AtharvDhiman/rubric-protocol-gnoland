@@ -7,6 +7,7 @@ import { getPassport } from "@/lib/server/passport";
 
 import { inOnyxV24, inOnyxV25 } from "@/lib/server/realm-context";
 import { realmPaths } from "@/lib/realm-paths";
+import { scopedHref } from "@/lib/public-demo";
 
 export async function Passport({ params, v24, v25 = false }: { params: Promise<{ wallet: string }>; v24: boolean; v25?: boolean }) {
   const { prefix, api } = realmPaths(v25 ? "/v25" : v24 ? "/v24" : "");
@@ -152,7 +153,7 @@ export async function Passport({ params, v24, v25 = false }: { params: Promise<{
           <p role="status">Wallet activity is unavailable. Retry when the configured realm and index are reachable.</p>
         )}
         <div className="actions">
-          <Link href={prefix + "/proof"}>Search Proof Explorer</Link>
+          <Link href={scopedHref(prefix, "/proof")}>Search Proof Explorer</Link>
           <Link href={prefix + "/podium"}>See contributor rankings</Link>
         </div>
       </section>

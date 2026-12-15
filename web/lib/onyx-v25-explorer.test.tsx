@@ -1,12 +1,15 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET } from "@/app/api/v25/proof/route";
+import { GET as badge } from "@/app/api/v25/proof-badge/route";
+import { GET as oldBadge } from "@/app/api/v24/proof-badge/route";
 import Explorer from "@/app/v25/proof/page";
 import Detail from "@/app/v25/proof/[id]/page";
 import { onyxV25PanelId } from "./onyx-v25-panel";
 import { onyxLegacyRealm, onyxV25Realm } from "./realm-release";
 import { network } from "./server/realm-context";
 import { onyxRPC } from "./server/rpc";
+import { readPanelArchive } from "./server/onyx-v25-archive";
 import * as proofs from "./server/proof";
 
 const taskId = "a".repeat(32);
@@ -67,6 +70,34 @@ describe("V25 proof explorer cutover", () => {
     expect(result.status).toBe(404);
     expect(observed).toEqual({ id: onyxV25PanelId, realm: onyxV25Realm, hints: 9 });
     expect(network().realm).toBe(onyxLegacyRealm);
+  });
+
+  it("uses the archived payout only on V25 and requires a live transfer match for the badge", async () => {
+    vi.stubEnv("NEXT_PUBLIC_RUBRIC_ONYX_RELEASE", "v25");
+    const db = vi.spyOn(proofs, "chainProof").mockResolvedValue(null);
+    const { bundle, payout } = (await readPanelArchive())!;
+    const request = new Request("https://example.org/api/v25/proof-badge?id=" + onyxV25PanelId);
+    let matched = false;
+    const recheck = vi.spyOn(proofs, "proofReference").mockImplementation(async (id, hints) => {
+      expect(network().realm).toBe(onyxV25Realm);
+      expect(id).toBe(onyxV25PanelId);
+      expect(hints).toEqual(bundle.receipts);
+      return {
+        realm: onyxV25Realm, chainId: "onyx-1", block: payout.height, feeBps: bundle.feeBps,
+        task: bundle.task, panel: bundle.panel,
+        receipts: bundle.receipts.map(row => row.method === "RecordVerdict" ? { ...row, transfersMatch: matched } : row),
+      };
+    });
+    expect((await badge(request)).status).toBe(409);
+    matched = true;
+    const response = await badge(request);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Content-Type")).toMatch(/image\/png/);
+    expect(db).not.toHaveBeenCalled();
+    expect((await oldBadge(new Request(request.url.replace("/v25/", "/v24/")))).status).toBe(404);
+    expect((await badge(new Request(request.url.replace(onyxV25PanelId, taskId)))).status).toBe(404);
+    expect(db).toHaveBeenCalledTimes(2);
+    expect(recheck).toHaveBeenCalledTimes(2);
   });
 
   it("scopes live proof lookups and rejects ambiguous IDs and endpoint overrides", async () => {
