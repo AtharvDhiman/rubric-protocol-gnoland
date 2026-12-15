@@ -8,6 +8,7 @@ import {
   Plus, Radio, RefreshCw, Search, SlidersHorizontal, Wallet,
 } from "lucide-react";
 import { BountyDraft } from "./BountyDraft";
+import { linkedTemplate } from "@/lib/templates";
 import { CircuitTools } from "./CircuitTools";
 import { bountyQuote, evidenceRoute, walletQuote } from "@/lib/bounty-preflight";
 import { FundingPreview, ImageCheck, TaskGuidance, WalletCheck } from "./BountyPreflight";
@@ -128,12 +129,16 @@ export function Circuit({ v24 = false }: { v24?: boolean }) {
   const [busy, setBusy] = useState(false);
   // Connecting Adena changes the viewer query, temporarily unmounting the forms.
   // Keep unsent details in memory only, scoped to this circuit and task.
-  const [draft, setDraft] = useState(blankDraft);
+  const [editedDraft, setDraft] = useState<typeof blankDraft | null>(null);
+  const draft = editedDraft ?? (view === "create"
+    ? { ...blankDraft, ...linkedTemplate(params.get("template")) }
+    : blankDraft);
   const [work, setWork] = useState<{id: string; text: string; owner: string} | null>(null);
   const inProgress = useRef(false);
   const [recovery, setRecovery] = useState<Evidence | null>(null);
   const filters = params.toString();
   const query = new URLSearchParams(filters);
+  query.delete("template");
   query.delete("funds");
   query.delete("viewer");
   if (address) query.set("viewer", address);
@@ -425,7 +430,7 @@ export function Circuit({ v24 = false }: { v24?: boolean }) {
         id: newId,
         value: rubric,
       });
-      setDraft(blankDraft);
+      setDraft(null);
       router.push(`${circuitPath}?id=${newId}`);
     });
   };

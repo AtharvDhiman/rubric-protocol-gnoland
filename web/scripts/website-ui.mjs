@@ -58,6 +58,38 @@ for (const width of sizes) {
     await map.getByText(/1,869,834/).waitFor();
     assert.equal(await map.getByRole("link").getAttribute("href"), "/v24/proof/a42395a0b7c94dcd8500fcd9613397c6");
 
+    const practice = page.locator("#lights-out");
+    await page.getByRole("link", { name: /Lights out · Test/ }).click();
+    await practice.getByRole("img", { name: /Formula race car/ }).evaluate(img => img.decode());
+    await snapshot("grid");
+    const phase = name => practice.locator('[data-phase="' + name + '"]').waitFor({ timeout: 10000 });
+    const times = practice.locator("dd");
+    await button("Start practice").click();
+    await button("Launch").click();
+    await phase("early");
+    assert.deepEqual(await times.allTextContents(), ["—", "—"]);
+    await button("Try again").press("Space");
+    await phase("waiting");
+    await page.keyboard.press("Escape");
+    await phase("cancelled");
+    await button("Try again").click();
+    await practice.locator('[data-lit="true"]').nth(4).waitFor();
+    await snapshot("redlights");
+    await phase("go");
+    assert.equal(await practice.locator('[data-lit="true"]').count(), 0);
+    if (mobile) await button("Launch").click();
+    else await page.keyboard.press("Space");
+    await phase("finished");
+    const score = await times.first().innerText();
+    assert.match(score, /^[1-9]\d* ms$/);
+    assert.equal(await times.last().innerText(), score);
+    await page.reload();
+    await practice.getByText(score, { exact: true }).waitFor();
+    assert.deepEqual(await times.allTextContents(), ["—", score]);
+    for (const [name, id] of [["Pit wall report", "pit-wall"], ["Lap timing CSV", "lap-times"], ["Stewards review", "stewards"]]) {
+      assert.equal(await practice.getByRole("link", { name }).getAttribute("href"), "/v24/circuit?view=create&template=" + id);
+    }
+
     const receipts = page.locator("#receipts");
     await receipts.evaluate(e => e.scrollIntoView({ block: "start" }));
     for (const [label, id, block, fee, recipient, amount] of [
@@ -148,7 +180,28 @@ for (const width of sizes) {
     await button("Next event").click();
     await page.getByRole("link", { name: "View evidence", exact: true }).first().click();
     assert.ok(new URL(page.url()).hash.endsWith("-verdict"));
+    await page.keyboard.press("Control+k");
+    await field.fill("lights out");
+    await field.press("Enter");
+    await page.waitForURL(base + "/#lights-out");
+    await practice.getByRole("link", { name: "Lap timing CSV" }).click();
+    const presets = page.getByLabel("Start from a template");
+    await presets.waitFor();
+    assert.equal(await presets.inputValue(), "Lap timing CSV");
+    assert.match(await page.locator("#bounty-criteria").inputValue(), /CSV columns: lap,s1_ms,s2_ms,s3_ms/);
+    assert.equal(await page.locator('input[name="amount"]').inputValue(), "");
+    await presets.selectOption({ label: "Pit wall report" });
+    const title = page.getByLabel("Task title");
+    assert.match(await title.inputValue(), /three-lap stint/);
+    await title.fill("Review my qualifying stint");
+    await presets.selectOption({ label: "Stewards review" });
+    await button("Keep edits").click();
+    assert.equal(await title.inputValue(), "Review my qualifying stint");
+    await presets.selectOption({ label: "Stewards review" });
+    await button("Replace").click();
+    assert.match(await page.locator("#bounty-criteria").inputValue(), /screenshot showing the car/);
+    assert.equal(await button("Seal and fund").isEnabled(), false);
     assert.deepEqual(issues, []);
-    console.log("PASS", width, "receipt comparison, sector keys, home replay, keyboard search, draft selection, panel events, evidence and accessibility");
+    console.log("PASS", width, "race start, stored best, racing templates, receipt comparison, sector keys, home replay, search, draft, panel, evidence, accessibility");
   } finally { await browser.close(); }
 }

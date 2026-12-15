@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { hashRubricHex, hashSubmissionHex } from "../hash";
+import { linkedTemplate } from "../templates";
 import { confirmGnoDeployment, confirmGnoEvent, livePackage, publicSourceDigest, publicStateValue } from "./gno-evidence";
 import { runVerification, securityObservations, verificationPolicy } from "./verification-policy";
 
@@ -16,6 +17,26 @@ const evaluate = (clauses: string[], content: string) =>
   runVerification({ title: "Sealed evidence", clauses }, { content, workerAddress }, { provider: "gemini" });
 
 describe("hybrid evidence policy", () => {
+  it("checks all three sector splits and distinct lap numbers for the timing brief", async () => {
+    const { clauses } = linkedTemplate("lap-times");
+    const rules = clauses.split("\n");
+    const csv = "lap,s1_ms,s2_ms,s3_ms\n1,21000,30000,24500\n2,20100,29000,23900\n3,22100,30800,24600";
+    const valid = await evaluate(rules, csv);
+    expect(valid.outcome).toBe("approved");
+    expect(valid.published.trace?.criteria.every(row => row.adapter === "csv" && row.state === "pass")).toBe(true);
+    for (const invalid of [csv.replace("3,22100", "2,22100"), csv.split("\n").slice(0, 3).join("\n"),
+      csv.replace("21000", "0"), csv.replace("30000", "300001"), csv.replace("24600", "missing")]) {
+      expect((await evaluate(rules, invalid)).outcome).toBe("rejected");
+    }
+  });
+
+  it("keeps the stewards brief in visual review when the submission has only a digest", async () => {
+    const { clauses } = linkedTemplate("stewards");
+    const report = await evaluate(clauses.split("\n"), "Image SHA-256 " + source);
+    expect(report.outcome).toBe("needs_manual_review");
+    expect(report.heldReason).toContain("visual inspection");
+  });
+
   it("binds trace metadata and handles deterministic JSON and CSV outcomes", async () => {
     const clauses = ["JSON field: ready = true", "JSON field: count = 3"];
     const content = '{"ready":true,"count":3}';

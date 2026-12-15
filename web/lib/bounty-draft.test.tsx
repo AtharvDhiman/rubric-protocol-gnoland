@@ -2,8 +2,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { BountyDraft } from "../components/BountyDraft";
 import { FundingPreview } from "../components/BountyPreflight";
-import { bountyQuote } from "./bounty-preflight";
-import type { RealmConfig } from "./circuit";
+import { bountyQuote, evidenceRoute } from "./bounty-preflight";
+import { parseRubric, type RealmConfig } from "./circuit";
+import { linkedTemplate, racingTemplates } from "./templates";
 
 const config: RealmConfig = {
   admin: "admin", verifier: "verifier", feeRecipient: "treasury",
@@ -23,6 +24,31 @@ function render(overrides: Partial<typeof draft> = {}, prefix = "/v24") {
 }
 
 describe("bounty draft controls", () => {
+  it.each([
+    ["pit-wall", "model", "1 Literal · 3 Semantic"],
+    ["stewards", "visual", "2 Semantic · 1 Reviewer"],
+    ["lap-times", "rules", "7 CSV"],
+  ])("prefills only the editable %s brief with the appropriate checks", (id, route, summary) => {
+    const fields = linkedTemplate(id);
+    const template = racingTemplates.find(item => item.id === id)!;
+    expect(fields).toEqual({ title: template.title, clauses: template.clauses.join("\n") });
+    const rubric = parseRubric({ title: fields.title, clauses: fields.clauses.split("\n") });
+    expect(rubric?.clauses).toEqual(template.clauses);
+    expect(evidenceRoute(rubric!.clauses)).toBe(route);
+    const markup = render({ ...fields, amount: "", deadline: "" });
+    expect(markup).toContain("2 / 4 fields");
+    expect(markup).toContain('label="Motorsport"');
+    expect(markup).toContain(`selected="">${template.name}</option>`);
+    expect(markup).toContain(summary);
+  });
+
+  it("ignores unknown links and preserves the general template list", () => {
+    for (const id of [null, "", "constructor", "pit-wall&amount=0.1", "PIT WALL"]) {
+      expect(linkedTemplate(id)).toEqual({ title: "", clauses: "" });
+    }
+    expect(render()).toContain(">Documentation</option>");
+  });
+
   it("reports field readiness without implying wallet or approval status", () => {
     const ready = render();
     expect(ready).toContain("4 / 4 fields");

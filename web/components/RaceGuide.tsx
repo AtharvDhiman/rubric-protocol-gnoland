@@ -51,6 +51,92 @@ const stages = [
 
 const last = stages.length - 1;
 
+// The car's route starts and ends at the article centres. Extend the tarmac
+// beyond those points without counting the aprons towards route progress.
+function Apron({ grid }: { grid: boolean }) {
+  return (
+    <g>
+      <g transform={grid ? "scale(1 -1)" : undefined}>
+        <path d="M-55 0V74L-41 88H41L55 74V0" fill="#10252e" stroke="#316773" />
+        <path d="M-43 0V68L-34 77H34L43 68V0" fill="#1c292f" stroke="#061013" strokeWidth="4" />
+        <path d="M-32 0V68M32 0V68" stroke="#839da5" />
+        <path d="M-41 0V65M41 0V65" stroke="var(--ice)" strokeWidth="3" strokeDasharray="7 5" />
+        <path d="M-17 0V68M17 0V68" stroke="#0b161b" strokeWidth="11" opacity=".48" />
+        <path d="M-30 10V43H30V10" fill="none" stroke="#d3e1e5" strokeWidth="1.5" />
+        <path d="M-23 39H23" stroke="var(--lime)" strokeWidth="2" />
+      </g>
+      {grid ? (
+        <g transform="translate(0 -68)">
+          <path d="M-52 0H52" stroke="#060c10" strokeWidth="11" />
+          <path d="M-54 -5H54M-54 5H54M-51 -7V7M51 -7V7" stroke="#5f7883" strokeWidth="2" />
+          <rect x="-40" y="-11" width="80" height="22" rx="3" fill="#0a1013" stroke="#627c86" />
+          {[-30, -15, 0, 15, 30].map(x => (
+            <g key={x} transform={`translate(${x} 0)`}>
+              <circle r="6.4" fill="#161d21" stroke="#44545f" />
+              <circle className="grid-lamp" r="4.7" fill="#381c1c" />
+            </g>
+          ))}
+        </g>
+      ) : (
+        <g>
+          <path d="M-39 61H39" stroke="#0a1419" strokeWidth="22" />
+          <text y="65" textAnchor="middle" fontFamily="var(--mono)" fontSize="11" letterSpacing="2" fill="var(--ice)">PARK</text>
+          <path d="M-34 82H34" stroke="var(--lime)" strokeDasharray="6 3" strokeWidth="4" />
+        </g>
+      )}
+    </g>
+  );
+}
+
+function TrackMarkings({ phase }: { phase: (typeof stages)[number][0] }) {
+  switch (phase) {
+    case "Starting grid":
+      return (
+        <>
+          <Apron grid />
+          <path d="M-37 0H37" stroke="white" strokeWidth="3" />
+          <path d="M-30 29V-10M28 29V-10" stroke="#d3e1e5" strokeWidth="1.5" />
+          <path d="M-31 32H28" stroke="var(--lime)" strokeWidth="2" />
+        </>
+      );
+    case "Pit stop":
+      return (
+        <g>
+          <path d="M-20 -34V-43H20V-34M-21 24V33H21V24" fill="none" stroke="var(--lime)" strokeWidth="2" />
+          {[-1, 1].map(side => (
+            <g key={side} transform={`scale(${side} 1)`}>
+              {[-25, 7].map(y => (
+                <g key={y} transform={`translate(45 ${y})`}>
+                  <path d="M-9 0H-22" stroke="white" strokeWidth="2" />
+                  <circle r="10" fill="#080e11" stroke="#40535d" />
+                  <circle r="7.5" stroke="var(--lime)" strokeWidth="1.5" fill="none" />
+                  <circle r="4" stroke="#78868b" strokeWidth="3" strokeDasharray="1.8 1" />
+                </g>
+              ))}
+            </g>
+          ))}
+        </g>
+      );
+    case "Full throttle":
+      return (
+        <g stroke="var(--ice)" strokeWidth="2.5" fill="none">
+          {[-27, -16, -5].map(y => <path key={y} d={`M-31 ${y}l5 5 5-5M21 ${y}l5 5 5-5`} />)}
+        </g>
+      );
+    case "Finish line":
+      return (
+        <g>
+          <rect x="-38" y="-14" width="76" height="28" fill="url(#check)" />
+          <path d="M-35 -16H35M-35 16H35" stroke="#ebf5f6" strokeWidth="1.5" />
+        </g>
+      );
+    case "Parc ferme":
+      return <Apron grid={false} />;
+    default:
+      return <path d="M-30 -8h6m-6 8h6m-6 8h6M24 -8h6m-6 8h6m-6 8h6" stroke="white" opacity=".6" strokeWidth="2.5" />;
+  }
+}
+
 export function RaceGuide({ prefix, payout }: { prefix: string; payout: string }) {
   const [lap, setLap] = useState(0);
   const [drive, setDrive] = useState(false);
@@ -107,6 +193,7 @@ export function RaceGuide({ prefix, payout }: { prefix: string; payout: string }
       const a = path.getPointAtLength(Math.max(0, low - 5));
       const b = path.getPointAtLength(Math.min(length, low + 5));
       const angle = (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI + 90;
+      root.classList.toggle("lights-out", low > scale);
       carElement.setAttribute("transform", `translate(${point.x} ${point.y}) rotate(${angle}) scale(${scale})`);
       progressElement.setAttribute("stroke-dasharray", `${low} ${length + 1}`);
       progressBar.style.width = `${(100 * low) / length}%`;
@@ -191,9 +278,16 @@ export function RaceGuide({ prefix, payout }: { prefix: string; payout: string }
             <path d="M0 0V6" stroke="#a9be9b" strokeOpacity=".18" strokeWidth="2" />
           </pattern>
           <pattern id="check" width="14" height="14" patternUnits="userSpaceOnUse">
-            <rect width="14" height="14" fill="#d4dacf" />
-            <path d="M0 0H7V7H0ZM7 7H14V14H7Z" fill="#282f28" />
+            <rect width="14" height="14" fill="#f4fbfc" />
+            <path d="M0 0H7V7H0ZM7 7H14V14H7Z" fill="#061013" />
           </pattern>
+          <linearGradient id="kerbs" x2="0" y2="16.667%" spreadMethod="repeat">
+            <stop stopColor="#f2ffb8" />
+            <stop offset=".18" stopColor="#86eafb" />
+            <stop offset=".5" stopColor="#4191a5" />
+            <stop offset=".82" stopColor="#86eafb" />
+            <stop offset="1" stopColor="#f2ffb8" />
+          </linearGradient>
           <linearGradient id="asphalt" x1="0" y1="0" x2="1" y2="1">
             <stop stopColor="#343e36" />
             <stop offset="1" stopColor="#232c25" />
@@ -231,7 +325,7 @@ export function RaceGuide({ prefix, payout }: { prefix: string; payout: string }
             [110, "#316773"],
             [108, "#10252e"],
             [95, "#061013"],
-            [86, "#86eafb"],
+            [86, "url(#kerbs)"],
             [86, "#213d48", "13 14"],
             [74, "url(#asphalt)"],
             [66, "#ffffff66"],
@@ -253,16 +347,13 @@ export function RaceGuide({ prefix, payout }: { prefix: string; payout: string }
         </g>
         {stages.map(([phase], i) => (
           <g key={phase} className="checkpoint">
-            {i === 0 || i === last ? (
-              <g className="stripe">
-                <rect x="-37" y="-14" width="74" height="28" fill="url(#check)" />
-                <text y={i ? 57 : -55} textAnchor="middle" fill="#d5ff38" fontFamily="monospace" fontSize="11" letterSpacing="3">
-                  {i ? "FINISH" : "START"}
-                </text>
-              </g>
-            ) : (
-              <path d="M-30 -8h6m-6 8h6m-6 8h6M24 -8h6m-6 8h6m-6 8h6" stroke="white" opacity=".6" strokeWidth="2.5" />
-            )}
+            <TrackMarkings phase={phase} />
+            <g className="sector-marker" transform={i % 2 ? "scale(-1 1)" : undefined}
+              stroke={i <= lap ? "var(--lime)" : "var(--ice)"}>
+              <path d="M55 0H87" opacity=".6" />
+              <path d="M52 -10V10M56 -8V8" strokeWidth="2" />
+              <path d="M62 -3L65 0L62 3M68 -3L71 0L68 3" fill="none" />
+            </g>
             <g className="sector-marker" transform={`translate(${i % 2 ? -112 : 112} 0)`} fill={i <= lap ? "#d5ff38" : "#829188"}>
               <circle r="23" fill="#0b151b" stroke="var(--ice)" strokeOpacity=".35" />
               <circle r="25" stroke="var(--ice)" fill="none" strokeDasharray="1 3" />

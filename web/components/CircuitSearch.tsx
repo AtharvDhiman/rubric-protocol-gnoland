@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   ArrowUpRight, Bell, Blocks, Bot, Code2, CornerDownLeft, Fingerprint,
-  Gauge, LayoutGrid, Plus, Radio, ScanLine, Search, ShieldCheck, TriangleAlert,
+  Gauge, LayoutGrid, Plus, Radio, ScanLine, Search, ShieldCheck, Timer, TriangleAlert,
   Trophy, Users, Workflow, X, type LucideIcon,
 } from "lucide-react";
 import { proofSearchValue } from "@/lib/proof-search";
@@ -26,6 +26,7 @@ const destinations = [
   ["Safety Car", "/safety-car", "fraud risk", TriangleAlert],
   ["Pit Wall", "/pit-wall", "reviewers", Radio],
   ["Verifiers", "/verifiers", "monitor", ShieldCheck],
+  ["Lights out", "/#lights-out", "race start reaction practice racing templates", Timer],
 ] as const;
 
 export function CircuitSearch({ prefix, onVisit }: { prefix: string; onVisit: () => void }) {
@@ -38,7 +39,7 @@ export function CircuitSearch({ prefix, onVisit }: { prefix: string; onVisit: ()
   const term = proofSearchValue(query);
   const matches: { title: string; href: string; icon: LucideIcon }[] = destinations
     .filter(([title, , tags]) => (title + " " + tags).toLowerCase().includes(term.toLowerCase()))
-    .map(([title, target, , icon]) => ({ title, href: prefix + target, icon }));
+    .map(([title, target, , icon]) => ({ title, href: target.startsWith("/#") ? target : prefix + target, icon }));
   if (term) matches.push({
     title: "Search proofs for “" + term + "”",
     href: prefix + "/proof?search=" + encodeURIComponent(term),

@@ -1,5 +1,21 @@
 # Rubric Protocol — Final Engineering Completion & Production Upgrade Tracker
 
+## 15 December 2026 (IST) / Formula car start practice
+
+- [x] Add the number 07 car and a five-light reaction drill at `/#lights-out`. The browser measures the time from lights out to the press and stores the personal best locally. A jump start, tab change or timeout leaves the best unchanged. No wallet is needed.
+- [x] Add starting positions, timing gates, kerbs and pit tyres to the guide. Match the chequered line to Sector 06 and the parking bay to Sector 07.
+- [x] Connect pit wall reports, lap timing CSVs and steward reviews to editable drafts. Leave amount and deadline to the creator and protect custom drafts when switching templates.
+- [x] Check 447 tests, production build, lint, types, browser accessibility, practice with device storage disabled and 19 layout sizes in each of Chrome and Firefox.
+
+<details>
+<summary>Formula car artwork</summary>
+
+The built-in ImageGen tool created the original transparent render. The website serves [formula-07.webp](web/public/formula-07.webp). The generation prompt was
+
+> Create a wide-format transparent-background photoreal product shot of a single original full-size modern open-wheel Formula racing CAR for an elite car racing website. Front three-quarter view, slightly elevated camera to see the entire vehicle, with nose and very broad sculptural multi-element front wing facing the right foreground, tail wing at upper left. Four massive exposed slick tyres with fine lime sidewall rings, low open single-seat cockpit with halo and no driver, aerodynamic sidepods, tall wide rear wing. Exquisite glossy black carbon fibre with bold electric acid-lime racing livery and thin white pinstripes, a white number 07 on the nose. Intense cool-white studio highlights on the black bodywork, subtle cyan glints to stand out against a dark background. Ultra-realistic automotive photography. Whole car fully in frame from front wing to rear wing with 5 percent transparent margin, landscape composition. No other objects, no helmets, no people, no bikes, no floor or fake checkerboard, no logos or text except 07.
+
+</details>
+
 ## 15 December 2026 (IST) / Interactive Onyx replay and racing interface
 
 - [x] Link the three controls above the stationary car to the archived Seal, SubmitWork and RecordVerdict receipts. Add overlay visibility, pause and step controls. The home replay advances every 2.4 seconds for presentation.

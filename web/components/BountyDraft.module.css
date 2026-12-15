@@ -57,6 +57,27 @@
 .rail button:hover, .breakdown :is(summary, button):hover { color: var(--lime); background: #d5ff3809; }
 .tools :global(.button) { min-height: 42px; padding-inline: 13px; }
 .tools svg, .breakdown svg { color: var(--lime); flex: none; }
+.brief, .replace {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: linear-gradient(105deg, #91e7ff0e, transparent);
+  border-left: 2px solid #97e8f6;
+  padding: 8px 14px;
+  color: var(--muted);
+  font-size: .875rem;
+  line-height: 1.5;
+}
+.brief svg { color: #97e8f6; flex: none; }
+.brief strong {
+  display: block;
+  font: 600 .75rem/1.6 var(--mono);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: #97e8f6;
+}
+.replace { flex-wrap: wrap; }
+.replace span { flex: 1 1 100%; }
 .editor :is(input, select, textarea) { scroll-margin-block: 100px; }
 .editor :is(input, select, textarea):hover { border-color: #7c927f; }
 .editor :is(input, textarea)[aria-invalid="true"] { border-color: #ffbe90; }

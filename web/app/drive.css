@@ -21,6 +21,11 @@
   z-index: -1;
 }
 .race-car:not([transform]), .checkpoint:not([transform]) { visibility: hidden; }
+.road-trip:not(.lights-out) .grid-lamp {
+  fill: #ff4936;
+  stroke: #ffb4a5;
+  filter: drop-shadow(0 0 3px #ff3927);
+}
 .road-trip article {
   display: grid;
   align-items: center;

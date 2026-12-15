@@ -1,7 +1,8 @@
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowDown, ArrowRight, ArrowUpRight, Fingerprint, Flag, LockKeyhole, ScanLine } from "lucide-react";
+import { ArrowDown, ArrowDownRight, ArrowRight, ArrowUpRight, Fingerprint, Flag, LockKeyhole, ScanLine } from "lucide-react";
 import { RaceGuide } from "@/components/RaceGuide";
+import { StartPractice } from "@/components/StartPractice";
 import { SettlementMap } from "@/components/SettlementMap";
 import { SettlementExamples } from "@/components/SettlementExamples";
 import { demoLinks } from "@/lib/public-demo";
@@ -70,6 +71,10 @@ export default async function Home() {
               </a>
             </div>
           </div>
+          <a href="#lights-out" className="start-link" aria-label="Lights out · Test your reaction time">
+            <span className="start-lamps" aria-hidden>{[1, 2, 3, 4, 5].map(i => <i key={i} />)}</span>
+            Lights out <ArrowDownRight size={15} aria-hidden />
+          </a>
           {example && featured && (
             <SettlementMap
               href={links.payout}
@@ -122,6 +127,7 @@ export default async function Home() {
         </div>
       </section>
 
+      <StartPractice circuit={links.circuit} />
       <RaceGuide prefix={v24 ? "/v24" : ""} payout={links.payout} />
 
       <section className="finish">

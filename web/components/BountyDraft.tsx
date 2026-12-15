@@ -1,10 +1,11 @@
 import Link from "next/link";
-import { ArrowUpRight, Check, ChevronDown, FileInput, PencilLine } from "lucide-react";
+import { useState } from "react";
+import { ArrowUpRight, Check, ChevronDown, FileInput, Flag, PencilLine } from "lucide-react";
 import type { bountyQuote } from "@/lib/bounty-preflight";
 import { gnot, parseRubric, type RealmConfig } from "@/lib/circuit";
 import { categories, MAX_CLAUSES, MAX_CLAUSE_LENGTH, MAX_TITLE_LENGTH, normalizeText } from "@/lib/hash";
 import { inspectionKind } from "@/lib/requirement-analysis";
-import { templates } from "@/lib/templates";
+import { racingTemplates, templateFields, templates } from "@/lib/templates";
 import { criterionKind } from "@/lib/v2-evidence";
 import { workbenchDraftKey } from "@/lib/workbench";
 import preflight from "./BountyPreflight.module.css";
@@ -32,6 +33,8 @@ type Props = {
 const labels = {
   literal: "Literal", semantic: "Semantic", github: "GitHub", gno: "Gno", json: "JSON", csv: "CSV",
 };
+
+const choices = [...racingTemplates, ...templates];
 
 // Textarea selections use offsets in the original draft, before normalization.
 function draftLines(text: string) {
@@ -79,6 +82,18 @@ function CriteriaBreakdown({ lines }: { lines: ReturnType<typeof draftLines> }) 
 }
 
 export function BountyDraft({ draft, setDraft, prefix, setNotice, config, quote, serverTime }: Props) {
+  const [replacement, setReplacement] = useState<string | null>(null);
+  const current = choices.find(template => template.title === draft.title && template.clauses.join("\n") === draft.clauses);
+  const custom = !current && !!(draft.title || draft.clauses);
+  function applyTemplate(name: string, fillBlanks = false) {
+    const fields = templateFields(choices.find(item => item.name === name));
+    setDraft({
+      ...draft,
+      title: fillBlanks && draft.title ? draft.title : fields.title,
+      clauses: fillBlanks && draft.clauses ? draft.clauses : fields.clauses,
+    });
+    setReplacement(null);
+  }
   const lines = draftLines(draft.clauses);
   const oversized = lines.findIndex(({ clause }) => clause.length > MAX_CLAUSE_LENGTH);
   const criteriaError = lines.length > MAX_CLAUSES ? `Use at most ${MAX_CLAUSES} criteria.`
@@ -99,6 +114,7 @@ export function BountyDraft({ draft, setDraft, prefix, setNotice, config, quote,
       const saved = sessionStorage.getItem(workbenchDraftKey + prefix);
       const rubric = saved ? parseRubric(JSON.parse(saved)) : null;
       if (!rubric) { setNotice("No Circuit Builder draft is available in this tab."); return; }
+      setReplacement(null);
       setDraft({ ...draft, title: rubric.title, clauses: rubric.clauses.join("\n"), category: rubric.category ?? draft.category });
       setNotice("Draft loaded. Review the criteria and choose the funding details before signing.");
     } catch { setNotice("Unable to read the draft in this tab."); }
@@ -130,13 +146,19 @@ export function BountyDraft({ draft, setDraft, prefix, setNotice, config, quote,
       </div>
       <div className="form-row">
         <label>Start from a template
-          <select defaultValue="" onChange={event => {
-            if (!event.currentTarget.value) return;
-            const template = templates[Number(event.currentTarget.value)];
-            setDraft({ ...draft, title: draft.title || template.title, clauses: draft.clauses || template.clauses.join("\n") });
+          <select value={replacement ?? current?.name ?? (custom ? "custom" : "")} onChange={event => {
+            const name = event.currentTarget.value;
+            if (custom && (!name || (draft.title && draft.clauses))) setReplacement(name);
+            else applyTemplate(name, custom);
           }}>
+            {custom && <option value="custom" disabled>Custom draft</option>}
             <option value="">Blank rubric</option>
-            {templates.map((template, index) => <option key={template.name} value={index}>{template.name}</option>)}
+            <optgroup label="Motorsport">
+              {racingTemplates.map(template => <option key={template.id}>{template.name}</option>)}
+            </optgroup>
+            <optgroup label="General">
+              {templates.map(template => <option key={template.name}>{template.name}</option>)}
+            </optgroup>
           </select>
         </label>
         <label>Category
@@ -145,6 +167,18 @@ export function BountyDraft({ draft, setDraft, prefix, setNotice, config, quote,
           </select>
         </label>
       </div>
+      {replacement !== null ? (
+        <div className={styles.replace}>
+          <span role="status">Replace your edited title and criteria with {replacement || "a blank rubric"}?</span>
+          <button type="button" className="button outline" onClick={() => setReplacement(null)}>Keep edits</button>
+          <button type="button" className="button primary" onClick={() => applyTemplate(replacement)}>Replace</button>
+        </div>
+      ) : current && "tip" in current && (
+        <div className={styles.brief} role="status">
+          <Flag size={18} aria-hidden="true" />
+          <span><strong>{current.name}</strong>{current.tip}</span>
+        </div>
+      )}
       <label>Task title
         <input name="title" required maxLength={MAX_TITLE_LENGTH} placeholder="e.g. Write a Gno.land quickstart"
           value={draft.title} onChange={e => setDraft({ ...draft, title: e.target.value })} />

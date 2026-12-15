@@ -1,3 +1,44 @@
+export const racingTemplates = [
+  {
+    id: "pit-wall",
+    name: "Pit wall report",
+    title: "Write a pit wall report for a three-lap stint",
+    tip: "Choose a session from a racing simulator. The report needs measured lap times and a decision the timing data supports.",
+    clauses: [
+      "Contains exact text: PIT WALL",
+      "Name the circuit, car and session. Report three consecutive lap numbers and their times in seconds.",
+      "Show the change in seconds from the first lap to the third and identify the fastest lap.",
+      "Explain whether to pit or stay out using the timing trend and one observation about tyres or traffic.",
+    ],
+  },
+  {
+    id: "lap-times",
+    name: "Lap timing CSV",
+    title: "Submit three or more laps of sector times as CSV",
+    tip: "Set the sector limits for your circuit. The checks validate the submitted rows and ranges. They cannot verify the source of the laps.",
+    clauses: [
+      "CSV columns: lap,s1_ms,s2_ms,s3_ms",
+      "CSV rows: at least 3",
+      "CSV unique: lap",
+      "CSV range: lap 1 to 999",
+      "CSV range: s1_ms 1 to 300000",
+      "CSV range: s2_ms 1 to 300000",
+      "CSV range: s3_ms 1 to 300000",
+    ],
+  },
+  {
+    id: "stewards",
+    name: "Stewards review",
+    title: "Review track limits in a racing simulator replay",
+    tip: "Use a replay you can share with a reviewer. The screenshot stays on your device when you add its digest.",
+    clauses: [
+      "State the circuit, corner, car number, lap and replay timestamp.",
+      "Provide a screenshot showing the car's tyres and the track boundary at that timestamp.",
+      "Report the SHA-256 digest of the screenshot and explain whether any tyre touches or remains inside the white line.",
+    ],
+  },
+] as const;
+
 export const templates = [
   {
     name: "GitHub issue",
@@ -106,3 +147,14 @@ export const templates = [
     ],
   },
 ] as const;
+
+export type BountyTemplate = typeof templates[number] | typeof racingTemplates[number];
+
+export function templateFields(template?: BountyTemplate) {
+  return { title: template?.title ?? "", clauses: template?.clauses.join("\n") ?? "" };
+}
+
+// Only named presets can populate a linked draft. Funding stays with the creator.
+export function linkedTemplate(id: string | null) {
+  return templateFields(racingTemplates.find(item => item.id === id));
+}
