@@ -12,3 +12,4 @@ next-env.d.ts
 npm-debug.log*
 .vercel/
 .rubric-tools/
+__pycache__/

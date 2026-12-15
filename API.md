@@ -4,27 +4,30 @@ The active deployment uses Onyx. Public bounty reads require no wallet. Private 
 
 ## Selecting an Onyx realm
 
-Unversioned routes serve the original deployment. On the hosted site the V24 endpoints use a fixed Onyx realm and reject unsupported configurations with HTTP 503. No URL parameter selects an RPC or changes the configured realm.
+Unversioned routes serve the original deployment. The hosted V24 and V25 endpoints each use a fixed Onyx realm and reject unsupported configurations with HTTP 503. No URL parameter selects an RPC or changes the configured realm.
 
-| Original path | V24 path |
-| --- | --- |
-| /api/circuit and /api/circuit/health | /api/v24/circuit and /api/v24/circuit/health |
-| /api/proof | /api/v24/proof |
-| /api/v2/ followed by a resource listed below | /api/v24/ followed by the same resource |
+| Original path | V24 | V25 |
+| --- | --- | --- |
+| /api/circuit | /api/v24/circuit | /api/v25/circuit |
+| /api/circuit/health | /api/v24/circuit/health | /api/v25/circuit/health |
+| /api/proof | /api/v24/proof | /api/v25/proof |
+| /api/v2/{resource} | /api/v24/{resource} | /api/v25/{resource} |
 
-Shared resource names include workflows, quorum, verifiers, agents, agents/jobs, session, activity, teams, passport, podium, proof-badge, recommendations, risk, metrics, runs, ai/providers, evidence/manifests, audit, vision, github/subscriptions and github/events. Public issue import and rubric drafting continue to use their original URLs. Sign in separately for each realm. In production the V24 browser cookie is `__Host-rubric_session_v24`. Sign-out affects only that realm.
+Use V25 for new deposits. GET /api/v25/circuit?funds=1&viewer=<wallet>&funding=1 checks admission for a new escrow. The same check returns HTTP 409 on retired realms. Omit funding=1 for fee checks on existing work. A ready realm can serve existing bounties even when fundingError blocks new deposits. The website preserves /v25/proof as the original panel payout. Use /v25/proof?search= for the live list.
 
-In TypeScript use `new RubricClient(origin, fetch, { version: "V24" })`. In [Python](sdk/python/README.md) use `RubricClient(origin, version="V24")`. Omitting the option preserves the original endpoints. Add `--v24` to the agent preparation, pipeline, discovery or verifier CLI commands for V24. The verifier also checks its independently configured network and realm. The flag never enables voting. Public GitHub subscriptions share the repository allowlist. Supported events are issues, pull_request and workflow_run. Subscription owners can pause notifications or select individual event types. Configure a distinct `RUBRIC_GITHUB_WEBHOOK_SECRET_V24` for deliveries to /api/v24/github/events. The endpoint rejects a missing secret or one reused from the original webhook. Public snapshots and subscription management work independently of webhook configuration.
+Shared resource names include workflows, quorum, verifiers, agents, agents/jobs, session, activity, teams, passport, podium, proof-badge, recommendations, risk, metrics, runs, ai/providers, evidence/manifests, audit, vision, github/subscriptions and github/events. Public issue import and rubric drafting continue to use their original URLs. Sign in separately for each realm. Production cookies use the suffix `_v24` or `_v25` on the respective versioned routes. Sign-out affects only that realm.
+
+In TypeScript use `new RubricClient(origin, fetch, { version: "V25" })`. In [Python](sdk/python/README.md) use `RubricClient(origin, version="V25")`. Omitting the option preserves the original endpoints. Use `--v25` for the current circuit or `--v24` for older bounties in the agent, discovery and verifier CLIs. The verifier also checks its independently configured network and realm. The flag never enables voting. Public GitHub subscriptions share the repository allowlist. Supported events are issues, pull_request and workflow_run. Subscription owners can pause notifications or select individual event types. Configure a distinct `RUBRIC_GITHUB_WEBHOOK_SECRET_V24` for deliveries to /api/v24/github/events. V25 deliveries use /api/v25/github/events and require `RUBRIC_GITHUB_WEBHOOK_SECRET_V25` distinct from both earlier webhook secrets. Public snapshots and subscription management work independently of webhook configuration.
 
 ## Running the Onyx monitor
 
-Authenticated GET /api/circuit/monitor?work=index advances receipt checkpoints without running the verifier. Use the existing scheduler credential only on the server. Hosted Onyx with the original pinned realm enables V24 indexing by default. `RUBRIC_MONITOR_V24` accepts off, index or both. Only both enables scheduled V24 verification retries. The work query can narrow the enabled operations. A verifier and its daily provider budget are shared across the two queues. Jobs and evidence remain separate.
+Authenticated GET /api/circuit/monitor?work=index advances receipt checkpoints without running the verifier. Use the existing scheduler credential only on the server. Hosted Onyx with the original pinned realm enables V24 indexing by default. `RUBRIC_MONITOR_V24` accepts off, index or both. Only both enables scheduled V24 verification retries. The work query can narrow the enabled operations. The production V25 release uses `RUBRIC_MONITOR_V25=both` for indexing and retries. All queues share one verifier and daily provider budget. Jobs and evidence remain separate.
 
-The original response stays at the top level. A secondary run adds a v24 object. Look at index.remaining and deferred for each realm. HTTP 503 can indicate a partial failure. Resume from the durable checkpoints after the service recovers. A receipt checkpoint measures indexed blocks. A verifier heartbeat records queue health separately.
+The original response stays at the top level. Secondary runs add a v24 or v25 object for each enabled realm. Look at index.remaining and deferred for each realm. HTTP 503 can indicate a partial failure. Resume from the durable checkpoints after the service recovers. A receipt checkpoint measures indexed blocks. A verifier heartbeat records queue health separately.
 
 The [GitHub recovery workflow](.github/workflows/monitor.yml) schedules receipt checks at minutes 08, 23, 38 and 53 of each hour. Each run allows up to seven index passes within four minutes. It stops once each enabled index is within 50 blocks of its sampled head. The hourly slot at minute 23 and manual runs can each request verification once. The [Vercel schedule](web/vercel.json) also requests a daily monitor cycle. All verification work uses the existing queue leases and shared quota.
 
-Read `health` in `GET /api/circuit?view=monitor` or `GET /api/v24/circuit?view=monitor`. The same fields appear with `view=stats`.
+Read `health` in `GET /api/circuit?view=monitor` or the matching versioned endpoint such as `GET /api/v25/circuit?view=monitor`. The same fields appear with `view=stats`.
 
 | Field | Interpretation |
 | --- | --- |
@@ -53,7 +56,7 @@ Use the search parameter on /proof or /v24/proof to share a filtered view. Bount
 
 For V24 reviewer bounties, `GET /api/v24/proof?id=<id>` includes `panel` with quorum, member wallets, participation flags, `commitUntil` and `revealUntil`. Both deadlines and `observedAt` use Unix seconds. The latter samples chain time and may include a fractional second. Receipt times use milliseconds. A local countdown estimates the boundary. Refresh the snapshot before acting.
 
-New test builds expose `config.panelCommitSeconds` before funding and `panel.commitSeconds` on each panel. A value of 300 gives reviewers five minutes from the successful `OpenDispute` block. Older contracts omit these fields and use 43,200 seconds. The original Onyx and V24 realms always use that longer interval. A commit must land strictly before `commitUntil`. A reveal may land at or after `commitUntil` and strictly before `revealUntil`. Each validator evaluates the signed call using chain time.
+The Onyx V25 realm exposes `config.panelCommitSeconds` before funding and `panel.commitSeconds` on each panel. A value of 300 gives reviewers five minutes from the successful `OpenDispute` block. Older contracts omit these fields and use 43,200 seconds. The original Onyx and V24 realms always use that longer interval. A commit must land strictly before `commitUntil`. A reveal may land at or after `commitUntil` and strictly before `revealUntil`. Each validator evaluates the signed call using chain time.
 
 Each `CommitPanelVote` receipt carries the committing wallet and a hash. A `RevealPanelVote` receipt carries the revealed evidence digest. Submit only the public transaction hash with `{"action":"receipt","id":"<id>","tx":"<hash>"}` to `POST /api/v24/circuit` to recover a missing event. The server checks the successful transaction, realm, member and bounty against Onyx. It also looks for missing reveals in the settlement block and up to eight prior blocks. Earlier history can be recovered by hash or by the indexer.
 

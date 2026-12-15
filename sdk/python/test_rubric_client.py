@@ -9,7 +9,8 @@ from unittest.mock import patch
 from urllib.error import HTTPError, URLError
 
 from rubric_client import (
-    ONYX_V1_REALM, ONYX_V24_REALM, RubricClient, RubricClientError, prepare_agent_submission, rubric_hash, submission_hash,
+    ONYX_V1_REALM, ONYX_V24_REALM, ONYX_V25_REALM, RubricClient, RubricClientError,
+    prepare_agent_submission, rubric_hash, submission_hash,
     verify_chain_state, verify_evidence, verify_quorum,
 )
 
@@ -84,9 +85,15 @@ def rpc_fixture(record):
 
 
 class ProofTest(unittest.TestCase):
-    def test_v24_routes_bind_the_proof_reference_and_all_supported_reads(self):
-        client = RubricClient("https://example.invalid", version="V24")
-        network = {"chainId": "onyx-1", "realm": ONYX_V24_REALM}
+    def test_versioned_routes_bind_the_proof_reference_and_all_supported_reads(self):
+        for version, realm in (("V24", ONYX_V24_REALM), ("V25", ONYX_V25_REALM)):
+            with self.subTest(version=version):
+                self._check_routes(version, realm)
+
+    def _check_routes(self, version, realm):
+        client = RubricClient("https://example.invalid", version=version)
+        network = {"chainId": "onyx-1", "realm": realm}
+        prefix = f"/api/{version.lower()}/"
         bounty, worker = "a" * 32, "g1" + "p" * 38
         task = {"id": bounty}
         paths = []
@@ -94,7 +101,7 @@ class ProofTest(unittest.TestCase):
         def response(path, params):
             paths.append(path)
             if path.endswith("/health"):
-                return {"network": "onyx-1", "realm": ONYX_V24_REALM, "callable": True}
+                return {"network": "onyx-1", "realm": realm, "callable": True}
             if path.endswith("/proof") and params.get("id"):
                 if params.get("verify") == "1":
                     return {"reference": {**network, "task": task}}
@@ -108,9 +115,9 @@ class ProofTest(unittest.TestCase):
             self.assertEqual(client.bounty(bounty), task)
             self.assertEqual(client.stats(), {"open": 1})
             self.assertEqual(client.proof(bounty)["task"], task)
-            self.assertEqual(client.chain_reference(bounty)["realm"], ONYX_V24_REALM)
+            self.assertEqual(client.chain_reference(bounty)["realm"], realm)
             client.search_proofs("0x" + "F" * 64, cursor=bounty)
-            read.assert_called_with("/api/v24/proof", {"q": "f" * 64, "cursor": bounty})
+            read.assert_called_with(prefix + "proof", {"q": "f" * 64, "cursor": bounty})
             self.assertEqual(client.passport(worker)["version"], 2)
             client.workflow(bounty)
             client.milestones(bounty)
@@ -122,13 +129,13 @@ class ProofTest(unittest.TestCase):
             client.agent_jobs(worker)
             client.agent_profile(worker)
             client.agents(after=worker, category="Code", available=True)
-            read.assert_called_with("/api/v24/agents", {"after": worker, "category": "Code", "available": "true"})
+            read.assert_called_with(prefix + "agents", {"after": worker, "category": "Code", "available": "true"})
             client.verifier_overview()
             client.risk_analysis()
             client.provider_health()
             client.recommendations("Code", "Check")
-            self.assertEqual(client.proof_badge_url(bounty), client.origin + "/api/v24/proof-badge?id=" + bounty)
-        self.assertEqual(paths, ["/api/v24/" + suffix for suffix in (
+            self.assertEqual(client.proof_badge_url(bounty), client.origin + prefix + "proof-badge?id=" + bounty)
+        self.assertEqual(paths, [prefix + suffix for suffix in (
             "circuit/health", "circuit", "circuit", "circuit", "proof", "proof", "proof",
             "passport", "workflows", "workflows", "quorum", "quorum", "quorum", "metrics", "podium",
             "agents/jobs", "agents", "agents", "verifiers", "risk", "ai/providers", "recommendations",
@@ -140,9 +147,15 @@ class ProofTest(unittest.TestCase):
             RubricClient(RPC, version="V23")
         for version, network in (
             ("V1", {"chainId": "onyx-1", "realm": ONYX_V24_REALM}),
+            ("V1", {"chainId": "onyx-1", "realm": ONYX_V25_REALM}),
             ("V24", {"chainId": "onyx-1", "realm": ONYX_V1_REALM}),
+            ("V24", {"chainId": "onyx-1", "realm": ONYX_V25_REALM}),
             ("V24", {"chainId": "gnoland-1", "realm": ONYX_V24_REALM}),
             ("V24", {}),
+            ("V25", {"chainId": "onyx-1", "realm": ONYX_V1_REALM}),
+            ("V25", {"chainId": "onyx-1", "realm": ONYX_V24_REALM}),
+            ("V25", {"chainId": "gnoland-1", "realm": ONYX_V25_REALM}),
+            ("V25", {}),
         ):
             client = RubricClient(RPC, version=version)
             response = {"network": network, "task": task, "proof": {"network": network, "task": task},
@@ -161,7 +174,8 @@ class ProofTest(unittest.TestCase):
 
     def test_public_archive_integrity_and_scope(self):
         task = "b" * 32
-        for version, endpoint in (("V1", "/api/v2/evidence/manifests"), ("V24", "/api/v24/evidence/manifests")):
+        for version, endpoint in (("V1", "/api/v2/evidence/manifests"), ("V24", "/api/v24/evidence/manifests"),
+                                  ("V25", "/api/v25/evidence/manifests")):
             client = RubricClient(RPC, version=version)
             core = {"version": 2, "taskId": task, "entries": [], "manifests": [{"privacy": "public"}]}
 
@@ -330,8 +344,22 @@ class ProofTest(unittest.TestCase):
             panel["commitSeconds"] = 300
             self.assertFalse(verify_chain_state(legacy, RPC)["state_matches"])
 
+    def test_v25_archived_panel_is_read_only_and_pinned_to_the_correct_realm(self):
+        bundle = local_proof("web/public/proofs/onyx-v25-panel.json")
+        bounty = bundle["task"]["id"]
+        self.assertEqual(bundle["panel"]["commitSeconds"], 300)
+        client = RubricClient("https://example.invalid", version="V25")
+        with patch.object(client, "_read", return_value={"proof": bundle}) as read:
+            self.assertEqual(client.proof(bounty), bundle)
+            read.assert_called_once_with("/api/v25/proof", {"id": bounty})
+        with rpc_fixture(bundle):
+            checks = verify_chain_state(bundle, RPC, trusted_realm=ONYX_V25_REALM)
+            self.assertTrue(checks["state_matches"] and checks["terminal_state"] and checks["evidence_matches"])
+            with self.assertRaises(ValueError):
+                verify_chain_state(bundle, RPC, trusted_realm=ONYX_V24_REALM)
+
     def test_panel_deadline_uses_the_trusted_realms_policy(self):
-        for network, seconds in ((None, 300), (("onyx-1", ONYX_V1_REALM + "/v25"), 300),
+        for network, seconds in ((None, 300), (("onyx-1", ONYX_V25_REALM), 300),
                                  (("onyx-1", ONYX_V24_REALM), None), (("gnoland-1", ONYX_V1_REALM), 43200)):
             record = panel_fixture(seconds=seconds, network=network)
             with self.subTest(network=network, seconds=seconds), rpc_fixture(record):

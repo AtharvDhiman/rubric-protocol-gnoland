@@ -2,15 +2,25 @@
 
 Rubric seals the acceptance criteria for a bounty and locks its GNOT in a Gno.land realm. A worker commits the submission. The verifier returns a ruling for every clause. Approval pays the worker after a 2% fee. Rejection returns the full bounty to the poster. Open tasks can be reclaimed after the deadline. Submitted or held tasks have seven more days for a ruling.
 
-[Live website](https://rubric-protocol-gnoland.vercel.app/) · [Onyx V24 circuit](https://rubric-protocol-gnoland.vercel.app/v24/circuit) · [V24 Proof Explorer](https://rubric-protocol-gnoland.vercel.app/v24/proof) · [Interactive simulation](https://rubric-protocol-gnoland.vercel.app/demo)
+[Live website](https://rubric-protocol-gnoland.vercel.app/) · [Onyx V25 circuit](https://rubric-protocol-gnoland.vercel.app/v25/circuit) · [V25 Proof Explorer](https://rubric-protocol-gnoland.vercel.app/v25/proof?search=) · [Interactive simulation](https://rubric-protocol-gnoland.vercel.app/demo)
 
 ## Verified Onyx testnet transactions
+
+**15 December 2026 · V25 now accepts new bounties**
+
+| Onyx block | Admin action |
+| --- | --- |
+| [1,879,658](https://rpc.onyx.testnets.gno.land/tx?hash=0x75f861e78bf52ecb62d82d92d91d2b139802abd14b977fbdaaf451144dd6d86d) | V25 adopted the V24 verifier and fee recipient. |
+| [1,879,766](https://rpc.onyx.testnets.gno.land/tx?hash=0x7bda9a91904c05aaa6ff68347e85a82af2f28bdda237654eeb3a18fe3937c544) | V25 opened with a 0.1 test GNOT limit per bounty. |
+| [1,879,796](https://rpc.onyx.testnets.gno.land/tx?hash=0x088ae1c73af9ce5645df684d3048e1059addc39f8ec3ec5ab3e510ff984c11c7) | V24 stopped accepting new deposits. Its existing escrow remains in V24. |
+
+The [live circuit](https://rubric-protocol-gnoland.vercel.app/v25/circuit?view=create) checks the verifier, its gas reserve and the on-chain terms before funding. A V25 panel has five minutes to commit after a dispute opens. Reveals follow that window. Panel members need active reviewer grants on that version. The release did not reinstate temporary QA reviewers.
 
 **15 December 2026 · [V25 five-minute panel payout](https://rubric-protocol-gnoland.vercel.app/v25/proof)**
 
 The [V25 realm](https://onyx.testnets.gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit/v25) settled a 0.1 test GNOT bounty. The project operator used separate QA accounts with gnokey and the Rubric verifier. The [Gemini proposal](https://rpc.onyx.testnets.gno.land/tx?hash=0xeb4d56e37772312d8164a4147348092b4a59840cc985555c69d569cfd4065b8f) was [challenged](https://rpc.onyx.testnets.gno.land/tx?hash=0x1682c1ea0e21a1b21fa38f6079587fe9be42c43b9a0c39472cf5feb59224f241) at 06:52:27 UTC. Two reviewers committed votes before 06:57:27 UTC. The [first reveal](https://rpc.onyx.testnets.gno.land/tx?hash=0xf2b7e5f5169eee57a397dd0fafc69a8e4f843ee2073d0a509a7c205e88a61e95) left the full escrow locked. The [second reveal and settlement](https://rpc.onyx.testnets.gno.land/tx?hash=0x68c167d8b1a666f0a4c9ab9cc70ae3a20bdde00ba5115a2afac3ac38f04c3aee) paid the worker 0.098 test GNOT and the fee wallet 0.002.
 
-Run `npm run verify:onyx -- --panel-v25` from `web/` to compare the [certificate](web/public/proofs/onyx-v25-panel.json) against all eight Onyx transactions. V25 is a separate QA deployment. After the test the operator paused new deposits and removed temporary reviewer permissions. Public bounty creation continues on V24.
+Run `npm run verify:onyx -- --panel-v25` from `web/` to compare the [certificate](web/public/proofs/onyx-v25-panel.json) against all eight Onyx transactions. This payout predates the change of operators and retains the original fee address in its receipts.
 
 **15 December 2026 · [Timed reviewer panel](https://rubric-protocol-gnoland.vercel.app/v24/proof/e9a499ab4a696b75b8ef3d2fb387c47b)**
 
@@ -18,7 +28,7 @@ The project operator used separate QA accounts for this test. The creator [locke
 
 The 12-hour commit window ends at 16:54:58 UTC on 15 December. Only matching **revealed** votes count toward the required two. Open the proof for the current vote counts and select **Verify proof** to check the receipts. Run `npm run verify:onyx -- --panel` from `web/` to compare the certificate directly with Onyx, including the bank transfers once the escrow closes. Both checks are read-only.
 
-V24 keeps its twelve-hour commitment phase for both existing and new bounties. [Run the five-minute V25 test locally](TESTING.md#five-minute-panel-test).
+V24 keeps its twelve-hour commitment phase on outstanding panels. A reveal requires a current V24 reviewer grant. [Run the five-minute V25 test locally](TESTING.md#five-minute-panel-test).
 
 **15 December 2026 · [Adena and Gemini payout](https://rubric-protocol-gnoland.vercel.app/v24/proof/a42395a0b7c94dcd8500fcd9613397c6)**
 Two project QA wallets used Adena 1.24.0 on the production website. The creator [locked 0.1 test GNOT](https://rpc.onyx.testnets.gno.land/tx?hash=0x11900a5d3234c7e2f2115d64f6d0ac0c31feebf62c4ca6ffd888bda3c7ad9f5e). A different wallet [submitted the pit exit explanation](https://rpc.onyx.testnets.gno.land/tx?hash=0x46c8f888615f9bbf778a305c2c4e318dd62e986be0a584f43c3f63387d9d1667). Gemini 3.1 Flash Lite approved it. [Block 1,869,834](https://rpc.onyx.testnets.gno.land/tx?hash=0x2eae606376365dfd2aab14fb5716431b21aea9b58ac8bede98d4cf204b33dc2c) includes both transfers, 98,000 ugnot to the worker and 2,000 ugnot to the protocol.
@@ -151,11 +161,11 @@ The first hold is a realm transaction. While held, authorized independent review
 
 ## Onyx testnet
 
-The hosted app keeps [the original circuit](https://rubric-protocol-gnoland.vercel.app/circuit) and [original proofs](https://rubric-protocol-gnoland.vercel.app/proof) on V1. Use [the V24 circuit](https://rubric-protocol-gnoland.vercel.app/v24/circuit) and [V24 proofs](https://rubric-protocol-gnoland.vercel.app/v24/proof) for the newer realm. Check [V24 health](https://rubric-protocol-gnoland.vercel.app/api/v24/circuit/health) for current connectivity.
+The hosted app keeps [the original circuit](https://rubric-protocol-gnoland.vercel.app/circuit) and [original proofs](https://rubric-protocol-gnoland.vercel.app/proof) on V1. Use [the V24 circuit](https://rubric-protocol-gnoland.vercel.app/v24/circuit) and [V24 proofs](https://rubric-protocol-gnoland.vercel.app/v24/proof) for work already funded there. Check [V25 health](https://rubric-protocol-gnoland.vercel.app/api/v25/circuit/health) for new funding.
 
-Use [Workflow Garage](https://rubric-protocol-gnoland.vercel.app/v24/workflows) for milestones, teams, contributor selection, revisions and reviewer voting. The [Developer Hub](https://rubric-protocol-gnoland.vercel.app/v24/developers), [telemetry](https://rubric-protocol-gnoland.vercel.app/v24/telemetry), passports, wallet sessions and [agent tools](https://rubric-protocol-gnoland.vercel.app/v24/garage) stay in the selected realm. To read the same data from code, select V24 in the [SDK](API.md#selecting-an-onyx-realm).
+Use [Workflow Garage](https://rubric-protocol-gnoland.vercel.app/v25/workflows) for milestones, teams, contributor selection, revisions and reviewer voting. The [Developer Hub](https://rubric-protocol-gnoland.vercel.app/v25/developers), [telemetry](https://rubric-protocol-gnoland.vercel.app/v25/telemetry), passports, wallet sessions and [agent tools](https://rubric-protocol-gnoland.vercel.app/v25/garage) stay in the selected realm. To read the same data from code, select V25 in the [SDK](API.md#selecting-an-onyx-realm).
 
-On the hosted split deployment the scheduled monitor indexes confirmed receipts for both realms. It keeps separate checkpoints and shares the provider allowance. The V24 retry queue requires explicit operator opt-in. Immediate verification still runs on a matching submission. See the [monitor settings](API.md#running-the-onyx-monitor).
+The scheduled monitor keeps separate receipt checkpoints for all three realms. The queues share the verifier and provider allowance. Immediate verification still runs on a matching submission. See the [monitor settings](API.md#running-the-onyx-monitor).
 
 ```dotenv
 RUBRIC_CHAIN_ID=onyx-1

@@ -12,14 +12,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base", default="https://rubric-protocol-gnoland.vercel.app")
     parser.add_argument("--bounty")
-    parser.add_argument("--v24", action="store_true", help="Use the Onyx V24 circuit and proof API")
+    versions = parser.add_mutually_exclusive_group()
+    versions.add_argument("--v24", dest="version", action="store_const", const="V24", help="Read historical Onyx V24 records")
+    versions.add_argument("--v25", dest="version", action="store_const", const="V25", help="Use the Onyx V25 circuit and proof API")
     parser.add_argument("--rpc", help="Trusted Gno RPC origin for a read-only comparison")
     parser.add_argument("--realm", help="Independently confirmed realm path")
     args = parser.parse_args()
     if (args.rpc or args.realm) and not (args.bounty and args.rpc and args.realm):
         parser.error("Supply --bounty, --rpc and --realm together to check a proof.")
     try:
-        client = RubricClient(args.base, timeout=15, version="V24" if args.v24 else "V1")
+        client = RubricClient(args.base, timeout=15, version=args.version or "V1")
         if not args.bounty:
             result = client.bounties()
             if not result["ready"]:

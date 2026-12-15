@@ -31,9 +31,11 @@ class UnsignedSubmission(TypedDict):
 _CATEGORIES = ("Labeling", "Code", "Content", "Verification")
 ONYX_V1_REALM = "gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit"
 ONYX_V24_REALM = ONYX_V1_REALM + "/v24"
+ONYX_V25_REALM = ONYX_V1_REALM + "/v25"
+_ONYX_REALMS = {"V24": ONYX_V24_REALM, "V25": ONYX_V25_REALM}
 _LEGACY_COMMIT_SECONDS = 12 * 60 * 60
 _TEST_COMMIT_SECONDS = 5 * 60
-_V24_ROUTES = {
+_VERSIONED_ROUTES = {
     "/api/circuit", "/api/circuit/health", "/api/proof", "/api/v2/workflows",
     "/api/v2/passport", "/api/v2/podium", "/api/v2/quorum", "/api/v2/metrics",
     "/api/v2/agents", "/api/v2/agents/jobs", "/api/v2/verifiers", "/api/v2/risk",
@@ -64,7 +66,7 @@ class RubricClient:
             raise ValueError("Use an HTTPS application origin or a loopback development origin.")
         if type(timeout) not in (float, int) or not math.isfinite(timeout) or timeout <= 0:
             raise ValueError("Use a finite positive timeout.")
-        if version not in ("V1", "V24"):
+        if version not in ("V1", *_ONYX_REALMS):
             raise ValueError("Unsupported Rubric version.")
         self.version = version
         self.origin = origin.rstrip("/")
@@ -96,20 +98,22 @@ class RubricClient:
         raise RubricClientError("Rubric read request failed.")
 
     def _check_realm(self, network):
-        if self.version == "V24":
-            if isinstance(network, dict) and network.get("chainId") == "onyx-1" and network.get("realm") == ONYX_V24_REALM:
-                return
-        elif not isinstance(network, dict) or network.get("realm") != ONYX_V24_REALM:
-            return
-        raise RubricClientError("Response does not match the selected Rubric deployment.")
+        realm = network.get("realm") if isinstance(network, dict) else None
+        if self.version == "V1":
+            matches = realm not in _ONYX_REALMS.values()
+        else:
+            matches = (isinstance(network, dict) and network.get("chainId") == "onyx-1"
+                       and realm == _ONYX_REALMS[self.version])
+        if not matches:
+            raise RubricClientError("Response does not match the selected Rubric deployment.")
 
     def _route(self, path: str) -> str:
-        # Keep RPC reads separate. Unsupported V24 features must never fall back to the original realm.
+        # Keep RPC reads separate. A versioned request must never fall back to another realm.
         if self.version == "V1":
             return path
-        if path not in _V24_ROUTES:
-            raise RubricClientError("This service has no V24 endpoint.")
-        return "/api/v24/" + path.removeprefix("/api/").removeprefix("v2/")
+        if self.version not in _ONYX_REALMS or path not in _VERSIONED_ROUTES:
+            raise RubricClientError(f"This service has no {self.version} endpoint.")
+        return f"/api/{self.version.lower()}/" + path.removeprefix("/api/").removeprefix("v2/")
 
     def _api(self, path: str, params: dict[str, str]) -> dict[str, Any]:
         data = self._read(self._route(path), params)

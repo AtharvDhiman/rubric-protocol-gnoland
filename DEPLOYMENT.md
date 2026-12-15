@@ -130,7 +130,17 @@ upload=(bash scripts/deploy-realm.sh "$chain" "$rpc" "$key" "$deployer")
 "${upload[@]}" --check
 ```
 
-The V25 path is occupied on Onyx at [block 1,871,960](https://rpc.onyx.testnets.gno.land/tx?hash=0x1406730ca4d5a4a284549d27782d08645851f6cae213c48b91e0b6b4aa0e1cab). Its preflight reserves 10,300,000 ugnot for storage plus 100,000 ugnot for gas. The live configuration reports `panelCommitSeconds=300`. New V25 deposits are paused after QA. Restore an active verifier and reviewer roster before reopening funding. Public creation, previous proofs and deadlines remain on their original realms. The deployment script preserves 43,200 seconds for real-value builds.
+The [V25 upload at block 1,871,960](https://rpc.onyx.testnets.gno.land/tx?hash=0x1406730ca4d5a4a284549d27782d08645851f6cae213c48b91e0b6b4aa0e1cab) is live. See the [subsequent admin receipts](README.md#verified-onyx-testnet-transactions). The current Onyx deployment accepts standard V25 bounties with a 100,000 ugnot cap. Its 300-second panel commitment interval applies to disputes opened there. Existing V24 panels keep their original deadlines. A paused V24 realm still supports submissions, reviews, refunds and settlement.
+
+### Onyx website settings
+
+Keep `RUBRIC_REALM=gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit` and `RUBRIC_CHAIN_ID=onyx-1` for the hosted app. Changing the primary path would repoint historical reads. V24 and V25 use explicit routes, separate sign-ins and their own receipt checkpoints.
+
+Set `NEXT_PUBLIC_RUBRIC_ONYX_RELEASE=v25` and `RUBRIC_MONITOR_V25=both` for production. Rebuild the browser and server together. In an incident use `paused` to close new funding through the app while leaving recovery available. An on-chain pause separately requires an admin call to `SetLimits`. Omitting the release flag selects the older V24 interface for compatibility. Never fall back to that interface to service a V25 escrow.
+
+For a read-only check from `web/`, set the shell's `RUBRIC_REALM` to the full path **including** `/v25` for the CLI process only. With the Onyx RPC and chain ID set, run `npx tsx scripts/verify-realm.mts v25-open` or use `v25-paused` for a paused deployment. These two checks validate the approved standard bounty configuration, with the deployer as the testnet fee recipient. They make no claims about panel or quorum registrations. Confirm reviewer eligibility on the correct realm before a vote. Do not reuse QA grants for a public panel.
+
+Run `node scripts/test-realm-cutover.mjs` with `RUBRIC_BROWSER_URL` set to the deployment origin and the matching release flag. It checks funding, the original proofs, V24 recovery and the V25 explorer without a wallet signature.
 
 ## Frontend and production deployment
 

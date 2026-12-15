@@ -4,24 +4,32 @@ The client uses the Python standard library. It makes read-only requests and can
 
 ## Choose a deployment
 
-The default client uses the original application routes. Pass `version="V24"` for the Onyx V24 realm. The client checks the deployment identity on circuit, workflow, passport, quorum and proof reads. A V24 request cannot silently fall back to the original API.
+Choose `version="V25"` for the Onyx realm with a five-minute reviewer commit window. Keep the original version when looking up an existing bounty. The default remains `"V1"` for compatibility.
+
+| Version | Realm constant | Example bounty ID |
+| --- | --- | --- |
+| `V25` | `ONYX_V25_REALM` | `b72bec1d95ccd352981d48041568cbb5` |
+| `V24` | `ONYX_V24_REALM` | `c71da121c4964185aec5e8afa42cea84` |
+| `V1` | `ONYX_V1_REALM` | `c9290d29d5304349a18bd709e74a9262` |
+
+The client checks the deployment identity on circuit, workflow, passport, quorum and individual proof reads. A versioned request stays on its own API even if that deployment is unavailable.
 
 ```python
-from rubric_client import ONYX_V24_REALM, RubricClient, verify_chain_state
+from rubric_client import ONYX_V25_REALM, RubricClient, verify_chain_state
 
-client = RubricClient("https://rubric-protocol-gnoland.vercel.app", version="V24")
-bounty = "c71da121c4964185aec5e8afa42cea84"
+client = RubricClient("https://rubric-protocol-gnoland.vercel.app", version="V25")
+bounty = "b72bec1d95ccd352981d48041568cbb5"
 proof = client.proof(bounty)
 print(client.health())
 print(client.chain_reference(bounty)["receipts"])
 print(verify_chain_state(
-    proof, "https://rpc.onyx.testnets.gno.land", trusted_realm=ONYX_V24_REALM,
+    proof, "https://rpc.onyx.testnets.gno.land", trusted_realm=ONYX_V25_REALM,
 ))
 ```
 
 Use `search_proofs` with a bounty ID, wallet address or transaction hash. The client accepts hexadecimal and base64 hashes. `proof_badge_url` builds the image URL for a settled proof. The server verifies settlement when the image is requested.
 
-Both deployments expose agent profiles, the agent directory, job listings, recommendations, verifier profiles, protocol telemetry, risk analysis and contributor rankings. The Python client makes public reads. Signed-in activity, team membership and verification run history use the TypeScript client with a same-origin wallet session.
+The Python client supports public reads of agent profiles, the agent directory, job listings, recommendations, verifier profiles, protocol telemetry, risk analysis and contributor rankings. Signed-in activity, team membership and verification run history use the TypeScript client with a same-origin wallet session.
 
 `evidence_availability(task_id)` reports storage and commitment status. `export_portable_archive(task_id)` requests the public manifest export and checks its task ID, visibility and SHA-256 digest. Use `verify_chain_state` on the separate proof for an independent chain check.
 

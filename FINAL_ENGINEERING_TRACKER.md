@@ -1,5 +1,12 @@
 # Rubric Protocol — Final Engineering Completion & Production Upgrade Tracker
 
+## 15 December 2026 (IST) / Onyx V25 funding
+
+- [x] Match V24's verifier and fee recipient at block 1,879,658. Open V25 at 1,879,766. Verify the staged production build and public funding checks before pausing V24 deposits at 1,879,796. [Admin receipts](README.md#verified-onyx-testnet-transactions)
+- [x] Keep old work on its own realm. Separate V25 wallet sessions, evidence, proof search, API routes and receipt indexing. Check the exact operator, cap, fee, voting interval and verifier gas before a new escrow. Validate V25 panel grants before requesting funding in Adena.
+- [x] Pass 486 web tests with live judge tests enabled, three deployment checks, 26 Python tests, lint, type checking and the production build. Pass the live desktop and mobile browser suites, verify the V25 archived payout against Onyx and confirm the V24 proof remains disputed.
+- [ ] Existing V24 escrow at cutover comprises one open bounty and one dispute totalling 0.15 test GNOT. The dispute still needs authorized reveals by both committed reviewers. No escrow or reviewer permissions were transferred, and no new user bounty was created in this release.
+
 ## 15 December 2026 (IST) / One-click Formula launch
 
 - [x] Replace the reaction drill with a single Launch button at `/#lights-out`. The five red lights go out after a 1.5-second sequence and Auto drive starts without another press. With reduced motion, Launch skips the light sequence and scroll transition.
