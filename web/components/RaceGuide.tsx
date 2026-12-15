@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowDown, ArrowUpRight, Pause, Play } from "lucide-react";
+import { StartPractice } from "./StartPractice";
 
 const stages = [
   [
@@ -137,9 +138,33 @@ function TrackMarkings({ phase }: { phase: (typeof stages)[number][0] }) {
   }
 }
 
-export function RaceGuide({ prefix, payout }: { prefix: string; payout: string }) {
+type GuideProps = { circuit: string; prefix: string; payout: string };
+type DriveMode = "idle" | "pending" | "running";
+const reducedMotion = "(prefers-reduced-motion: reduce)";
+
+export function RaceGuide({ circuit, prefix, payout }: GuideProps) {
+  const [mode, setMode] = useState<DriveMode>("idle");
+  function launch() {
+    if (!document.hidden && !matchMedia(reducedMotion).matches) setMode("pending");
+  }
+
+  return (
+    <>
+      <StartPractice circuit={circuit} onLaunch={launch} starting={mode === "pending"} />
+      <Track prefix={prefix} payout={payout} mode={mode} setMode={setMode} />
+    </>
+  );
+}
+
+type TrackProps = Omit<GuideProps, "circuit"> & {
+  mode: DriveMode;
+  setMode: (mode: DriveMode) => void;
+};
+
+function Track({ prefix, payout, mode, setMode }: TrackProps) {
   const [lap, setLap] = useState(0);
-  const [drive, setDrive] = useState(false);
+  const drive = mode === "running";
+  const control = useRef<HTMLButtonElement>(null);
   const track = useRef<HTMLElement>(null);
   const road = useRef<SVGPathElement>(null);
   const car = useRef<SVGGElement>(null);
@@ -149,13 +174,13 @@ export function RaceGuide({ prefix, payout }: { prefix: string; payout: string }
   const clearance = useRef(0);
 
   function go(index: number, focusStory = false) {
-    setDrive(false);
+    setMode("idle");
     const story = track.current?.querySelectorAll<HTMLElement>(".stage-story")[index];
     if (!story) return;
     if (focusStory) story.querySelector("h3")?.focus({ preventScroll: true });
     story.scrollIntoView({
       block: story.offsetHeight + clearance.current > innerHeight ? "start" : "center",
-      behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+      behavior: matchMedia(reducedMotion).matches ? "instant" : "smooth",
     });
   }
 
@@ -171,7 +196,7 @@ export function RaceGuide({ prefix, payout }: { prefix: string; payout: string }
       scale = 1;
     let active = true;
     let centers: number[] = [];
-    const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+    const reduced = matchMedia(reducedMotion);
     const draw = () => {
       frame = 0;
       if (!active || !root.isConnected) return;
@@ -180,7 +205,8 @@ export function RaceGuide({ prefix, payout }: { prefix: string; payout: string }
       const y = (innerHeight + clearance.current) / 2 - rect.top;
       const index = centers.reduce((best, v, i) => (Math.abs(v - y) < Math.abs(centers[best] - y) ? i : best), 0);
       setLap(index);
-      const target = reduced.matches ? centers[index] : Math.min(centers[last], Math.max(centers[0], y));
+      const snap = reduced.matches && root.dataset.driving !== "true";
+      const target = snap ? centers[index] : Math.min(centers[last], Math.max(centers[0], y));
       // The S bends are monotone in y. Map the viewport to actual arc length.
       let low = 0,
         high = length;
@@ -241,37 +267,77 @@ export function RaceGuide({ prefix, payout }: { prefix: string; payout: string }
   }, []);
 
   useEffect(() => {
-    if (!drive) return;
-    let frame = 0,
-      previousTime = performance.now(),
-      position = scrollY;
-    const stop = () => setDrive(false);
-    const tick = (now: number) => {
-      const lastStage = track.current?.querySelector("article:last-child");
-      if (!lastStage?.isConnected) return;
-      const end = lastStage.getBoundingClientRect();
-      const remaining = end.top + end.height / 2 - (innerHeight + clearance.current) / 2;
-      if (remaining <= 1) return stop();
-      position += Math.min(remaining, (Math.min(50, now - previousTime) * Math.max(135, innerHeight / 5)) / 1000);
-      previousTime = now;
-      window.scrollTo({ top: position, behavior: "instant" });
-      frame = requestAnimationFrame(tick);
-    };
-    frame = requestAnimationFrame(tick);
+    if (mode === "idle") return;
+    const reduced = matchMedia(reducedMotion);
+    const stop = () => setMode("idle");
     const interrupt = (event: Event) => {
-      if (event.target instanceof Element && event.target.closest(".autopilot") &&
-          (event.type === "touchstart" || (event instanceof KeyboardEvent && ["Enter", " "].includes(event.key)))) return;
+      if (event.target instanceof Node && control.current?.contains(event.target) &&
+          (event.type === "pointerdown" || (event instanceof KeyboardEvent && ["Enter", " "].includes(event.key)))) return;
       stop();
     };
-    for (const event of ["wheel", "touchstart", "keydown"]) window.addEventListener(event, interrupt, { passive: true });
+    // Capture the next input, never the Space press that triggered the launch.
+    const events = ["wheel", "pointerdown", "keydown"];
+    for (const event of events) window.addEventListener(event, interrupt, { passive: true, capture: true });
+    window.addEventListener("blur", stop);
+    document.addEventListener("visibilitychange", stop);
+    reduced.addEventListener("change", stop);
+    let timer = 0;
+    if (mode === "pending") {
+      // Leave the reaction time visible briefly. Retry, scroll and Escape cancel this handoff.
+      timer = window.setTimeout(() => {
+        if (document.hidden || reduced.matches) return stop();
+        control.current?.focus({ preventScroll: true });
+        setMode("running");
+      }, 900);
+    }
     return () => {
-      cancelAnimationFrame(frame);
-      for (const event of ["wheel", "touchstart", "keydown"]) window.removeEventListener(event, interrupt);
+      clearTimeout(timer);
+      for (const event of events) window.removeEventListener(event, interrupt, true);
+      window.removeEventListener("blur", stop);
+      document.removeEventListener("visibilitychange", stop);
+      reduced.removeEventListener("change", stop);
     };
-  }, [drive]);
+  }, [mode, setMode]);
+
+  useEffect(() => {
+    if (!drive) return;
+    const sectors = track.current?.querySelectorAll("article");
+    if (!sectors?.length) return;
+    const center = (index: number) => {
+      const box = sectors[index].getBoundingClientRect();
+      return scrollY + box.top + box.height / 2 - (innerHeight + clearance.current) / 2;
+    };
+    const origin = scrollY;
+    const grid = center(0);
+    const rewind = origin >= center(last) - 1;
+    // Both controls use the same route. Enter from practice, resume in place,
+    // or restart at the grid if the car has already parked.
+    const approach = origin < grid && !matchMedia(reducedMotion).matches ? 520 : 0;
+    let position = rewind ? grid : Math.max(grid, origin);
+    const start = performance.now();
+    let previousTime = start;
+    const tick = (now: number) => {
+      if (!sectors[0].isConnected) return;
+      const elapsed = Math.max(0, now - start);
+      if (elapsed < approach) {
+        const t = elapsed / approach;
+        window.scrollTo({ top: origin + (grid - origin) * t * t * (3 - 2 * t), behavior: "instant" });
+      } else {
+        const end = Math.min(center(last), document.documentElement.scrollHeight - innerHeight);
+        const dt = Math.max(0, Math.min(50, now - previousTime)) / 1000;
+        position = Math.min(end, position + dt * Math.max(135, innerHeight / 5));
+        window.scrollTo({ top: position, behavior: "instant" });
+        if (position >= end) return setMode("idle");
+      }
+      previousTime = now;
+      frame = requestAnimationFrame(tick);
+    };
+    let frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [drive, setMode]);
 
   return (
-    <section id="format" aria-label="Race format" className="road-trip" ref={track}>
+    <section id="format" aria-label="Race format" className="road-trip" data-driving={drive} ref={track}>
       <svg className="route-art" aria-hidden="true">
         <defs>
           <pattern id="runoff" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(32)">
@@ -436,11 +502,10 @@ export function RaceGuide({ prefix, payout }: { prefix: string; payout: string }
           ))}
         </div>
         <button
+          ref={control}
+          type="button"
           className="autopilot"
-          onClick={() => {
-            if (!drive && lap === last) track.current?.scrollIntoView({ behavior: "instant" });
-            setDrive(!drive);
-          }}
+          onClick={() => setMode(drive ? "idle" : "running")}
         >
           {drive ? (
             <>

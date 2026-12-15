@@ -39,7 +39,13 @@ function status(run: Start) {
   }
 }
 
-export function StartPractice({ circuit }: { circuit: string }) {
+type PracticeProps = {
+  circuit: string;
+  onLaunch: () => void;
+  starting: boolean;
+};
+
+export function StartPractice({ circuit, onLaunch, starting }: PracticeProps) {
   const [run, setRun] = useState<Start>({ phase: "idle" });
   const [best, setBest] = useState<number | null>(null);
   const [last, setLast] = useState<number | null>(null);
@@ -107,6 +113,7 @@ export function StartPractice({ circuit }: { circuit: string }) {
         try { localStorage.setItem(bestKey, String(ms)); } catch { /* Use session state. */ }
       }
       setRun({ phase: "finished", ms, record });
+      onLaunch();
     }
   }
 
@@ -128,7 +135,9 @@ export function StartPractice({ circuit }: { circuit: string }) {
               <div key={i} data-lit={run.phase === "waiting" && i <= run.lights}><i /><i /></div>
             ))}
           </div>
-          <div className={styles.signal} role="status" aria-atomic="true">{status(run)}</div>
+          <div className={styles.signal} role="status" aria-atomic="true">
+            {status(run)}{starting && " · Auto drive starting"}
+          </div>
           <button type="button" className={styles.launch} aria-describedby="start-instructions"
             onBlur={() => { if (active) setRun({ phase: "cancelled" }); }}
             onKeyDown={e => {

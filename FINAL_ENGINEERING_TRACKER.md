@@ -1,5 +1,12 @@
 # Rubric Protocol — Final Engineering Completion & Production Upgrade Tracker
 
+## 15 December 2026 (IST) / Launch to track
+
+- [x] Show the clean start result for 0.9 seconds, then bring the animated Formula car into view and drive through the seven sectors. Jump starts, cancellations and timeouts leave the track idle.
+- [x] Keep Auto drive available without a practice run. Pause and resume in place, park at the last sector and start a fresh run from the grid after parking.
+- [x] Cancel automatic playback on direct input, tab switches and loss of window focus. Respect reduced motion by requiring explicit Auto drive in that mode.
+- [x] Check car movement after a launch and a manual start in Chrome and touchscreen Firefox. Verify a full lap, parking and restart in Chrome. Pass 447 tests, lint, type checks and the production build.
+
 ## 15 December 2026 (IST) / Formula car start practice
 
 - [x] Add the number 07 car and a five-light reaction drill at `/#lights-out`. The browser measures the time from lights out to the press and stores the personal best locally. A jump start, tab change or timeout leaves the best unchanged. No wallet is needed.

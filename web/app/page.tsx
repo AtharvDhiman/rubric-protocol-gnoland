@@ -2,7 +2,6 @@ import Image from "next/image";
 import Link from "next/link";
 import { ArrowDown, ArrowDownRight, ArrowRight, ArrowUpRight, Fingerprint, Flag, LockKeyhole, ScanLine } from "lucide-react";
 import { RaceGuide } from "@/components/RaceGuide";
-import { StartPractice } from "@/components/StartPractice";
 import { SettlementMap } from "@/components/SettlementMap";
 import { SettlementExamples } from "@/components/SettlementExamples";
 import { demoLinks } from "@/lib/public-demo";
@@ -127,8 +126,7 @@ export default async function Home() {
         </div>
       </section>
 
-      <StartPractice circuit={links.circuit} />
-      <RaceGuide prefix={v24 ? "/v24" : ""} payout={links.payout} />
+      <RaceGuide circuit={links.circuit} prefix={v24 ? "/v24" : ""} payout={links.payout} />
 
       <section className="finish">
         <div className="wrap finish-inner">

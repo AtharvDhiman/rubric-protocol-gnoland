@@ -6,6 +6,61 @@ import axe from "axe-core";
 const base = (process.env.RUBRIC_BROWSER_URL ?? "http://127.0.0.1:3278").replace(/\/$/, "");
 const out = process.env.RUBRIC_SCREENSHOTS;
 const sizes = process.env.RUBRIC_WIDTHS?.split(",").map(Number) ?? [1440, 390];
+
+async function expectNoDrive(page) {
+  // Observe the whole score-to-track handoff window, including a delayed start.
+  await assert.rejects(page.getByRole("button", { name: "Pause drive", exact: true })
+    .waitFor({ timeout: 2200 }), { name: "TimeoutError" });
+  assert.ok(await page.getByRole("button", { name: "Auto drive", exact: true }).isVisible());
+}
+
+async function checkDrive(browser, viewport, issues) {
+  const touch = viewport.width < 761;
+  const page = await browser.newPage({ viewport, hasTouch: touch, reducedMotion: "no-preference" });
+  page.on("pageerror", error => issues.push(error.message));
+  const button = name => page.getByRole("button", { name, exact: true });
+  const press = name => touch ? button(name).tap() : button(name).click();
+  const phase = state => page.locator('#lights-out [data-phase="' + state + '"]').waitFor({ timeout: 10000 });
+  const moving = async () => {
+    await button("Pause drive").waitFor({ timeout: 5000 });
+    // Measure the car along the SVG road. Scrolling a stationary illustration is insufficient.
+    const start = await page.locator("#format .race-car").evaluate(car => car.getCTM().f);
+    await page.waitForFunction(y => {
+      const car = document.querySelector("#format .race-car");
+      const rect = car.getBoundingClientRect();
+      return car.getCTM().f > y + 30 && rect.top > 0 && rect.bottom < innerHeight;
+    }, start, { timeout: 5000 });
+  };
+
+  // The manual button must work in a fresh session without a launch or previous score.
+  await page.goto(base + "/#format");
+  await page.locator("#format .race-car[transform]").waitFor();
+  await press("Auto drive");
+  await moving();
+  await press("Pause drive");
+  await button("Auto drive").waitFor();
+  await press("Auto drive");
+  await moving();
+  await page.mouse.wheel(0, 80);
+  await button("Auto drive").waitFor({ timeout: 3000 });
+
+  await page.locator("#lights-out").evaluate(el => el.scrollIntoView({ behavior: "instant" }));
+  await press("Start practice");
+  await press("Launch");
+  await phase("early");
+  await expectNoDrive(page);
+  await press("Try again");
+  await phase("go");
+  if (touch) await press("Launch");
+  else await page.keyboard.press("Space");
+  await phase("finished");
+  // No scrolling or button press between the successful launch and visible movement.
+  await moving();
+  await press("Pause drive");
+  await button("Auto drive").waitFor();
+  await page.close();
+}
+
 for (const width of sizes) {
   const mobile = width < 761;
   const browser = await (width === 390 ? firefox.launch() : chromium.launch({ channel: "chrome" }));
@@ -83,6 +138,7 @@ for (const width of sizes) {
     const score = await times.first().innerText();
     assert.match(score, /^[1-9]\d* ms$/);
     assert.equal(await times.last().innerText(), score);
+    await expectNoDrive(page);
     await page.reload();
     await practice.getByText(score, { exact: true }).waitFor();
     assert.deepEqual(await times.allTextContents(), ["—", score]);
@@ -201,7 +257,8 @@ for (const width of sizes) {
     await button("Replace").click();
     assert.match(await page.locator("#bounty-criteria").inputValue(), /screenshot showing the car/);
     assert.equal(await button("Seal and fund").isEnabled(), false);
+    await checkDrive(browser, page.viewportSize(), issues);
     assert.deepEqual(issues, []);
-    console.log("PASS", width, "race start, stored best, racing templates, receipt comparison, sector keys, home replay, search, draft, panel, evidence, accessibility");
+    console.log("PASS", width, "launch to track, manual drive, pause, reduced motion, stored best, racing templates, receipt comparison, sector keys, home replay, search, draft, panel, evidence, accessibility");
   } finally { await browser.close(); }
 }
