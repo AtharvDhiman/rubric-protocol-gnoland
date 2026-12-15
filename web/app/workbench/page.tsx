@@ -14,7 +14,7 @@ import { categories, type Rubric } from "@/lib/hash";
 import { auditDraft, rubricQuality, suggestCriteria, workbenchDraftKey } from "@/lib/workbench";
 
 export default function Workbench() {
-  const { circuitApi, prefix, v24 } = useRealmPaths();
+  const { circuitApi, prefix, v24, v25 } = useRealmPaths();
   const router = useRouter();
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState<typeof categories[number]>("Code");
@@ -116,7 +116,7 @@ export default function Workbench() {
     try {
       const response = await fetch(circuitApi + "?id=" + id, { signal: AbortSignal.timeout(12000), cache: "no-store" });
       const data = await response.json();
-      assertRouteNetwork(data.network, v24);
+      assertRouteNetwork(data.network, v24, v25);
       const task = taskSchema.safeParse(data.task);
       const evidence = parseRubric(data.task?.rubric);
       if (!response.ok || !task.success || task.data.id !== id || !evidence || !matchesRubric(task.data, evidence))

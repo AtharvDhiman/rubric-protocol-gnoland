@@ -137,7 +137,7 @@ export async function POST(request: Request) {
     const net = network();
     if (!["dev", "onyx-1"].includes(net.chainId)) return reply({ error: "This network is read-only." }, 403);
     if (!(await quorumVersion())) {
-      return reply({ error: "Active realm does not expose V24 independent verifier quorum." }, 409);
+      return reply({ error: "This realm does not support independent verifier quorum." }, 409);
     }
     const [task, quorum, config, now] = await Promise.all([
       getTask(data.taskId),

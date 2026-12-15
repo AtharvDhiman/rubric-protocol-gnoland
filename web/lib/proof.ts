@@ -14,11 +14,12 @@ import { archivedReviewSchema, verifyArchivedReview } from "./signed-review";
 import { panelSchema, workflowSchema } from "./workflow";
 import { verifyPanelEvidence } from "./panel-proof";
 import { onyxV24Realm } from "./onyx-v24";
+import { onyxV25Realm } from "./realm-release";
+export { onyxV25Realm };
 import { quorumSchema, quorumTranscriptSchema, validateAssessment, verifierAssessmentSchema } from "./quorum";
 
 export const proofNoteLimit = 20;
 export const proofReceiptLimit = 16;
-export const onyxV25Realm = "gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit/v25";
 
 const receiptSchema = z.object({
   task: z.string().max(32),

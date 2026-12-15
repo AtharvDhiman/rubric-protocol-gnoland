@@ -4,6 +4,7 @@ import { proofSearchParams, proofSearchValue } from "@/lib/proof-search";
 import { useEffect, useId, useState } from "react";
 import Link from "next/link";
 import { onyxV24PanelId, onyxV24Realm } from "@/lib/onyx-v24";
+import { onyxV25PanelId } from "@/lib/onyx-v25-panel";
 import { matchOnyxRecords, onyxTxURL } from "@/lib/onyx-proofs";
 import { OnyxProofs } from "./OnyxProofs";
 import { ArrowUpRight, Copy, Download, ExternalLink, FileCheck2, Printer, RefreshCw, ScanLine, Search } from "lucide-react";
@@ -77,10 +78,18 @@ function decisionLabel(method: Task["method"], evidence: unknown) {
   return "Automated verdict";
 }
 
-export function ProofExplorer({ id, v24 = false, showOnyx = false, initialQuery = "", showPanelArchive = false }: {
-  initialQuery?: string; id?: string; v24?: boolean; showOnyx?: boolean; showPanelArchive?: boolean;
+// A versioned Onyx proof must never fall through to the base API, even if
+// an imported certificate declares the right realm on the wrong chain.
+function proofPrefix({ realm, chainId }: ProofBundle["network"]) {
+  if (realm === onyxV25Realm) return chainId === "onyx-1" ? "/v25" : null;
+  if (realm === onyxV24Realm) return chainId === "onyx-1" ? "/v24" : null;
+  return "";
+}
+
+export function ProofExplorer({ id, v24 = false, v25 = false, showOnyx = false, initialQuery = "", showPanelArchive = false }: {
+  initialQuery?: string; id?: string; v24?: boolean; v25?: boolean; showOnyx?: boolean; showPanelArchive?: boolean;
 }) {
-  const prefix = v24 ? "/v24" : "";
+  const prefix = v25 ? "/v25" : v24 ? "/v24" : "";
   const [query, setQuery] = useState(initialQuery);
   const [cursor, setCursor] = useState("");
   const [next, setNext] = useState("");
@@ -114,8 +123,8 @@ export function ProofExplorer({ id, v24 = false, showOnyx = false, initialQuery 
         if (id) {
           const proof = parseBundle(data.proof);
           if (!proof || proof.task.id !== id) throw new Error("The server returned an unreadable or unrelated proof.");
-          if (v24 && (proof.network.chainId !== "onyx-1" || proof.network.realm !== onyxV24Realm))
-            throw new Error("This proof does not belong to the Onyx V24 deployment.");
+          if (proofPrefix(proof.network) !== prefix)
+            throw new Error("This proof belongs to a different deployment.");
           // Keep verification and replay selection on a clock-only refresh. A
           // changed record must never inherit the previous verification badge.
           setSnapshot(previous => ({
@@ -141,13 +150,14 @@ export function ProofExplorer({ id, v24 = false, showOnyx = false, initialQuery 
       clearTimeout(timeout);
       controller.abort();
     };
-  }, [id, query, cursor, attempt, prefix, v24]);
+  }, [id, query, cursor, attempt, prefix]);
 
   function search(raw: string) {
     const value = proofSearchValue(raw);
     const url = new URL(window.location.href);
     url.searchParams.delete("q");
-    if (value) url.searchParams.set("search", value);
+    // Bare /v25/proof is the permanent public panel archive.
+    if (value || v25) url.searchParams.set("search", value);
     else url.searchParams.delete("search");
     window.history.replaceState(null, "", url);
     if (query === value && !cursor) return;
@@ -156,7 +166,7 @@ export function ProofExplorer({ id, v24 = false, showOnyx = false, initialQuery 
     setQuery(value);
     setCursor("");
   }
-  const featured = showOnyx && !id && !cursor ? matchOnyxRecords(query) : null;
+  const featured = !v25 && showOnyx && !id && !cursor ? matchOnyxRecords(query) : null;
   const hasFeatured = featured && (featured.proofs.length > 0 || featured.operations.length > 0);
   const indexed = tasks.filter(task => !featured?.proofs.some(record =>
     record.id === task.id && (record.version === "V24") === v24 &&
@@ -203,7 +213,7 @@ export function ProofExplorer({ id, v24 = false, showOnyx = false, initialQuery 
     try {
       const { task, evidence } = imported.bundle;
       const source = imported.bundle.network;
-      if (v24 !== (source.chainId === "onyx-1" && source.realm === onyxV24Realm))
+      if (proofPrefix(source) !== prefix)
         throw new Error("Open the matching version of Proof Explorer to restore this record.");
       const response = await fetch("/api" + prefix + "/circuit", {
         method: "POST",
@@ -224,13 +234,13 @@ export function ProofExplorer({ id, v24 = false, showOnyx = false, initialQuery 
       <DashboardHeader
         label={
           <>
-            <FileCheck2 size={17} aria-hidden="true" /> {v24 ? "Onyx V24 · Public record" : "Public record"}
+            <FileCheck2 size={17} aria-hidden="true" /> {v25 ? "Onyx V25 · Public record" : v24 ? "Onyx V24 · Public record" : "Public record"}
           </>
         }
         title="PROOF EXPLORER"
         description="Inspect the evidence and transaction receipts behind a bounty."
       >
-        <Link className="button outline" href={prefix + (id ? "/proof" : "/circuit")}>
+        <Link className="button outline" href={prefix + (id ? (v25 ? "/proof?search=" : "/proof") : "/circuit")}>
           {id ? "Search proofs" : "Browse bounties"} <ArrowUpRight size={15} aria-hidden="true" />
         </Link>
       </DashboardHeader>
@@ -373,7 +383,8 @@ export function ProofExplorer({ id, v24 = false, showOnyx = false, initialQuery 
             {notice}
           </p>
         )}
-        {imported && !imported.example && imported.bundle.network.realm !== onyxV25Realm && (
+        {imported && !imported.example && proofPrefix(imported.bundle.network) === prefix &&
+          !(v25 && imported.bundle.task.id === onyxV25PanelId) && (
           <>
             <button type="button" className="button outline" onClick={() => void restore()}>
               Restore evidence that matches the live realm
@@ -395,9 +406,9 @@ export function Certificate({ bundle, live, onRefresh, refreshing, refreshFailed
   const quorumValid = verifyQuorumEvidence(bundle);
   const panelValid = verifyPanelEvidence(bundle);
   const { task, evidence, network, receipts, workflow } = bundle;
-  const v24 = network.chainId === "onyx-1" && network.realm === onyxV24Realm;
-  const v25 = network.chainId === "onyx-1" && network.realm === onyxV25Realm;
-  const prefix = v24 ? "/v24" : v25 ? "/v25" : "";
+  const prefix = proofPrefix(network);
+  const v24 = prefix === "/v24";
+  const v25 = prefix === "/v25";
   const rubric = checks.some(c => c.field === "rubric" && c.status === "matching") ? parseRubric(evidence.rubric) : null;
   const decision = decisionLabel(task.method, checks.some(c => c.field === "verdict" && c.status === "matching") ? evidence.verdict : undefined);
   const amounts = transfers(bundle);
@@ -413,6 +424,7 @@ export function Certificate({ bundle, live, onRefresh, refreshing, refreshFailed
     setChain(undefined);
     setChainError("");
     try {
+      if (prefix === null) throw new Error("The proof's realm and chain ID do not match.");
       const response = await fetch(`/api${prefix}/proof?id=${task.id}&verify=1`, { signal: AbortSignal.timeout(16_000) });
       const json = await response.json();
       if (!response.ok) throw new Error(json.error || "Unable to read confirmed chain evidence.");
@@ -500,7 +512,7 @@ export function Certificate({ bundle, live, onRefresh, refreshing, refreshFailed
         </button>}
         {live && <ShareQr path={prefix + "/proof/" + task.id} label="QR code for this public settlement proof" />}
         {live && chain?.verified && task.status === "SETTLED" &&
-          <a className="button outline" href={(v24 ? "/api/v24" : "/api/v2") + "/proof-badge?id=" + task.id}>Open embeddable badge</a>}
+          <a className="button outline" href={"/api" + (prefix || "/v2") + "/proof-badge?id=" + task.id}>Open embeddable badge</a>}
       </div>
       {chainError && <p className="message fault" role="alert">{chainError}</p>}
       {copyNotice && <p role="status">{copyNotice}</p>}

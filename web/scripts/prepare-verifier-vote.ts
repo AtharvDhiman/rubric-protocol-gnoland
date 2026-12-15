@@ -13,7 +13,7 @@ async function main() {
   const { version, args, circuitApi } = cliDeployment(process.argv.slice(2));
   const [origin, id, wallet, destination] = args;
   if (args.length !== 4 || !origin || !idPattern.test(id ?? "") || !addressPattern.test(wallet ?? "") || !destination)
-    throw new Error("Usage: tsx scripts/prepare-verifier-vote.ts [--v24] <app-origin> <bounty-id> <verifier-wallet> <new-report.json>");
+    throw new Error("Usage: tsx scripts/prepare-verifier-vote.ts [--v24|--v25] <app-origin> <bounty-id> <verifier-wallet> <new-report.json>");
   const url = new URL(origin);
   if (url.origin !== origin.replace(/\/$/, "") || (url.protocol !== "https:" &&
     !(url.protocol === "http:" && ["localhost", "127.0.0.1"].includes(url.hostname))))

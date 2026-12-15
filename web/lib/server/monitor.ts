@@ -18,16 +18,17 @@ function verificationBatch() {
 
 // The authenticated scheduler shares one job allowance and one time budget.
 // Never interrupt a started verifier or release its lock on a wall-clock timer.
-export function monitorSlots(work: MonitorWork, second: MonitorWork): [MonitorSlot, MonitorSlot] {
+export function monitorSlots(workloads: MonitorWork[]): MonitorSlot[] {
   const jobs = { remaining: verificationBatch() };
-  const start = Date.now();
-  const verifyMs = work === "index" ? 0 : 40_000;
-  const indexMs = work === "verify" ? 0 : 40_000;
-  const firstVerify = second === "index" ? verifyMs : verifyMs / 2;
-  return [
-    { jobs, verifyUntil: start + firstVerify, indexUntil: start + firstVerify + indexMs / 2 },
-    { jobs, verifyUntil: start + verifyMs + indexMs / 2, indexUntil: start + verifyMs + indexMs },
-  ];
+  let deadline = Date.now();
+  const verifyMs = Math.floor(40_000 / Math.max(1, workloads.filter(work => work !== "index").length));
+  const indexMs = Math.floor(40_000 / Math.max(1, workloads.filter(work => work !== "verify").length));
+  return workloads.map(work => {
+    if (work !== "index") deadline += verifyMs;
+    const verifyUntil = deadline;
+    if (work !== "verify") deadline += indexMs;
+    return { jobs, verifyUntil, indexUntil: deadline };
+  });
 }
 
 export async function runMonitor(work: MonitorWork = "both", slot?: MonitorSlot) {

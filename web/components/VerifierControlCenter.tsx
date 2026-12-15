@@ -434,7 +434,7 @@ function VerifierPanel({ session }: { session: ReturnType<typeof useWalletWebSes
           <p className="muted">
             {data?.version
               ? "No open submitted quorum bounties currently awaiting verifier votes."
-              : "Quorum assignments appear when connected to a V24 quorum-enabled realm."}
+              : "Quorum assignments appear when connected to a quorum-enabled realm."}
           </p>
         )}
       </section>

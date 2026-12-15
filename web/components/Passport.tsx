@@ -5,20 +5,21 @@ import { ShareQr } from "@/components/ShareQr";
 import { addressPattern, gnot } from "@/lib/circuit";
 import { getPassport } from "@/lib/server/passport";
 
-import { inOnyxV24 } from "@/lib/server/realm-context";
+import { inOnyxV24, inOnyxV25 } from "@/lib/server/realm-context";
 import { realmPaths } from "@/lib/realm-paths";
 
-export async function Passport({ params, v24 }: { params: Promise<{ wallet: string }>; v24: boolean }) {
-  const { prefix, api } = realmPaths(v24 ? "/v24" : "");
+export async function Passport({ params, v24, v25 = false }: { params: Promise<{ wallet: string }>; v24: boolean; v25?: boolean }) {
+  const { prefix, api } = realmPaths(v25 ? "/v25" : v24 ? "/v24" : "");
   const { wallet } = await params;
   if (!addressPattern.test(wallet)) notFound();
-  const profile = await (v24 ? inOnyxV24(() => getPassport(wallet), () => null) : getPassport(wallet)).catch(() => null);
+  const scoped = v25 ? inOnyxV25 : inOnyxV24;
+  const profile = await (v24 || v25 ? scoped(() => getPassport(wallet), () => null) : getPassport(wallet)).catch(() => null);
   const v2 = profile?.reputationV2;
 
   return (
     <div className="wrap dashboard">
       <DashboardHeader
-        label={v24 ? "Onyx V24" : profile?.chainId ?? "Wallet profile"}
+        label={v25 ? "Onyx V25" : v24 ? "Onyx V24" : profile?.chainId ?? "Wallet profile"}
         title="RACE PASSPORT"
         description="Versioned on-chain reputation breakdown, reviewer reliability, and verified settlement records."
       />

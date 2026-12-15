@@ -16,6 +16,16 @@ test("hosted configuration binds origins, database and signer policy", () => {
     assert.throws(() => validateHostedEnvironment({ ...env, ...invalid }));
 });
 
+test("V25 keeps the historic Onyx scope and requires receipt and verifier monitoring", () => {
+  const onyx = { ...env, RUBRIC_CHAIN_ID: "onyx-1", RUBRIC_RPC: "https://rpc.onyx.testnets.gno.land",
+    NEXT_PUBLIC_RUBRIC_ONYX_RELEASE: "v25", RUBRIC_MONITOR_V25: "both" };
+  assert.doesNotThrow(() => validateHostedEnvironment(onyx));
+  assert.doesNotThrow(() => validateHostedEnvironment({ ...onyx, NEXT_PUBLIC_RUBRIC_ONYX_RELEASE: "paused", RUBRIC_MONITOR_V25: "index" }));
+  for (const invalid of [{ RUBRIC_REALM: realm + "/v25" }, { RUBRIC_REALM: realm + "/v24" },
+    { NEXT_PUBLIC_RUBRIC_ONYX_RELEASE: "typo" }, { RUBRIC_MONITOR_V25: "off" }, env])
+    assert.throws(() => validateHostedEnvironment({ ...onyx, ...invalid }));
+});
+
 function check(options = {}) {
   const { path = realm, chain = "gnoland-1", fee = "100000", mode = "--check" } = options;
   // Run the actual CLI against in-process fixtures. No external RPC or signing tool.

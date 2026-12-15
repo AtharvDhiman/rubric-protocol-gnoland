@@ -7,7 +7,6 @@ import { DashboardHeader } from "@/components/DashboardHeader";
 import { gnot, parseSubmission, toUgnot } from "@/lib/circuit";
 import { hashRubricHex, hashSubmissionHex, hashVerdictHex, type Rubric } from "@/lib/hash";
 import { demoLinks, onyxPayoutPath } from "@/lib/public-demo";
-import { onyxV24Realm } from "@/lib/onyx-v24";
 import { practiceChecks } from "./practice";
 
 const steps = ["Seal criteria", "Submit work", "Verify evidence", "Settle", "Proof receipt"];
@@ -62,8 +61,8 @@ export function GuidedDemo({ v24 }: { v24: boolean }) {
       });
       const health = await response.json();
       if (!response.ok) throw new Error("Live infrastructure status could not be fetched.");
-      if (v24 && (health.network !== "onyx-1" || health.realm !== onyxV24Realm)) {
-        setLiveState("The server could not confirm the Onyx V24 realm.");
+      if (v24 && (health.network !== "onyx-1" || health.realm !== links.realm)) {
+        setLiveState(`The server could not confirm the ${links.label} realm.`);
         return;
       }
       if (health.network === "gnoland-1") {
@@ -71,9 +70,13 @@ export function GuidedDemo({ v24 }: { v24: boolean }) {
         return;
       }
       if (!["onyx-1", "dev"].includes(health.network)) throw new Error("Unsupported network.");
+      if (health.fundingError) {
+        setLiveState(health.fundingError);
+        return;
+      }
       const ready = health.callable === true && health.database === "connected";
       setCanFund(ready);
-      const network = health.network === "dev" ? "Local development network" : v24 ? "Onyx V24 testnet" : "Onyx testnet";
+      const network = health.network === "dev" ? "Local development network" : v24 ? links.label + " testnet" : "Onyx testnet";
       const verifier = health.verifierConfigured ? "Verifier configured." : "Automatic verification is not configured.";
       setLiveState(
         ready
@@ -113,7 +116,7 @@ export function GuidedDemo({ v24 }: { v24: boolean }) {
         label={
           mode === "live" ? (
             <>
-              <Radio size={17} aria-hidden="true" /> {v24 ? "Onyx V24 testnet" : "Live testnet"}
+              <Radio size={17} aria-hidden="true" /> {v24 ? links.label + " testnet" : "Live testnet"}
             </>
           ) : (
             <>
@@ -169,7 +172,7 @@ export function GuidedDemo({ v24 }: { v24: boolean }) {
               {canFund ? "Open the live circuit" : "Browse the circuit"}
             </Link>
             <Link href={links.payout} className="button outline">
-              Verify the confirmed Onyx payout
+              {links.prefix === "/v25" ? "Verify the V24 Adena payout" : "Verify the confirmed Onyx payout"}
             </Link>
             <a href={links.gnoweb} className="button outline">Open the Onyx realm</a>
           </div>

@@ -1,8 +1,9 @@
 import { dailyLimit, requiredFunds, type TaskView, type RealmConfig, type Receipt } from "../circuit";
 import { confidenceThreshold, judgeConfigured, judgeModel } from "../verifier";
 import { chainHead, scope, walletFunds } from "./chain";
-import { network, supportsOnyxV24, verifierResources } from "./realm-context";
+import { network, supportsOnyxV24, supportsOnyxV25, verifierResources } from "./realm-context";
 import { onyxV24Realm } from "../onyx-v24";
+import { isRetiredRealm, isV25Realm, v25FundingError } from "../realm-release";
 import { keyAddress, signingKey, verifierConfigured } from "./gnokey";
 import { monitorState, quotaUsed, queueCounts, recentJobs } from "./storage";
 
@@ -99,14 +100,15 @@ function scheduledRetries(ready: boolean): "configured" | "off" | "unavailable" 
   if (!supportsOnyxV24()) return "unavailable";
   if (net.realm === onyxV24Realm && process.env.RUBRIC_REALM !== onyxV24Realm &&
       process.env.RUBRIC_MONITOR_V24 !== "both") return "off";
+  if (isV25Realm(net) && (!supportsOnyxV25() || process.env.RUBRIC_MONITOR_V25 !== "both")) return "off";
   if (!ready || (process.env.CRON_SECRET?.trim().length ?? 0) < 24) return "unavailable";
   return "configured";
 }
 
 let cached: { until: number; address: Promise<string | undefined> } | undefined;
-export async function health(config: RealmConfig) {
+async function verifierStatus(config: RealmConfig, refresh = false) {
   const verifier = verifierConfigured();
-  if (verifier && (!cached || cached.until < Date.now())) {
+  if (verifier && (refresh || !cached || cached.until < Date.now())) {
     cached = {
       until: Date.now() + 60_000,
       address: signingKey()
@@ -114,9 +116,37 @@ export async function health(config: RealmConfig) {
         .catch(() => undefined),
     };
   }
-  const funds = await walletFunds(config.verifier).catch(() => null);
-  const signer = verifier && cached ? await cached.address : undefined;
-  const [used, monitor, jobs, head] = await Promise.all([
+  const [funds, signer] = await Promise.all([
+    walletFunds(config.verifier).catch(() => null),
+    verifier ? cached?.address : undefined,
+  ]);
+  const signerMatches = Boolean(verifier && signer && signer === config.verifier);
+  const funded = !!funds && funds.balance >= requiredFunds(funds, 0) && funds.fee <= 20_000;
+  return { signerMatches, funded, funds };
+}
+
+// Only the admission of new escrow depends on this policy. Existing work must
+// still be recoverable, reviewable and payable after a release change.
+export async function fundingError(
+  config: RealmConfig, check?: "preflight" | { signerMatches: boolean; funded: boolean },
+): Promise<string | undefined> {
+  const net = network();
+  if (isRetiredRealm(net)) return "This realm is closed to new bounties. Use Onyx V25 for new work.";
+  if (!isV25Realm(net)) return;
+  const blocked = v25FundingError(config);
+  if (blocked) return blocked;
+  if (!supportsOnyxV25() || !verifierConfigured() || !judgeConfigured())
+    return "The Onyx V25 verifier is not configured for new bounties.";
+  // A dashboard already queried the signer and gas. A new wallet preflight
+  // always checks them again, independently of the dashboard's last read.
+  const { signerMatches, funded } = typeof check === "object" ? check : await verifierStatus(config, check === "preflight");
+  if (!signerMatches) return "The configured verifier does not match the Onyx V25 operator.";
+  if (!funded) return "The Onyx V25 verifier gas reserve could not be confirmed.";
+}
+
+export async function health(config: RealmConfig) {
+  const [{ signerMatches, funded, funds }, used, monitor, jobs, head] = await Promise.all([
+    verifierStatus(config),
     quotaUsed(verifierResources(scope())),
     monitorState(scope()).catch(() => null),
     queueCounts(scope()),
@@ -126,8 +156,6 @@ export async function health(config: RealmConfig) {
   const indexed = monitor && Number.isSafeInteger(monitor.height) && monitor.height > 0 ? monitor.height : 0;
   // A newer checkpoint than the RPC sample is inconclusive, never proof of zero lag.
   const lagBlocks = height !== null && indexed > 0 && indexed <= height ? height - indexed : null;
-  const signerMatches = Boolean(verifier && signer && signer === config.verifier);
-  const funded = !!funds && funds.balance >= requiredFunds(funds, 0) && funds.fee <= 20_000;
   const lastRun = monitor?.lastRun ?? null;
   const now = Date.now();
   const heartbeatUnavailable = monitor === null || (lastRun !== null &&

@@ -31,7 +31,7 @@ import {
   scope,
   walletFunds,
 } from "@/lib/server/chain";
-import { health, queue, selectTasks } from "@/lib/server/dashboard";
+import { fundingError, health, queue, selectTasks } from "@/lib/server/dashboard";
 import { projectTask, warmTaskIndex, chainTaskCount } from "@/lib/server/task-index";
 import { verifiedNote } from "@/lib/server/notes";
 import { capture, matchesProofEvent } from "@/lib/server/receipts";
@@ -110,6 +110,9 @@ export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
   const id = params.get("id");
   const viewer = params.get("viewer");
+  const funding = params.has("funding");
+  if (funding && (params.get("funding") !== "1" || !params.has("funds") || !viewer))
+    return error("Funding checks require a wallet address and funds query.", 400);
   const page = Number(params.get("page") ?? 0);
   const title = params.get("q")?.trim() ?? "";
   const min = params.get("minimum");
@@ -150,6 +153,10 @@ export async function GET(request: Request) {
       if (net.chainId === "gnoland-1") return error("Mainnet is in read-only mode.", 403);
       if (!(await evidenceStorageAvailable()))
         return error("Bounty signing requires a writable evidence database.", 503);
+      if (funding) {
+        const reason = await fundingError(await getSettings(), "preflight");
+        if (reason) return error(reason, 409);
+      }
       return reply({ ...await walletFunds(viewer), chainId: net.chainId, realm: net.realm });
     }
     const [now, config, stats, detail, reviewer, funds] = await Promise.all([
@@ -193,12 +200,13 @@ export async function GET(request: Request) {
     const events = detail ? history.filter(r => matchesProofEvent(detail, r, workflow, quorum, panel)) : history;
     const activity = isMine && viewer ? selectTasks(records, new URLSearchParams("view=mine"), viewer, events,
       await reviewActivity(scope(),viewer)).activity : {};
-    const head = await chainHead();
+    const [head, dashboard] = await Promise.all([chainHead(), overview ? health(config) : undefined]);
     return reply({
       serverTime: now,
       network: { ...net, rpc: head.rpc },
       ready: true,
       config,
+      fundingError: await fundingError(config, dashboard),
       stats,
       reviewer,
       funds,
@@ -215,7 +223,7 @@ export async function GET(request: Request) {
       ...(overview
         ? {
             analytics: await indexAnalytics(scope(), config.feeBps),
-            health: await health(config),
+            health: dashboard,
             queue: await queue(),
           }
         : {}),

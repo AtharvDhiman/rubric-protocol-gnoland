@@ -20,7 +20,7 @@ async function main() {
 
   if (!AGENT_CAPABILITIES.includes(mode) || !origin || !bounty || !filePath) {
     throw new Error(
-      `Usage: tsx scripts/run-agent-pipeline.ts [--v24] --mode=<${AGENT_CAPABILITIES.join("|")}> --origin=<url> --bounty=<task-id> --file=<path> [--wallet=<g1...>]`,
+      `Usage: tsx scripts/run-agent-pipeline.ts [--v24|--v25] --mode=<${AGENT_CAPABILITIES.join("|")}> --origin=<url> --bounty=<task-id> --file=<path> [--wallet=<g1...>]`,
     );
   }
 

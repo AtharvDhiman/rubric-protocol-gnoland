@@ -1,6 +1,6 @@
 "use client";
 
-import { navigationPrefix } from "@/lib/public-demo";
+import { navigationPrefix, scopedHref } from "@/lib/public-demo";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -9,13 +9,13 @@ import { ArrowUpRight, ChevronRight, Menu, X } from "lucide-react";
 import { CircuitSearch } from "./CircuitSearch";
 import styles from "./SiteHeader.module.css";
 
-const v24Links = [
-  { href: "/v24/workflows", label: "Workflows" },
-  { href: "/v24/proof", label: "Proof Explorer" },
-  { href: "/v24/workbench", label: "Workbench" },
-  { href: "/v24/activity", label: "Activity" },
-  { href: "/v24/podium", label: "Podium" },
-  { href: "/v24/telemetry", label: "Telemetry" },
+const realmLinks = [
+  { href: "/workflows", label: "Workflows" },
+  { href: "/proof", label: "Proof Explorer" },
+  { href: "/workbench", label: "Workbench" },
+  { href: "/activity", label: "Activity" },
+  { href: "/podium", label: "Podium" },
+  { href: "/telemetry", label: "Telemetry" },
 ];
 const entryLinks = [
   { href: "/#format", label: "Drive the circuit" },
@@ -32,10 +32,10 @@ export function SiteHeader({ defaultV24 }: { defaultV24: boolean }) {
   const [open, setOpen] = useState(false);
   const path = usePathname();
   const prefix = navigationPrefix(path, defaultV24);
-  const v24 = prefix === "/v24";
-  const links = v24 && path.startsWith("/v24") ? v24Links : [
-    ...entryLinks,
-    ...tools.map(link => ({ ...link, href: prefix + link.href })),
+  const scoped = prefix && path.startsWith(prefix + "/");
+  const links = [
+    ...(scoped ? [] : entryLinks),
+    ...(scoped ? realmLinks : tools).map(link => ({ ...link, href: scopedHref(prefix, link.href) })),
   ];
   const toggle = useRef<HTMLButtonElement>(null);
   const navigation = useRef<HTMLElement>(null);
@@ -69,7 +69,8 @@ export function SiteHeader({ defaultV24 }: { defaultV24: boolean }) {
         </Link>
         <nav ref={navigation} className={styles.nav} id="site-navigation" aria-label="Primary navigation" data-open={open}>
           {links.map(({ href, label }) => {
-            const selected = href === path || (href === prefix + "/proof" && path.startsWith(href + "/"));
+            const section = href.split("?")[0];
+            const selected = section === path || (section === prefix + "/proof" && path.startsWith(section + "/"));
             return (
               <Link
                 key={href}
@@ -90,7 +91,7 @@ export function SiteHeader({ defaultV24 }: { defaultV24: boolean }) {
             aria-current={path === prefix + "/circuit" ? "page" : undefined}
             onClick={() => setOpen(false)}
           >
-            {v24 ? "Onyx V24" : "Launch app"} <ArrowUpRight size={17} aria-hidden />
+            {prefix ? "Onyx " + prefix.slice(1).toUpperCase() : "Launch app"} <ArrowUpRight size={17} aria-hidden />
           </Link>
           <button
             ref={toggle}

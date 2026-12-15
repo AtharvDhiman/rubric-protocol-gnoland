@@ -1,12 +1,16 @@
 import { bech32 } from "@scure/base";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { onyxV24Realm } from "./onyx-v24";
+import { onyxV25Realm, onyxLegacyRealm } from "./realm-release";
 import { checkFunds, callRealm, connectWallet, currentAccount, signNote, UnknownTransactionError } from "./adena";
 import { maxDeposit } from "./circuit";
 
 const wallet = bech32.encode("g", bech32.toWords(new Uint8Array(20).fill(2)));
 const other = bech32.encode("g", bech32.toWords(new Uint8Array(20).fill(3)));
 const network = { chainId: "dev", rpc: "http://localhost:26657", realm: "gno.land/r/demo/proofcircuit/v24", explorer: "" };
+const v24 = { chainId: "onyx-1", rpc: "https://rpc.onyx.testnets.gno.land", realm: onyxV24Realm, explorer: "" };
+const legacy = { ...v24, realm: onyxLegacyRealm };
+const v25 = { ...v24, realm: onyxV25Realm };
 const id = "a".repeat(32);
 const digest = "b".repeat(64);
 const args = [id, digest];
@@ -30,20 +34,62 @@ function setup() {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   vi.useRealTimers();
 });
 
 describe("Adena account and signatures", () => {
   it("binds V24 funding to the exact Onyx package and rejects a legacy response", async () => {
+    vi.stubEnv("NEXT_PUBLIC_RUBRIC_ONYX_RELEASE", "v24");
     const { request } = setup();
-    const v24 = { chainId: "onyx-1", rpc: "https://rpc.onyx.testnets.gno.land", realm: onyxV24Realm, explorer: "" };
-    const legacy = { ...v24, realm: v24.realm.slice(0, -4) };
     request.mockResolvedValueOnce(Response.json({ ...funds, ...legacy }));
     await expect(checkFunds(v24, wallet, 1)).rejects.toThrow("realm changed");
-    expect(request).toHaveBeenCalledWith("/api/v24/circuit?funds=1&viewer=" + wallet, expect.anything());
+    expect(request).toHaveBeenCalledWith("/api/v24/circuit?funds=1&viewer=" + wallet + "&funding=1", expect.anything());
     request.mockResolvedValueOnce(Response.json({ ...funds, ...legacy }));
     await checkFunds(legacy, wallet, 1);
-    expect(request).toHaveBeenLastCalledWith("/api/circuit?funds=1&viewer=" + wallet, expect.anything());
+    expect(request).toHaveBeenLastCalledWith("/api/circuit?funds=1&viewer=" + wallet + "&funding=1", expect.anything());
+  });
+  it.each(["paused", "v25"])("disables all old deposits under %s while preserving original zero-value calls", async release => {
+    vi.stubEnv("NEXT_PUBLIC_RUBRIC_ONYX_RELEASE", release);
+    const { adena, request } = setup();
+    for (const net of [legacy, v24]) {
+      for (const fn of ["Seal", "SealWithChallenge", "SealWorkflow", "SealProject", "SealWithQuorum", "SealWithPanel"])
+        await expect(callRealm(net, wallet, fn, args, 100)).rejects.toThrow("closed to new bounties");
+    }
+    if (release === "paused") await expect(callRealm(v25, wallet, "Seal", args, 100)).rejects.toThrow("paused");
+    expect(request).not.toHaveBeenCalled();
+    expect(adena.DoContract).not.toHaveBeenCalled();
+    adena.GetAccount.mockResolvedValue(account(wallet, "onyx-1"));
+    for (const [net, endpoint, method] of [
+      [legacy, "/api/circuit", "Reclaim"], [v24, "/api/v24/circuit", "RevealPanelVote"],
+      [v25, "/api/v25/circuit", "SubmitWork"],
+    ] as const) {
+      request.mockResolvedValueOnce(Response.json({ ...funds, ...net }));
+      await callRealm(net, wallet, method, args);
+      expect(request).toHaveBeenLastCalledWith(endpoint + "?funds=1&viewer=" + wallet, expect.anything());
+      expect(adena.DoContract).toHaveBeenLastCalledWith(expect.objectContaining({
+        messages: [{ type: "/vm.m_call", value: expect.objectContaining({ pkg_path: net.realm, send: "", func: method }) }],
+      }));
+    }
+  });
+  it("rechecks the V25 deposit request at signing and refuses an inactive or mismatched realm", async () => {
+    vi.stubEnv("NEXT_PUBLIC_RUBRIC_ONYX_RELEASE", "v25");
+    const { adena, request } = setup();
+    adena.GetAccount.mockResolvedValue(account(wallet, "onyx-1"));
+    request.mockResolvedValueOnce(Response.json({ ...funds, ...v25 }))
+      .mockResolvedValueOnce(Response.json({ error: "Funding paused" }, { status: 409 }))
+      .mockResolvedValueOnce(Response.json({ ...funds, ...v24 }));
+    const quote = await checkFunds(v25, wallet, 100);
+    await expect(callRealm(v25, wallet, "Seal", args, 100, quote.fee)).rejects.toThrow("Funding paused");
+    await expect(callRealm(v25, wallet, "Seal", args, 100)).rejects.toThrow("realm changed");
+    expect(adena.DoContract).not.toHaveBeenCalled();
+    request.mockResolvedValueOnce(Response.json({ ...funds, ...v25 }));
+    await callRealm(v25, wallet, "Seal", args, 100);
+    expect(request).toHaveBeenCalledTimes(4);
+    expect(request).toHaveBeenLastCalledWith("/api/v25/circuit?funds=1&viewer=" + wallet + "&funding=1", expect.anything());
+    expect(adena.DoContract).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      messages: [{ type: "/vm.m_call", value: expect.objectContaining({ pkg_path: onyxV25Realm, send: "100ugnot" }) }],
+    }));
   });
   it("detects a missing wallet and handles already-connected sessions", async () => {
     vi.stubGlobal("window", {});

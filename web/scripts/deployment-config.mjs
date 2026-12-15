@@ -9,6 +9,14 @@ export function validateHostedEnvironment(env) {
     throw new Error("Use the matching public RUBRIC_EXPLORER.");
   if (!/^gno\.land\/r\/[a-z0-9][a-z0-9_]*(?:\/[a-z][a-z0-9_]*)+$/.test(env.RUBRIC_REALM ?? ""))
     throw new Error("Configure RUBRIC_REALM with the exact deployed path.");
+  const release = env.NEXT_PUBLIC_RUBRIC_ONYX_RELEASE ?? "v24";
+  if (!["paused", "v24", "v25"].includes(release))
+    throw new Error("Use paused, v24 or v25 for NEXT_PUBLIC_RUBRIC_ONYX_RELEASE.");
+  if (release !== "v24" && (mainnet ||
+      env.RUBRIC_REALM !== "gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit"))
+    throw new Error("Keep the original Onyx realm as the primary scope for this release.");
+  if (release === "v25" && env.RUBRIC_MONITOR_V25 !== "both")
+    throw new Error("Enable V25 receipt indexing and verification retries with RUBRIC_MONITOR_V25=both.");
   const origin = URL.parse(env.RUBRIC_ORIGIN ?? "");
   if (!origin || origin.protocol !== "https:" || origin.origin !== env.RUBRIC_ORIGIN)
     throw new Error("Set RUBRIC_ORIGIN to the canonical HTTPS origin without a trailing slash.");

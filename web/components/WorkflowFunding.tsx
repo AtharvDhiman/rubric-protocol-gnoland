@@ -2,6 +2,7 @@
 
 import { useRealmPaths } from "@/lib/use-realm-paths";
 import { assertRouteNetwork } from "@/lib/realm-paths";
+import { isRetiredRealm } from "@/lib/realm-release";
 import { useState, type FormEvent } from "react";
 import { gnot, maxDeposit, parseRubric, toUgnot, type CircuitNetwork, type RealmConfig } from "@/lib/circuit";
 import { callRealm, checkFunds, UnknownTransactionError, validGnoAddress } from "@/lib/adena";
@@ -10,6 +11,20 @@ import { requestJson } from "@/lib/wallet-web";
 import { panelDuration } from "./PanelProgress";
 
 const newId = () => crypto.randomUUID().replaceAll("-", "");
+
+// Reviewer grants are scoped to the deployed realm, even for the same wallet.
+// Check every proposed reviewer before asking Adena to spend gas.
+export async function checkV25Reviewers(members: string[]) {
+  const checks = await Promise.all(members.map(async member => {
+    const state = await requestJson<{ network: CircuitNetwork; reviewer?: boolean; fundingError?: string }>(
+      "/api/v25/workflows?viewer=" + encodeURIComponent(member));
+    assertRouteNetwork(state.network, false, true);
+    if (state.fundingError) throw new Error(state.fundingError);
+    return state.reviewer === true;
+  }));
+  const missing = checks.indexOf(false);
+  if (missing >= 0) throw new Error(`Reviewer ${missing + 1} is not enabled on Onyx V25. Choose an authorized reviewer before funding.`);
+}
 
 export function PanelTerms({ config }: { config: Pick<RealmConfig, "challengeWindow" | "panelCommitSeconds"> }) {
   return <p>
@@ -33,13 +48,15 @@ export async function publishCircuit(endpoint: string, payload: unknown) {
 }
 
 export function WorkflowFunding({
-  network, wallet, config, now, onFunded, quorumAvailable,
+  network, wallet, config, now, onFunded, quorumAvailable, fundingError,
 }: {
   network: CircuitNetwork; wallet: string; config: RealmConfig; now: number;
   quorumAvailable?: boolean;
+  fundingError?: string;
   onFunded: (id: string, project: boolean, message: string) => void;
 }) {
-  const { circuitApi, v24 } = useRealmPaths();
+  const { circuitApi, v24, v25 } = useRealmPaths();
+  const retired = isRetiredRealm(network);
   const [mode, setMode] = useState("selection");
   const [count, setCount] = useState(2);
   const [busy, setBusy] = useState(false);
@@ -60,7 +77,9 @@ export function WorkflowFunding({
     let transaction: string | undefined;
     let saved = false;
     try {
-      assertRouteNetwork(network, v24);
+      assertRouteNetwork(network, v24, v25);
+      if (retired || fundingError || config.paused)
+        throw new Error(fundingError || "New bounties are paused.");
       if (localStorage.getItem(recoveryKey))
         throw new Error("A previous funding request is unresolved. Recover its criteria or check the transaction before clearing the saved copy.");
       const length = project ? count : 1;
@@ -96,6 +115,7 @@ export function WorkflowFunding({
         if (members.length < 3 || members.length > 5 || quorum <= members.length / 2 || quorum > members.length ||
           !Number.isInteger(quorum) || members.some(member => !independent(member)) || new Set(members).size !== members.length)
           throw new Error("Choose three to five valid reviewer wallets and a majority quorum.");
+        if (v25) await checkV25Reviewers(members);
         args.push(members.join(","), String(quorum));
       } else {
         const revisions = Number(value("revisions"));
@@ -143,7 +163,7 @@ export function WorkflowFunding({
     if (busy) return;
     setBusy(true);
     try {
-      assertRouteNetwork(network, v24);
+      assertRouteNetwork(network, v24, v25);
       const previous = JSON.parse(localStorage.getItem(recoveryKey) || "null");
       if (!previous) throw new Error("No saved funding draft is available on this device.");
       for (const item of previous.milestones)
@@ -157,8 +177,8 @@ export function WorkflowFunding({
   }
 
   return <section className="panel form">
-    <h2>Fund a bounty or milestone project</h2>
-    <form className="form" onSubmit={fund}>
+    <h2>{retired ? "Existing workflow recovery" : "Fund a bounty or milestone project"}</h2>
+    {!retired && <form className="form" onSubmit={fund}>
       <label>Participation or escrow type<select value={mode} onChange={e => setMode(e.target.value)} disabled={busy}>
         <option value="selection">Open applications with creator selection</option>
         <option value="invitation">Invitation and protected reservation</option>
@@ -201,8 +221,8 @@ export function WorkflowFunding({
         <label>Allowed reasons<select name="revisionReasons"><option value="both">Evidence or requirements</option><option value="evidence">Evidence</option><option value="requirements">Requirements</option></select></label>
         <p>Escrow with revisions requires an independent reviewer’s final decision.</p>
       </details>}
-      <button type="submit" className="button primary" disabled={busy || config.paused}>{busy ? "Waiting for confirmation…" : "Approve terms and fund in Adena"}</button>
-    </form>
+      <button type="submit" className="button primary" disabled={busy || config.paused || !!fundingError}>{busy ? "Waiting for confirmation…" : "Approve terms and fund in Adena"}</button>
+    </form>}
     <details>
       <summary>Recover saved criteria</summary>
       <p>Restore a confirmed bounty without another signature. Older drafts can be exported for manual recovery on the bounty page.</p>

@@ -11,6 +11,7 @@ import { readPanelArchive } from "./server/onyx-v25-archive";
 import { onyxRPC } from "./server/rpc";
 
 function onyx() {
+  vi.stubEnv("NEXT_PUBLIC_RUBRIC_ONYX_RELEASE", "v24");
   vi.stubEnv("RUBRIC_CHAIN_ID", "onyx-1").stubEnv("RUBRIC_RPC", onyxRPC)
     .stubEnv("RUBRIC_REALM", onyxV24Realm.replace(/\/v24$/, ""))
     .stubEnv("RUBRIC_EXPLORER", "https://onyx.testnets.gno.land");

@@ -8,7 +8,8 @@ import { VerifierJobs } from "@/components/VerifierJobs";
 import { publicRepository } from "@/lib/public-demo";
 
 export function DeveloperHub() {
-  const { api, prefix, circuitApi, v24 } = useRealmPaths();
+  const { api, prefix, circuitApi, v24, v25 } = useRealmPaths();
+  const version = v25 ? "V25" : v24 ? "V24" : "";
   return (
     <div className="wrap dashboard">
       <DashboardHeader
@@ -18,7 +19,7 @@ export function DeveloperHub() {
       />
       <div className="dash-grid">
         <section className="panel form">
-          <h2>Public APIs {v24 ? "(Onyx V24)" : "(v1 & v2)"}</h2>
+          <h2>Public APIs {version ? "(Onyx " + version + ")" : "(v1 & v2)"}</h2>
           <ul>
             <li><Link href={circuitApi + "/health"}>Realm health and network</Link></li>
             <li><Link href={api + "/workflows"}>Versioned workflow capabilities</Link></li>
@@ -50,12 +51,12 @@ export function DeveloperHub() {
           <pre className="submission">
             {`cd web
 # Prepare a report without broadcasting
-npx tsx scripts/verifier-runner.ts --origin=http://localhost:3000${v24 ? " --v24" : ""} --home="$VERIFIER_HOME" --key="$VERIFIER_KEY" --provider=deterministic --once
+npx tsx scripts/verifier-runner.ts --origin=http://localhost:3000${version ? " --" + version.toLowerCase() : ""} --home="$VERIFIER_HOME" --key="$VERIFIER_KEY" --provider=deterministic --once
 
 # Check evidence against a bounty
-npx tsx scripts/run-agent-pipeline.ts --mode=json-schema --origin=http://localhost:3000${v24 ? " --v24" : ""} --bounty="$BOUNTY_ID" --file=sample.json`}
+npx tsx scripts/run-agent-pipeline.ts --mode=json-schema --origin=http://localhost:3000${version ? " --" + version.toLowerCase() : ""} --bounty="$BOUNTY_ID" --file=sample.json`}
           </pre>
-          {v24 && <p>For V24, use <code>--v24</code> with the Onyx chain ID and the exact V24 realm in your verifier configuration.</p>}
+          {version && <p>For {version}, use <code>--{version.toLowerCase()}</code> with the Onyx chain ID and the exact {version} realm in your verifier configuration.</p>}
           <p>Set <code>RUBRIC_CHAIN_ID</code>, <code>RUBRIC_RPC</code> and <code>RUBRIC_REALM</code> for the same network
             as the local app. Set <code>VERIFIER_HOME</code> to the isolated keyring directory and <code>VERIFIER_KEY</code> to
             its key name. The optional <code>--auto-vote</code> mode is limited to dev or Onyx and requires <code>--out</code>

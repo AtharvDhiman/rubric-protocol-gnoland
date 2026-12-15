@@ -4,6 +4,7 @@ import { checkDatabase } from "@/lib/server/storage";
 import { operator } from "@/lib/server/verify";
 import { runVerdict } from "@/lib/verifier";
 import { requiredFunds } from "@/lib/circuit";
+import { fundingError } from "@/lib/server/dashboard";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -18,6 +19,7 @@ export async function GET() {
     ),
     realmStatus(),
   ]);
+  const config = status === "active" ? await getSettings().catch(() => null) : null;
   return Response.json(
     {
       network: net.chainId,
@@ -25,7 +27,8 @@ export async function GET() {
       database,
       realmStatus: status,
       awaitingApproval: status === "pending",
-      callable: status === "active" && Boolean(await getSettings().catch(() => null)),
+      callable: Boolean(config),
+      fundingError: config ? await fundingError(config) : undefined,
       verifierConfigured: verifierConfigured(),
       geminiConfigured: Boolean(process.env.GEMINI_API_KEY),
     },

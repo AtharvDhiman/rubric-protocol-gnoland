@@ -3,6 +3,7 @@ import { noticeId, type ActivityPreferences } from "./activity";
 import { agentListing, type AgentListing } from "./agent-profile";
 import { addressPattern, idPattern, matchesRubric, parseRubric, parseSubmission, transactionHash, type CircuitNetwork, type Stats, type Task, type TaskView } from "./circuit";
 import { onyxV24Realm } from "./onyx-v24";
+import { onyxV25Realm } from "./realm-release";
 import type { getPassport } from "./server/passport";
 import type { inspectEvidenceAvailability, PortableArchive } from "./server/replication";
 import type { listNotifications, listTeams, recentVerificationRuns } from "./server/storage";
@@ -13,7 +14,7 @@ import { checkCsvCriterion } from "./artifact-data";
 import { workflowSchema, projectSchema } from "./workflow";
 import { quorumProfileSchema, quorumSchema, verifierAssessmentSchema } from "./quorum";
 
-export type RubricVersion = "V1" | "V24";
+export type RubricVersion = "V1" | "V24" | "V25";
 export type RubricClientOptions = { timeoutMs?: number; maxRetries?: number; version?: RubricVersion };
 type Resource = "circuit" | "circuit/health" | "proof" | "workflows" | "passport" | "quorum" | "metrics" | "podium"
   | "agents" | "agents/jobs" | "activity" | "teams" | "session" | "verifiers" | "runs" | "proof-badge"
@@ -66,7 +67,7 @@ export class RubricClient {
     if (url.pathname !== "/" || url.search || url.hash) throw new Error("Use an application origin without a path.");
     this.origin = url.origin;
     this.version = options.version ?? "V1";
-    if (this.version !== "V1" && this.version !== "V24") throw new Error("Unsupported Rubric version.");
+    if (!["V1", "V24", "V25"].includes(this.version)) throw new Error("Unsupported Rubric version.");
     this.timeoutMs = options.timeoutMs ?? 20_000;
     if (!Number.isSafeInteger(this.timeoutMs) || this.timeoutMs <= 0 || this.timeoutMs > 2_147_483_647)
       throw new Error("Use a positive timeout in milliseconds.");
@@ -75,13 +76,14 @@ export class RubricClient {
   }
 
   private route(resource: Resource) {
-    if (this.version === "V24") return "/api/v24/" + resource;
+    if (this.version !== "V1") return "/api/" + this.version.toLowerCase() + "/" + resource;
     return (resource === "proof" || resource.startsWith("circuit") ? "/api/" : "/api/v2/") + resource;
   }
 
   private checkRealm(net: Pick<CircuitNetwork, "chainId" | "realm"> | undefined) {
-    if (this.version === "V24" ? net?.chainId !== "onyx-1" || net.realm !== onyxV24Realm
-      : net?.realm === onyxV24Realm)
+    const expected = this.version === "V25" ? onyxV25Realm : onyxV24Realm;
+    if (this.version !== "V1" ? net?.chainId !== "onyx-1" || net.realm !== expected
+      : net?.realm === onyxV24Realm || net?.realm === onyxV25Realm)
       throw new RubricSdkError("Response does not match the selected Rubric deployment.", 409, "REALM_MISMATCH");
   }
 
@@ -92,9 +94,9 @@ export class RubricClient {
   }
 
   private async request<T>(path: string, init?: RequestInit) {
-    // Never fall back to the default deployment for services without a V24 route.
-    if (this.version === "V24" && !path.startsWith("/api/v24/"))
-      throw new RubricSdkError("This service has no V24 endpoint.", 501, "UNSUPPORTED_DEPLOYMENT");
+    // Never send a scoped request to the default deployment.
+    if (this.version !== "V1" && !path.startsWith("/api/" + this.version.toLowerCase() + "/"))
+      throw new RubricSdkError("This service has no " + this.version + " endpoint.", 501, "UNSUPPORTED_DEPLOYMENT");
     const method = (init?.method ?? "GET").toUpperCase();
     const canRetry = method === "GET";
     let lastError: unknown;

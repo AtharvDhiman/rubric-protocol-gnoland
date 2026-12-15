@@ -1,8 +1,9 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { practiceChecks } from "../app/demo/practice";
 import { onyxProofs, proofPath } from "./onyx-proofs";
 import { onyxV24Realm } from "./onyx-v24";
-import { demoLinks, navigationPrefix, onyxPayoutPath } from "./public-demo";
+import { demoLinks, navigationPrefix, onyxPayoutPath, scopedHref } from "./public-demo";
+import { onyxV25Realm } from "./realm-release";
 import { supportsOnyxV24, withOnyxV24 } from "./server/realm-context";
 import { onyxRPC } from "./server/rpc";
 
@@ -10,6 +11,17 @@ const legacy = onyxV24Realm.replace(/\/v24$/, "");
 afterEach(() => vi.unstubAllEnvs());
 
 describe("public entry routes", () => {
+  beforeEach(() => { vi.stubEnv("NEXT_PUBLIC_RUBRIC_ONYX_RELEASE", "v24"); });
+  it.each(["paused", "v25"])("moves new work but never reassigns a payout in %s mode", release => {
+    vi.stubEnv("NEXT_PUBLIC_RUBRIC_ONYX_RELEASE", release);
+    const links = demoLinks(true);
+    expect(links).toMatchObject({ circuit: "/v25/circuit", health: "/api/v25/circuit/health", realm: onyxV25Realm,
+      payout: "/v24/proof/a42395a0b7c94dcd8500fcd9613397c6", proofRealm: "https://onyx.testnets." + onyxV24Realm });
+    expect(navigationPrefix(links.payout, true)).toBe("/v24");
+    expect(navigationPrefix("/demo", true)).toBe("/v25");
+    expect(navigationPrefix("/", false)).toBe("");
+    expect(scopedHref(links.prefix, "/proof")).toBe("/v25/proof?search=");
+  });
   it("uses the same deployment allowlist as the V24 API, without external reads", async () => {
     vi.stubEnv("RUBRIC_CHAIN_ID", "onyx-1");
     vi.stubEnv("RUBRIC_REALM", legacy);

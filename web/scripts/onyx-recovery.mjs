@@ -48,7 +48,8 @@ async function indexReceipts(token, deadline) {
       const data = await read("/monitor?work=index", indexTimeout, token);
       const lags = [remainingBlocks(data)];
       if (data.v24 !== undefined) lags.push(remainingBlocks(data.v24));
-      console.log(`Receipt pass ${pass} · blocks remaining (V1, V24 if enabled) ${lags.map(n => n ?? "deferred").join(", ")}`);
+      if (data.v25 !== undefined) lags.push(remainingBlocks(data.v25));
+      console.log(`Receipt pass ${pass} · blocks remaining (V1, V24 and V25 if enabled) ${lags.map(n => n ?? "deferred").join(", ")}`);
       if (lags.every(n => n !== null && n <= acceptableLag)) return;
       delay = lags.includes(null) ? 5_000 : 0;
     } catch (error) {

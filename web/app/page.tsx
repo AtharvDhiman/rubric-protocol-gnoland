@@ -4,7 +4,7 @@ import { ArrowDown, ArrowDownRight, ArrowRight, ArrowUpRight, Fingerprint, Flag,
 import { RaceGuide } from "@/components/RaceGuide";
 import { SettlementMap } from "@/components/SettlementMap";
 import { SettlementExamples } from "@/components/SettlementExamples";
-import { demoLinks } from "@/lib/public-demo";
+import { demoLinks, scopedHref } from "@/lib/public-demo";
 import { gnot } from "@/lib/circuit";
 import { onyxProofs, onyxTxURL, proofPath, type OnyxProof } from "@/lib/onyx-proofs";
 import { transfers } from "@/lib/proof";
@@ -55,7 +55,7 @@ export default async function Home() {
         <div className="wrap hero-inner">
           <div className="hero-copy">
             <div className="eyebrow hero-label">
-              <span className="signal" /> {v24 ? "Gno.land · Onyx V24 testnet" : "Bounty escrow on Gno.land"}
+              <span className="signal" /> {v24 ? `Gno.land · ${links.label} testnet` : "Bounty escrow on Gno.land"}
             </div>
             <h1 id="hero-title">
               <span>BUILT FOR</span> <em>PROOF.</em>
@@ -89,7 +89,7 @@ export default async function Home() {
         <ul className="wrap strip-inner">
           {capabilities.map(({ icon: Icon, title, description, target }) => (
             <li key={title}>
-              <Link href={(v24 ? "/v24" : "") + target}>
+              <Link href={scopedHref(links.prefix, target)}>
                 <span className="strip-icon">
                   <Icon size={20} aria-hidden="true" />
                 </span>
@@ -114,7 +114,7 @@ export default async function Home() {
             <br />
             <em>THE RECEIPT.</em>
           </h2>
-          <SettlementExamples examples={examples} gnoweb={links.gnoweb} />
+          <SettlementExamples examples={examples} gnoweb={links.proofRealm} />
         </div>
         <div className="proof-feature-art">
           <Image src="/garage-centered.webp" alt="" fill sizes="(max-width: 850px) 100vw, (max-width: 1200px) 80vw, 1000px" />
@@ -126,7 +126,7 @@ export default async function Home() {
         </div>
       </section>
 
-      <RaceGuide circuit={links.circuit} prefix={v24 ? "/v24" : ""} payout={links.payout} />
+      <RaceGuide circuit={links.circuit} prefix={links.prefix} payout={links.payout} />
 
       <section className="finish">
         <div className="wrap finish-inner">

@@ -2,6 +2,7 @@
 
 import { useRealmPaths } from "@/lib/use-realm-paths";
 import { assertRouteNetwork } from "@/lib/realm-paths";
+import { isRetiredRealm, v25FundingError } from "@/lib/realm-release";
 import { onyxV24Realm } from "@/lib/onyx-v24";
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
@@ -20,6 +21,7 @@ import { MilestoneProgressViz, QuorumProgressViz } from "./Visualizations";
 
 type State = {
   version: string | null; network: CircuitNetwork; config?: RealmConfig; now?: number;
+  fundingError?: string;
   task?: Task | null; workflow?: Workflow | null; panel?: Panel | null; project?: MilestoneProject;
   reviewer?: boolean;
   quorumCapability?: string | null;
@@ -47,19 +49,19 @@ export function panelVoteAction(state: State | null, address: string) {
   return null;
 }
 
-async function readWorkflow(endpoint: string, v24: boolean, ref: string, project: boolean, viewer: string, signal?: AbortSignal) {
+async function readWorkflow(endpoint: string, v24: boolean, v25: boolean, ref: string, project: boolean, viewer: string, signal?: AbortSignal) {
   const query = new URLSearchParams();
   if (ref) query.set(project ? "project" : "id", ref);
   if (viewer) query.set("viewer", viewer);
   const result = await requestJson<State>(endpoint + "?" + query, { signal });
-  assertRouteNetwork(result.network, v24);
+  assertRouteNetwork(result.network, v24, v25);
   if (ref && !project && result.version && result.task?.id !== ref)
     throw new Error("The chain returned a different bounty. Refresh before signing.");
   return result;
 }
 
 export function BountyWorkflows({ initialId }: { initialId: string }) {
-  const { api, prefix, circuitApi, v24 } = useRealmPaths();
+  const { api, prefix, circuitApi, v24, v25 } = useRealmPaths();
   const endpoint = api + "/workflows";
   const [id, setId] = useState(initialId);
   const [state, setState] = useState<State | null>(null);
@@ -71,18 +73,18 @@ export function BountyWorkflows({ initialId }: { initialId: string }) {
   const [opened, setOpened] = useState({ id: initialId, project: false });
 
   async function refresh(ref: string, project: boolean, viewer = address) {
-    setState(await readWorkflow(endpoint, v24, ref, project, viewer));
+    setState(await readWorkflow(endpoint, v24, v25, ref, project, viewer));
   }
 
   useEffect(() => {
     const controller = new AbortController();
-    readWorkflow(endpoint, v24, initialId, false, "", controller.signal)
+    readWorkflow(endpoint, v24, v25, initialId, false, "", controller.signal)
       .then(result => {
         if (!controller.signal.aborted) setState(result);
       })
       .catch(error => { if (!controller.signal.aborted) setNotice(error.message); });
     return () => controller.abort();
-  }, [initialId, endpoint, v24]);
+  }, [initialId, endpoint, v24, v25]);
 
   // A local timeout only triggers a new read. The realm clock decides the action.
   useEffect(() => {
@@ -93,14 +95,14 @@ export function BountyWorkflows({ initialId }: { initialId: string }) {
     const ref = state.task.id;
     const timer = window.setTimeout(async () => {
       try {
-        const result = await readWorkflow(endpoint, v24, ref, false, address, controller.signal);
+        const result = await readWorkflow(endpoint, v24, v25, ref, false, address, controller.signal);
         if (!controller.signal.aborted) setState(previous => previous === state ? result : previous);
       } catch {
         if (!controller.signal.aborted) setNotice("Could not refresh the voting window. Check chain state before voting.");
       }
     }, Math.max(5000, (timing.seconds + 1) * 1000));
     return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [busy, state, endpoint, v24, address]);
+  }, [busy, state, endpoint, v24, v25, address]);
 
   async function run(operation: () => Promise<void>) {
     if (busy) return;
@@ -124,6 +126,7 @@ export function BountyWorkflows({ initialId }: { initialId: string }) {
 
   async function execute(method: string, args: string[], evidence?: string) {
     if (!state || !task || !address) throw new Error("Connect Adena and load a bounty first.");
+    assertRouteNetwork(state.network, v24, v25);
     setNotice(`Review ${method} on ${state.network.chainId} in Adena.`);
     const tx = await callRealm(state.network, address, method, [task.id, ...args]);
     setNotice(`Transaction ${tx} sent. Check the updated bounty state before signing again.`);
@@ -188,7 +191,7 @@ export function BountyWorkflows({ initialId }: { initialId: string }) {
     if (!task || !state) return;
     void run(async () => {
       // Check the phase before reading a private ballot or replacing a local copy.
-      const latest = await readWorkflow(endpoint, v24, task.id, false, address);
+      const latest = await readWorkflow(endpoint, v24, v25, task.id, false, address);
       if (latest.network.chainId !== state.network.chainId || latest.network.realm !== state.network.realm ||
           latest.task?.proposedHash !== task.proposedHash || latest.task?.disputeHash !== task.disputeHash)
         throw new Error("The dispute changed. Reload this bounty before voting.");
@@ -232,6 +235,9 @@ export function BountyWorkflows({ initialId }: { initialId: string }) {
   const panel = state?.panel;
   const selected = workflow?.selected === address;
   const live = Boolean(state?.version && state.network.chainId !== "gnoland-1");
+  const retired = !!state && isRetiredRealm(state.network);
+  const fundingError = state?.fundingError || (state?.config && v25 ? v25FundingError(state.config) : undefined)
+    || (state?.config?.paused ? "New bounties are paused." : undefined);
   const poster = task?.poster === address;
   const open = Boolean(task && task.status === "OPEN" && task.deadline > now);
   const reserved = Boolean(workflow?.reservedUntil && workflow.reservedUntil > now);
@@ -272,7 +278,9 @@ export function BountyWorkflows({ initialId }: { initialId: string }) {
   }
 
   return <div className="wrap dash">
-    <DashboardHeader label="VERSIONED ESCROW" title="Workflow Garage" description="Fund milestone projects, work with reservations and teams, or review a disputed bounty.">
+    <DashboardHeader label="VERSIONED ESCROW" title="Workflow Garage" description={retired
+      ? "Manage existing reservations, team shares and reviews on their original realm."
+      : "Fund milestone projects, work with reservations and teams, or review a disputed bounty."}>
       {live && <button type="button" className="button outline" disabled={busy} onClick={() => void run(async () => {
         if (!state) return;
         const account = await connectWallet(state.network);
@@ -282,10 +290,13 @@ export function BountyWorkflows({ initialId }: { initialId: string }) {
     </DashboardHeader>
     {state && <p className="muted">{state.network.chainId} · {state.network.realm || "No realm configured"}{state.network.chainId === "gnoland-1" && " · Read only"}</p>}
     <p role="status">{notice || (!state ? "Checking the configured workflow realm…" : "")}</p>
+    {retired ? <p className="message">New workflow funding has moved.{" "}
+      <Link href="/v25/workflows">Open Onyx V25 workflows</Link>.</p>
+      : fundingError && <p className="message">{fundingError}</p>}
     {state && !state.version && <section className="panel form">
       <h2>Workflows require the versioned realm</h2>
       <p>The configured {state.network.chainId} realm supports the standard bounty flow.</p>
-      {!v24 && state.network.chainId === "onyx-1" && state.network.realm + "/v24" === onyxV24Realm && (
+      {!retired && !v24 && state.network.chainId === "onyx-1" && state.network.realm + "/v24" === onyxV24Realm && (
         <Link href="/v24/workflows" className="button primary">Open Onyx V24 workflows</Link>
       )}
       <Link href={prefix + "/circuit"} className="button primary">Open live bounties</Link>
@@ -293,13 +304,17 @@ export function BountyWorkflows({ initialId }: { initialId: string }) {
     {state?.version && <div className="dash-grid">
       <div className="form">
         {live && address && state.config && state.now ? <WorkflowFunding
+          key={state.network.realm + ":" + address} fundingError={fundingError}
           network={state.network} wallet={address} config={state.config} now={state.now} quorumAvailable={Boolean(state.quorumCapability)}
           onFunded={(ref, project, message) => {
             if (project) setProjectId(ref); else setId(ref);
             setOpened({ id: ref, project });
             void refresh(ref, project).then(() => setNotice(message))
               .catch(error => setNotice(`${message} ${error.message}`));
-          }} /> : <section className="panel form"><h2>Fund a workflow</h2><p>{live ? "Connect Adena to create a project, assign contributors or fund a bounty." : "Funding is unavailable on this read-only realm."}</p></section>}
+          }} /> : <section className="panel form"><h2>{retired ? "Manage existing work" : "Fund a workflow"}</h2>
+            <p>{!live ? "Funding is unavailable on this read-only realm."
+              : retired || fundingError ? "Connect Adena to manage existing work or recover saved criteria."
+              : "Connect Adena to create a project, assign contributors or fund a bounty."}</p></section>}
         <section className="panel form">
           <h2>Look up a project or bounty</h2>
           <form className="form" onSubmit={e => load(e, false)}>

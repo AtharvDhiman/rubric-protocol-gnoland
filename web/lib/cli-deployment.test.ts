@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { checkVerifierDeployment, cliDeployment } from "../scripts/cli-deployment";
 import { onyxV24Realm } from "./onyx-v24";
+import { onyxV25Realm } from "./realm-release";
 import { onyxRPC } from "./server/rpc";
 
 const onyx = { chainId: "onyx-1", rpc: onyxRPC, realm: onyxV24Realm, explorer: "https://onyx.testnets.gno.land" };
@@ -19,8 +20,18 @@ describe("command-line deployment selection", () => {
   });
 
   it("rejects malformed or ambiguous version flags", () => {
-    for (const args of [["--v24=false"], ["--v24", "--v24"], ["--v25"], ["--V24"]])
+    for (const args of [["--v24=false"], ["--v24", "--v24"], ["--v24", "--v25"], ["--v25=no"], ["--v26"], ["--V24"]])
       expect(() => cliDeployment(args)).toThrow("--v24");
+  });
+
+  it("requires explicit V25 selection for the short panel route", () => {
+    expect(cliDeployment(["--once", "--v25"])).toEqual({
+      version: "V25", circuitApi: "/api/v25/circuit", quorumApi: "/api/v25/quorum", args: ["--once"],
+    });
+    const current = { ...onyx, realm: onyxV25Realm };
+    checkVerifierDeployment(current, "V25");
+    expect(() => checkVerifierDeployment(onyx, "V25")).toThrow("--v25");
+    expect(() => checkVerifierDeployment(current, "V1")).toThrow("--v25");
   });
 
   it("requires matching independently configured chain and realm before verifier access", () => {

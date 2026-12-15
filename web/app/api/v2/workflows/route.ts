@@ -9,6 +9,7 @@ import {
 import { mutationError, throttle } from "@/lib/server/request-policy";
 import { readEvidence, saveEvidence } from "@/lib/server/storage";
 import { capture } from "@/lib/server/receipts";
+import { fundingError } from "@/lib/server/dashboard";
 import type { Workflow } from "@/lib/workflow";
 
 export const runtime = "nodejs";
@@ -42,7 +43,8 @@ export async function GET(request: Request) {
     if (!version) return reply({ version, network: net });
     if (project) {
       const [milestones, config, now] = await Promise.all([getMilestones(project), getSettings(), chainTime()]);
-      return milestones ? reply({ version, network: net, config, now, project: milestones }) : reply({ error: "Project not found." }, 404);
+      return milestones ? reply({ version, network: net, config, fundingError: await fundingError(config), now, project: milestones })
+        : reply({ error: "Project not found." }, 404);
     }
     const [workflow, task, config, now, reviewer, quorumCapability] = await Promise.all([
       id ? getWorkflow(id) : null,
@@ -57,7 +59,8 @@ export async function GET(request: Request) {
     }
     const panel = task?.panelSize && id ? await getPanel(id) : null;
     const quorum = task?.quorumThreshold && id ? await getVerifierQuorum(id) : null;
-    return reply({ version, network: net, workflow, task, config, now, reviewer, panel, quorum, quorumCapability });
+    return reply({ version, network: net, workflow, task, config, fundingError: await fundingError(config),
+      now, reviewer, panel, quorum, quorumCapability });
   } catch {
     return reply({ error: "The workflow could not be read from the configured realm." }, 503);
   }

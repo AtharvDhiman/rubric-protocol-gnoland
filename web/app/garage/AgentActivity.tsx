@@ -11,7 +11,7 @@ import { requestJson } from "@/lib/wallet-web";
 import styles from "./garage.module.css";
 
 function AgentRun({ run }: { run: AgentExecution }) {
-  const { prefix, circuitApi, v24 } = useRealmPaths();
+  const { prefix, circuitApi, v24, v25 } = useRealmPaths();
   const [checking, setChecking] = useState(false);
   const [result, setResult] = useState<{ text: string; hasProof: boolean }>();
   async function compare() {
@@ -20,7 +20,7 @@ function AgentRun({ run }: { run: AgentExecution }) {
     try {
       const record = await requestJson<{ ready: boolean; network: CircuitNetwork; task: unknown }>(
         circuitApi + "?id=" + run.task);
-      assertRouteNetwork(record.network, v24);
+      assertRouteNetwork(record.network, v24, v25);
       const task = taskSchema.parse(record.task);
       if (!record.ready || task.id !== run.task) throw new Error();
       const hasProof = preparedContentMatches(run, task);

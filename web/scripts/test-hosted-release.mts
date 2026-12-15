@@ -53,6 +53,14 @@ assert.equal(candidate.database, "connected");
 assert.equal(v24.network.realm, onyxV24Realm);
 assert.equal(original.network.realm, health.realm);
 assert.equal(v24.config.verifier, original.config.verifier);
+const retired = Boolean(v24.fundingError);
+if (retired) {
+  assert.match(v24.fundingError, /closed to new bounties/i);
+  assert.match(original.fundingError, /closed to new bounties/i);
+  const live = await scoped("/api/v25/circuit?view=create");
+  assert.equal(live.network.realm, health.realm + "/v25");
+  assert.equal(live.config.panelCommitSeconds, 300);
+}
 const v24Capabilities = await scoped("/api/v24/workflows");
 assert.equal(v24Capabilities.network.realm, onyxV24Realm);
 assert.equal(v24Capabilities.version, "rubric-workflow-v1");
@@ -162,8 +170,9 @@ for (const [engine, width] of [[chromium, 1440], [firefox, 390]] as const) {
           links.map(a => a.getAttribute("href") ?? "").filter(h => h.startsWith("/") && h !== "/" && !h.startsWith("/v24/")));
         assert.deepEqual(exits, [], path + " crossed into legacy navigation");
       }
-      if (path === "/v24/workflows") await page.getByRole("heading", { name: "Fund a workflow" }).waitFor();
-      if (path === "/v24/circuit?view=create") await page.locator('main a[href="/v24/workflows"]').first().waitFor();
+      if (path === "/v24/workflows") await page.getByRole("heading", { name: retired ? "Manage existing work" : "Fund a workflow" }).waitFor();
+      if (path === "/v24/circuit?view=create") await page.locator(retired ?
+        'main a[href="/v25/circuit?view=create"]' : 'main a[href="/v24/workflows"]').first().waitFor();
       if (path === "/proof" || path === "/v24/proof") {
         await page.getByText("Reading proof records", { exact: false }).waitFor({ state: "hidden" });
         const archive = page.locator("#onyx");

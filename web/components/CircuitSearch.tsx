@@ -8,6 +8,7 @@ import {
   Trophy, Users, Workflow, X, type LucideIcon,
 } from "lucide-react";
 import { proofSearchValue } from "@/lib/proof-search";
+import { scopedHref } from "@/lib/public-demo";
 import styles from "./CircuitSearch.module.css";
 
 const destinations = [
@@ -39,7 +40,7 @@ export function CircuitSearch({ prefix, onVisit }: { prefix: string; onVisit: ()
   const term = proofSearchValue(query);
   const matches: { title: string; href: string; icon: LucideIcon }[] = destinations
     .filter(([title, , tags]) => (title + " " + tags).toLowerCase().includes(term.toLowerCase()))
-    .map(([title, target, , icon]) => ({ title, href: target.startsWith("/#") ? target : prefix + target, icon }));
+    .map(([title, target, , icon]) => ({ title, href: scopedHref(prefix, target), icon }));
   if (term) matches.push({
     title: "Search proofs for “" + term + "”",
     href: prefix + "/proof?search=" + encodeURIComponent(term),
@@ -107,7 +108,7 @@ export function CircuitSearch({ prefix, onVisit }: { prefix: string; onVisit: ()
           </div>
           <div className={styles.scope}>
             {term ? "Results" : "Quick links"}
-            <span>{prefix ? "Onyx V24" : "Proof Circuit"}</span>
+            <span>{prefix ? "Onyx " + prefix.slice(1).toUpperCase() : "Proof Circuit"}</span>
           </div>
           <ul id={list} role="listbox" aria-label="Destinations">
             {matches.map(({ title, href, icon: Icon }, index) => (

@@ -8,7 +8,7 @@ import { RubricClient } from "@/lib/agent-sdk";
 type Jobs = Awaited<ReturnType<RubricClient["getVerifierJobs"]>>;
 
 export function VerifierJobs() {
-  const { v24, prefix } = useRealmPaths();
+  const { v24, v25, prefix } = useRealmPaths();
   const [wallet, setWallet] = useState("");
   const [result, setResult] = useState<Jobs>();
   const [notice, setNotice] = useState("");
@@ -19,7 +19,7 @@ export function VerifierJobs() {
     setNotice("");
     if (!cursor) setResult(undefined);
     try {
-      const data = await new RubricClient(window.location.origin, fetch, v24 ? { version: "V24" } : {}).getVerifierJobs(address, cursor);
+      const data = await new RubricClient(window.location.origin, fetch, v25 ? { version: "V25" } : v24 ? { version: "V24" } : {}).getVerifierJobs(address, cursor);
       setWallet(address);
       setResult(data);
     } catch (error) {

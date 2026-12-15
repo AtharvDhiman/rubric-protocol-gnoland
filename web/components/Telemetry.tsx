@@ -35,7 +35,7 @@ export function Telemetry({
   stats: Stats;
   config: RealmConfig;
   monitor: boolean;
-  circuitPath?: "/circuit" | "/v24/circuit";
+  circuitPath?: "/circuit" | "/v24/circuit" | "/v25/circuit";
 }) {
   const { health: h, analytics: a, queue } = report;
   const lag = h.lagBlocks == null ? "Unknown" : h.lagBlocks === 0 ? "Caught up"

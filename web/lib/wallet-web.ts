@@ -21,7 +21,7 @@ export async function requestJson<T>(url: string, options?: { payload?: unknown;
 }
 
 export function useWalletWebSession() {
-  const { api, v24 } = useRealmPaths();
+  const { api, v24, v25 } = useRealmPaths();
   const endpoint = api + "/session";
   const [wallet, setWallet] = useState<string | null>(null);
   const [network, setNetwork] = useState<CircuitNetwork | null>(null);
@@ -32,7 +32,7 @@ export function useWalletWebSession() {
     let mounted = true;
     requestJson<{ wallet: string | null; network: CircuitNetwork }>(endpoint).then(value => {
       if (!mounted) return;
-      assertRouteNetwork(value.network, v24);
+      assertRouteNetwork(value.network, v24, v25);
       setWallet(value.wallet);
       setNetwork(value.network);
     }).catch(error => {
@@ -41,7 +41,7 @@ export function useWalletWebSession() {
       if (mounted) setBusy(false);
     });
     return () => { mounted = false; };
-  }, [endpoint, v24]);
+  }, [endpoint, v24, v25]);
 
   useEffect(() => {
     if (!network || !wallet || busy) return;

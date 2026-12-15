@@ -224,7 +224,7 @@ async function main() {
   const outputDir = argValue("out", "");
 
   if (!home || !keyName || (autoVote && (!password || !outputDir)) || !Object.hasOwn(getProviderRegistry(), provider)) {
-    throw new Error("Usage: tsx scripts/verifier-runner.ts [--v24] --origin=<url> --home=<dir> --key=<name> [--provider=deterministic|gemini|ollama|openai-compatible] [--auto-vote --out=<dir>] [--once]");
+    throw new Error("Usage: tsx scripts/verifier-runner.ts [--v24|--v25] --origin=<url> --home=<dir> --key=<name> [--provider=deterministic|gemini|ollama|openai-compatible] [--auto-vote --out=<dir>] [--once]");
   }
 
   const net = verifierNetwork(autoVote);

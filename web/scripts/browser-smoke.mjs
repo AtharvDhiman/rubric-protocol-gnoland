@@ -7,7 +7,8 @@ const state = await (await fetch(site + "/api/circuit")).json();
 const publishedRealm = "gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit";
 const useV24 = state.network?.chainId === "onyx-1" &&
   [publishedRealm, publishedRealm + "/v24"].includes(state.network.realm);
-const prefix = useV24 ? "/v24" : "";
+const useV25 = useV24 && ["paused", "v25"].includes(process.env.NEXT_PUBLIC_RUBRIC_ONYX_RELEASE);
+const prefix = useV25 ? "/v25" : useV24 ? "/v24" : "";
 const expectedPayout = useV24 ? "/v24/proof/a42395a0b7c94dcd8500fcd9613397c6" : "/proof/c9290d29d5304349a18bd709e74a9262";
 const checkBrowser = async (browserType, options, width) => {
   const browser = await browserType.launch(options);
@@ -41,9 +42,9 @@ const checkBrowser = async (browserType, options, width) => {
     await page.getByText("AI-powered bounty escrow", { exact: false }).waitFor();
     assert.equal(await page.getByRole("link", { name: "Inspect the Onyx payout" }).getAttribute("href"), expectedPayout);
     assert.equal(await page.getByRole("link", { name: "Open Gnoweb" }).getAttribute("href"),
-      "https://onyx.testnets.gno.land/" + publishedRealm.slice("gno.land/".length) + prefix);
+      "https://onyx.testnets.gno.land/" + publishedRealm.slice("gno.land/".length) + (useV24 ? "/v24" : ""));
     assert.equal(await page.locator("header.topbar .launch").getAttribute("href"), prefix + "/circuit");
-    assert.equal(await page.locator('header.topbar a[href$="/proof"]').getAttribute("href"), prefix + "/proof");
+    assert.equal(await page.locator('header.topbar a[href*="/proof"]').getAttribute("href"), prefix + "/proof" + (useV25 ? "?search=" : ""));
     assert.equal(await page.locator('footer.site-footer a[href$="/workflows"]').getAttribute("href"), prefix + "/workflows");
     const hero = page.locator(".hero");
     assert.match(await hero.evaluate((el) => getComputedStyle(el).backgroundImage), /proof-circuit\.webp/);
@@ -105,7 +106,7 @@ const checkBrowser = async (browserType, options, width) => {
     await circuitError.getByRole("button", { name: "Retry" }).click();
     await circuitError.waitFor({ state: "hidden" });
     if (useV24) {
-      await page.getByRole("link", { name: "original V1 circuit" }).click();
+      await page.getByRole("link", { name: useV25 ? "V1" : "original V1 circuit", exact: true }).click();
       await page.waitForURL(site + "/circuit");
       assert.equal(await page.locator("header.topbar .launch").getAttribute("href"), "/circuit");
     }
@@ -179,7 +180,7 @@ const checkBrowser = async (browserType, options, width) => {
     await page.getByRole("button", { name: "Live Testnet Mode" }).click();
     await demoHealth;
     await page.getByRole("heading", { name: /Run a live testnet bounty/i }).waitFor();
-    assert.equal(await page.getByRole("link", { name: "Verify the confirmed Onyx payout" }).getAttribute("href"), expectedPayout);
+    assert.equal(await page.getByRole("link", { name: useV25 ? "Verify the V24 Adena payout" : "Verify the confirmed Onyx payout" }).getAttribute("href"), expectedPayout);
     const liveTarget = await page.getByRole("link", { name: /Open the live circuit|Browse the circuit/ }).getAttribute("href");
     assert.equal(new URL(liveTarget, site).pathname, prefix + "/circuit");
     await page.getByRole("button", { name: "Simulation Mode" }).click();

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { RubricClient, type RubricVersion } from "./agent-sdk";
 import { hashRubricHex, sha256Bytes, stableStringify, toHex } from "./hash";
 import { onyxV24Realm } from "./onyx-v24";
+import { onyxV25Realm } from "./realm-release";
 import { onyxRPC } from "./server/rpc";
 
 const id = "a".repeat(32);
@@ -17,10 +18,10 @@ const network = { chainId: "onyx-1", realm: onyxV24Realm, rpc: onyxRPC, explorer
 const legacy = { ...network, realm: network.realm.replace(/\/v24$/, "") };
 
 describe("Rubric SDK deployment selection", () => {
-  it.each(["V1", "V24"] as const)("routes %s reads and publication to a single deployment", async version => {
-    const net = version === "V24" ? network : legacy;
-    const root = version === "V24" ? "/api/v24" : "/api";
-    const extended = version === "V24" ? root : "/api/v2";
+  it.each(["V1", "V24", "V25"] as const)("routes %s reads and publication to a single deployment", async version => {
+    const net = version === "V25" ? { ...network, realm: onyxV25Realm } : version === "V24" ? network : legacy;
+    const root = version === "V1" ? "/api" : "/api/" + version.toLowerCase();
+    const extended = version === "V1" ? "/api/v2" : root;
     const paths: string[] = [];
     const state = { task, feeBps: 200, receipts: [] };
     const client = new RubricClient(origin, async (url, init) => {
@@ -38,7 +39,7 @@ describe("Rubric SDK deployment selection", () => {
       }
       return Response.json({ ready: true, network: net, task: { ...task, rubric }, tasks: [], profile: null,
         passport: { version: 2, wallet, ...net }, stats: { open: 1 } });
-    }, version === "V24" ? { version } : {});
+    }, version === "V1" ? {} : { version });
     expect(client.version).toBe(version);
     expect((await client.getCircuitHealth()).callable).toBe(true);
     await client.discover();
@@ -83,6 +84,8 @@ describe("Rubric SDK deployment selection", () => {
     const submit = vi.fn();
     for (const [version, net] of [
       ["V1", network], ["V24", legacy], ["V24", undefined], ["V24", { ...network, chainId: "gnoland-1" }],
+      ["V25", network], ["V25", legacy], ["V24", { ...network, realm: onyxV25Realm }],
+      ["V1", { ...network, realm: onyxV25Realm }],
     ] as const) {
       const client = new RubricClient(origin, async () => Response.json({
         ready: true, network: net, task: { ...task, rubric }, passport: { wallet, ...net },

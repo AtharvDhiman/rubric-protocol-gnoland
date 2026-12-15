@@ -1,4 +1,5 @@
 import { onyxV24Realm } from "./onyx-v24";
+import { isRetiredRealm, isV25Realm, onyxRelease } from "./realm-release";
 import { bech32 } from "@scure/base";
 import type { CircuitNetwork, Funds } from "./circuit";
 import { addressPattern, gnot, idPattern, transactionHash, maxDeposit, notePurpose, requiredFunds } from "./circuit";
@@ -94,8 +95,16 @@ export async function checkFunds(net: CircuitNetwork, caller: string, amount: nu
     throw new Error("The escrow realm is unavailable.");
   if (!validGnoAddress(caller)) throw new Error("Invalid Gno.land address.");
   if (!Number.isSafeInteger(amount) || amount < 0) throw new Error("Invalid GNOT amount.");
-  const endpoint = net.chainId === "onyx-1" && net.realm === onyxV24Realm ? "/api/v24/circuit" : "/api/circuit";
-  const response = await fetch(endpoint + "?funds=1&viewer=" + caller, {
+  // Gate escrow deposits only. Pending work, votes, releases and refunds
+  // must still be signed against the original package.
+  if (amount > 0 && isRetiredRealm(net))
+    throw new Error("This realm is closed to new bounties. Open Onyx V25 to review the current funding terms.");
+  if (amount > 0 && isV25Realm(net) && onyxRelease() !== "v25")
+    throw new Error("New Onyx V25 bounties are paused.");
+  const endpoint = isV25Realm(net) ? "/api/v25/circuit"
+    : net.chainId === "onyx-1" && net.realm === onyxV24Realm ? "/api/v24/circuit" : "/api/circuit";
+  const funding = amount > 0 && net.chainId === "onyx-1" ? "&funding=1" : "";
+  const response = await fetch(endpoint + "?funds=1&viewer=" + caller + funding, {
     cache: "no-store", signal: AbortSignal.timeout(16_000),
   }).catch(() => null);
   const funds: (Funds & { chainId: string; realm: string; error?: string }) | null =

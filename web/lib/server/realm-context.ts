@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { CircuitNetwork } from "../circuit";
 import { onyxV24FirstBlock, onyxV24Realm } from "../onyx-v24";
-import { onyxV25Realm } from "../proof";
+import { onyxV25FirstBlock, onyxV25Realm, onyxRelease } from "../realm-release";
 import { mainnetRPC, onyxRPC, rpcOrigins } from "./rpc";
 
 const legacyRealm = onyxV24Realm.replace(/\/v24$/, "");
@@ -54,8 +54,26 @@ export function onyxV24Route(handler: (request: Request) => Promise<Response>) {
   return (request: Request) => withOnyxV24(() => handler(request));
 }
 
-// Only the read-only panel archive uses this scope. No route parameters or
-// imported JSON can choose a realm or RPC endpoint.
+export function supportsOnyxV25() {
+  return supportsOnyxV24() && onyxRelease() !== "v24";
+}
+
+export async function inOnyxV25<T>(handler: () => Promise<T>, disabled: () => T): Promise<T> {
+  if (!supportsOnyxV25()) return disabled();
+  return scopedNetwork.run(Object.freeze({ ...configuredNetwork(), realm: onyxV25Realm, rpc: onyxRPC }), handler);
+}
+
+export function withOnyxV25(handler: () => Promise<Response>) {
+  return inOnyxV25(handler, () => Response.json({ error: "Onyx V25 is not enabled on this deployment." },
+    { status: 503, headers: { "Cache-Control": "no-store" } }));
+}
+
+export function onyxV25Route(handler: (request: Request) => Promise<Response>) {
+  return (request: Request) => withOnyxV25(() => handler(request));
+}
+
+// The original read-only certificate remains verifiable before and after
+// cutover. Imported JSON and route parameters cannot choose the RPC.
 export function inOnyxV25Archive<T>(read: () => Promise<T>) {
   if (!supportsOnyxV24()) throw new Error("Onyx archive unavailable.");
   return scopedNetwork.run(Object.freeze({ ...configuredNetwork(), realm: onyxV25Realm, rpc: onyxRPC }), read);
@@ -69,12 +87,14 @@ export function bindRealm<T>(handler: () => Promise<T>) {
 
 export function receiptFloor() {
   const net = network();
+  if (net.chainId === "onyx-1" && net.realm === onyxV25Realm) return onyxV25FirstBlock;
   return net.chainId === "onyx-1" && net.realm === onyxV24Realm ? onyxV24FirstBlock : undefined;
 }
 
-// Both routes use one server key and provider allowance. Only those resources
+// All routes use one server key and provider allowance. Only those resources
 // share a lock and quota. Jobs, evidence, receipts and checkpoints keep their realm.
 export function verifierResources(key: string) {
+  if (key === "onyx-1:" + onyxV25Realm && supportsOnyxV25()) return "onyx-1:" + configuredNetwork().realm;
   return key === "onyx-1:" + onyxV24Realm && process.env.RUBRIC_REALM === legacyRealm
     ? "onyx-1:" + legacyRealm : key;
 }

@@ -5,6 +5,7 @@ import axe from "axe-core";
 
 const base = (process.env.RUBRIC_BROWSER_URL ?? "http://127.0.0.1:3278").replace(/\/$/, "");
 const out = process.env.RUBRIC_SCREENSHOTS;
+const current = ["paused", "v25"].includes(process.env.NEXT_PUBLIC_RUBRIC_ONYX_RELEASE) ? "/v25" : "/v24";
 const sizes = process.env.RUBRIC_WIDTHS?.split(",").map(Number) ?? [1440, 390];
 
 async function expectNoDrive(page) {
@@ -150,7 +151,7 @@ for (const width of sizes) {
     await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
     await button("Auto drive").waitFor({ timeout: 3000 });
     for (const [name, id] of [["Pit wall report", "pit-wall"], ["Lap timing CSV", "lap-times"], ["Stewards review", "stewards"]]) {
-      assert.equal(await grid.getByRole("link", { name }).getAttribute("href"), "/v24/circuit?view=create&template=" + id);
+      assert.equal(await grid.getByRole("link", { name }).getAttribute("href"), current + "/circuit?view=create&template=" + id);
     }
 
     const receipts = page.locator("#receipts");
@@ -174,7 +175,7 @@ for (const width of sizes) {
     await page.keyboard.press("End");
     await guide.locator('[aria-current="step"][aria-label="Parc ferme"]').waitFor();
     assert.equal(await page.locator("#sector-07 .eyebrow").textContent(), "Sector 07 Parc ferme");
-    assert.equal(await page.locator("#sector-07 .stage-link").getAttribute("href"), "/v24/telemetry");
+    assert.equal(await page.locator("#sector-07 .stage-link").getAttribute("href"), current + "/telemetry");
     await snapshot("finish");
     await page.keyboard.press("ArrowLeft");
     await guide.locator('[aria-current="step"][aria-label="Finish line"]').waitFor();
@@ -196,7 +197,7 @@ for (const width of sizes) {
     await snapshot("search");
     await audit("search");
     await field.press("Enter");
-    await page.waitForURL(base + "/v24/circuit?view=create");
+    await page.waitForURL(base + current + "/circuit?view=create");
     await page.getByLabel("Start from a template").selectOption({ label: "Documentation" });
     const tools = page.getByRole("navigation", { name: "Circuit tools" });
     if (mobile) {
@@ -222,7 +223,7 @@ for (const width of sizes) {
     await page.keyboard.press("Control+k");
     await field.fill("a42395a0b7c94dcd8500fcd9613397c6");
     await field.press("Enter");
-    await page.waitForURL(base + "/v24/proof?search=a42395a0b7c94dcd8500fcd9613397c6");
+    await page.waitForURL(base + current + "/proof?search=a42395a0b7c94dcd8500fcd9613397c6");
     await page.goto(base + "/v25/proof");
     const rail = page.getByRole("list", { name: "On-chain receipts and signed review activity" });
     const stops = rail.getByRole("button");

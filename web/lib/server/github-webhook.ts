@@ -1,5 +1,6 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { onyxV24Realm } from "../onyx-v24";
+import { isV25Realm } from "../realm-release";
 import { network } from "./realm-context";
 import * as z from "zod";
 
@@ -17,9 +18,13 @@ const payloadSchema = z.object({
 export function githubWebhookSecret() {
   const net = network();
   const primary = process.env.RUBRIC_GITHUB_WEBHOOK_SECRET?.trim() ?? "";
-  if (net.chainId !== "onyx-1" || net.realm !== onyxV24Realm) return primary;
-  // A GitHub delivery signs the body only. Never let the same signature authorize both realms.
+  // GitHub signs the body without the URL. Give each new endpoint a distinct key.
   const v24 = process.env.RUBRIC_GITHUB_WEBHOOK_SECRET_V24?.trim() ?? "";
+  if (isV25Realm(net)) {
+    const v25 = process.env.RUBRIC_GITHUB_WEBHOOK_SECRET_V25?.trim() ?? "";
+    return v25 && v25 !== primary && v25 !== v24 ? v25 : "";
+  }
+  if (net.chainId !== "onyx-1" || net.realm !== onyxV24Realm) return primary;
   return v24 && v24 !== primary ? v24 : "";
 }
 
