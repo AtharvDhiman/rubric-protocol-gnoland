@@ -4,13 +4,13 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNod
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Activity, ArrowRight, ArrowUpRight, Flag, LockKeyhole, Plus, Radio, RefreshCw, Wallet } from "lucide-react";
-import { templates } from "@/lib/templates";
+import { BountyDraft } from "./BountyDraft";
+import { CircuitTools } from "./CircuitTools";
 import { bountyQuote, evidenceRoute, walletQuote } from "@/lib/bounty-preflight";
 import { FundingPreview, ImageCheck, TaskGuidance, WalletCheck } from "./BountyPreflight";
 import preflight from "./BountyPreflight.module.css";
 import { assertRouteNetwork as assertNetwork } from "@/lib/realm-paths";
 import { onyxV24Realm } from "@/lib/onyx-v24";
-import { workbenchDraftKey } from "@/lib/workbench";
 import { checkFunds, connectWallet, currentAccount, callRealm, signNote, UnknownTransactionError } from "@/lib/adena";
 import { Telemetry, type Report } from "./Telemetry";
 import { DashboardHeader } from "./DashboardHeader";
@@ -589,7 +589,7 @@ export function Circuit({ v24 = false }: { v24?: boolean }) {
           <Link href="/circuit">original V1 circuit</Link>.
         </p>
       )}
-      <nav className="dashboard-nav" aria-label="Circuit tools">
+      <CircuitTools view={view}>
         <Link aria-current={view === "grid" ? "page" : undefined} href={circuitPath}>
           <Flag size={16} /> Bounties
         </Link>
@@ -615,7 +615,7 @@ export function Circuit({ v24 = false }: { v24?: boolean }) {
         <Link className="new-bounty-link" aria-current={view === "create" ? "page" : undefined} href={circuitPath + "?view=create"}>
           <Plus size={16} /> New bounty
         </Link>
-      </nav>
+      </CircuitTools>
       <div className="wallet-help">
         <a href="https://adena.app/">Get Adena ↗</a> {walletChain === "onyx-1" && <a href="https://faucet.gno.land/">Get test GNOT ↗</a>}
         {net?.realm && net.explorer && (
@@ -693,77 +693,8 @@ export function Circuit({ v24 = false }: { v24?: boolean }) {
       )}
       {state?.ready && state.config && !readOnly && view === "create" && (
         <form className={preflight.layout} onSubmit={create}>
-          <div className="panel form">
-          <h2>Fund a new task</h2>
-          <div className="actions">
-            <Link className="button outline" href={prefix + "/workbench"}>Circuit Builder</Link>
-            <button type="button" className="button outline" onClick={() => {
-              try {
-                const saved = sessionStorage.getItem(workbenchDraftKey + prefix);
-                const rubric = saved ? parseRubric(JSON.parse(saved)) : null;
-                if (!rubric) { setNotice("No Circuit Builder draft is available in this tab."); return; }
-                setDraft({ ...draft, title: rubric.title, clauses: rubric.clauses.join("\n"), category: rubric.category ?? draft.category });
-                setNotice("Draft loaded. Review the criteria and choose the funding details before signing.");
-              } catch { setNotice("Unable to read the draft in this tab."); }
-            }}>Load workbench draft</button>
-          </div>
-          <label>Start from a template<select defaultValue="" onChange={event=>{
-            if (!event.currentTarget.value) return;
-            const template = templates[Number(event.currentTarget.value)];
-            setDraft({ ...draft, title: draft.title || template.title, clauses: draft.clauses || template.clauses.join("\n") });
-          }}>
-            <option value="">Blank rubric</option>
-            {templates.map((template,index)=><option key={template.name} value={index}>{template.name}</option>)}
-          </select></label>
-          <label>
-            Category
-            <select name="category" value={draft.category} onChange={e => setDraft({ ...draft, category: e.target.value })}>
-              {categories.map(c => <option key={c}>{c}</option>)}
-            </select>
-          </label>
-          <label>
-            Task title
-            <input name="title" required maxLength={120} placeholder="e.g. Write a Gno.land quickstart"
-              value={draft.title} onChange={e => setDraft({ ...draft, title: e.target.value })} />
-          </label>
-          <label>
-            Acceptance criteria{" "}
-            <small>Up to eight lines of 280 characters each. Start with “Contains exact text:” for a literal check. Criteria and evidence are public.</small>
-            <textarea
-              name="clauses"
-              value={draft.clauses}
-              onChange={e => setDraft({ ...draft, clauses: e.target.value })}
-              rows={6}
-              required
-              maxLength={2300}
-              placeholder={"Explain how to fund an Onyx wallet.\nInclude a complete example command."}
-            />
-          </label>
-          <div className="form-row">
-            <label>
-              Bounty (GNOT)
-              <input name="amount" required inputMode="decimal" placeholder={quote.placeholder}
-                value={draft.amount} onChange={e => setDraft({ ...draft, amount: e.target.value })}
-                aria-describedby="bounty-amount-hint" aria-invalid={!!quote.error} />
-              <small id="bounty-amount-hint" className={quote.error ? preflight.warning : undefined}>
-                {quote.error || `Maximum ${gnot(state.config.maxBounty)} GNOT`}
-              </small>
-            </label>
-            <label>
-              Work deadline
-              <input name="deadline" type="datetime-local" required value={draft.deadline}
-                onChange={e => setDraft({ ...draft, deadline: e.target.value })} />
-              <small>Local time · within 30 days</small>
-            </label>
-          </div>
-          {state.config?.challengeWindow && (
-            <label className={preflight.challenge}>
-              <input type="checkbox" name="challenge" checked={draft.challenge}
-                onChange={e => setDraft({ ...draft, challenge: e.target.checked })} /> Allow one challenge to an automated verdict
-              <small>Escrow stays locked for {state.config.challengeWindow / 3600} hours after the proposal.</small>
-            </label>
-          )}
-          </div>
+          <BountyDraft draft={draft} setDraft={setDraft} setNotice={setNotice} prefix={prefix}
+            quote={quote} config={state.config} serverTime={state.serverTime} />
           <div className={preflight.aside}>
             <FundingPreview quote={quote} config={state.config} criteria={draft.clauses.split(/\r?\n/)}
               address={address} funds={state.funds} challenge={draft.challenge} />

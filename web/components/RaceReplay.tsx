@@ -1,101 +1,221 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { ArrowUpRight, Flag, Pause, Play } from "lucide-react";
-import { gnot } from "@/lib/circuit";
-import { receiptURL, transfers, type ProofBundle } from "@/lib/proof";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import {
+  ArrowDown, ArrowUpRight, BadgeCheck, ChevronLeft, ChevronRight, Flag, Pause, Play, Timer,
+} from "lucide-react";
+import { gnot, parseRubric } from "@/lib/circuit";
+import { onyxTxURL } from "@/lib/onyx-proofs";
+import { receiptURL, transfers, type EvidenceField, type ProofBundle, type ProofCheck } from "@/lib/proof";
 import { replayEvents } from "@/lib/race-replay";
 import { ProofValue } from "./ProofValue";
-import styles from "./ProofReceipt.module.css";
+import receiptStyles from "./ProofReceipt.module.css";
+import styles from "./RaceReplay.module.css";
 
 type ReplayEvent = ReturnType<typeof replayEvents>[number];
+type Props = {
+  bundle: ProofBundle;
+  live: boolean;
+  verified: boolean;
+  archivedOnyx: boolean;
+  panelValid: boolean;
+  checks: ProofCheck[];
+  evidenceId: string;
+};
 
-// Only attach the transfer to its matching terminal event. Review requests,
-// holds, and proposals can all precede either a refund or a payment.
-function stage(event: ReplayEvent, bundle: ProofBundle) {
+const number = (i: number) => String(i + 1).padStart(2, "0");
+
+// The deciding reveal can share a transaction with RecordVerdict. Only the
+// terminal event carries a payment, even when navigating backwards through it.
+function settlement(event: ReplayEvent, bundle: ProofBundle) {
   const { receipt } = event;
   const { task } = bundle;
-  if (receipt?.method === "Seal") return gnot(task.amount) + " GNOT in escrow";
   const verdict = receipt?.method === "RecordVerdict" && task.verdictHash && receipt.commitment === task.verdictHash;
   if (task.status === "REFUNDED" && (verdict ||
     (task.method === "expiry" && receipt?.method === "Reclaim") ||
-    (task.method === "cancel" && receipt?.method === "CancelBounty"))) {
-    return gnot(transfers(bundle).refund) + " GNOT refunded";
-  }
-  if (verdict && task.status === "SETTLED") return gnot(transfers(bundle).payout) + " GNOT paid";
-  return event.title;
+    (task.method === "cancel" && receipt?.method === "CancelBounty"))) return "refund";
+  if (verdict && task.status === "SETTLED") return "payout";
 }
 
-export function RaceReplay({ bundle, live, verified }: { bundle: ProofBundle; live: boolean; verified: boolean }) {
+function stage(event: ReplayEvent, bundle: ProofBundle) {
+  if (event.receipt?.method === "Seal") return gnot(bundle.task.amount) + " GNOT in escrow";
+  switch (settlement(event, bundle)) {
+    case "refund": return gnot(transfers(bundle).refund) + " GNOT refunded";
+    case "payout": return gnot(transfers(bundle).payout) + " GNOT paid";
+    default: return event.title;
+  }
+}
+
+const fields: Record<string, EvidenceField> = {
+  Seal: "rubric", SubmitWork: "submission", SubmitRevision: "submission", RecordHold: "hold",
+  ProposeVerdict: "proposal", OpenDispute: "dispute", RecordVerdict: "verdict",
+};
+
+function eventContext(props: Props, events: ReplayEvent[], current: number) {
+  const { bundle, checks, panelValid } = props;
+  const { task, evidence, panel } = bundle;
+  const event = events[current];
+  const { receipt } = event;
+  if (!receipt) return { text: "A wallet signed this message outside the chain. It cannot release escrow." };
+  const method = receipt.method;
+  // Earlier submissions and holds can be superseded. Never attach the latest
+  // evidence to an earlier event unless the receipt actually commits to it.
+  const match = checks.find(item => item.field === fields[method] && item.status === "matching" &&
+    item.digest && item.digest === receipt.commitment);
+  const field = match?.field;
+  const unit = bundle.network.chainId === "onyx-1" ? "test GNOT" : "GNOT";
+  const money = transfers(bundle);
+  switch (settlement(event, bundle)) {
+    case "refund": return { field, text: "The poster received a refund of " + gnot(money.refund) + " " + unit + "." };
+    case "payout": return { field, text: (task.teamShares?.length ? "Team" : "Worker") + " payout of " +
+      gnot(money.payout) + " " + unit + " with a " + gnot(money.fee) + " " + unit + " fee." };
+  }
+  if (method === "CommitPanelVote" || method === "RevealPanelVote") {
+    if (!panel || !panelValid) return { text: "The panel record is incomplete or inconsistent." };
+    const count = events.slice(0, current + 1).filter(row => row.receipt?.method === method).length;
+    const progress = count + " of " + panel.members.length + " reviewers ";
+    return { text: method === "CommitPanelVote" ? progress + "committed a private vote." :
+      progress + "revealed their vote. The panel requires " + panel.quorum + " matching votes." };
+  }
+  if (field === "rubric") {
+    const clauses = parseRubric(evidence.rubric)?.clauses ?? [];
+    return { field, text: clauses.length + (clauses.length === 1 ? " criterion" : " criteria") +
+      " sealed for " + gnot(task.amount) + " " + unit + "." };
+  }
+  if (field === "submission" || field === "hold" || field === "dispute") {
+    const value = evidence[field];
+    if (typeof value === "string") return { field, text: value.length > 165 ? value.slice(0, 164) + "…" : value };
+  }
+  if (field === "proposal") return { field, text: "The proposed decision is open to challenge at this step." };
+  return { field };
+}
+
+export function RaceReplay(props: Props) {
+  const { bundle, live, verified, archivedOnyx, evidenceId } = props;
   const events = useMemo(() => replayEvents(bundle), [bundle]);
   const [index, setIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [motionAllowed, setMotionAllowed] = useState(false);
+  const track = useRef<HTMLOListElement>(null);
+  const last = events.length - 1;
+  const current = Math.min(index, last);
+  const play = playing && current < last && motionAllowed;
   useEffect(() => {
     const media = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const update = () => setMotionAllowed(!media.matches);
+    const update = () => {
+      setMotionAllowed(!media.matches);
+      if (media.matches) setPlaying(false);
+    };
     update();
     media.addEventListener("change", update);
     return () => media.removeEventListener("change", update);
   }, []);
-  const last = events.length - 1;
   useEffect(() => {
-    if (!playing || index >= last || !motionAllowed) return;
-    const timer = window.setTimeout(() => setIndex(position => position + 1), 3000);
+    if (!play) return;
+    const timer = window.setTimeout(() => {
+      setIndex(current + 1);
+      if (current + 1 === last) setPlaying(false);
+    }, 4000);
     return () => window.clearTimeout(timer);
-  }, [playing, motionAllowed, index, last]);
+  }, [play, current, last]);
+  useEffect(() => {
+    // Follow a selected stop within the rail, without scrolling the page.
+    const rail = track.current;
+    const stop = rail?.children[current];
+    if (!rail || !stop) return;
+    const outer = rail.getBoundingClientRect();
+    const inner = stop.getBoundingClientRect();
+    if (inner.left < outer.left || inner.right > outer.right) {
+      rail.scrollBy({ left: inner.left - outer.left + (inner.width - outer.width) / 2,
+        behavior: motionAllowed ? "smooth" : "instant" });
+    }
+  }, [current, motionAllowed]);
   if (!events.length) return null;
-  const current = Math.min(index, last);
   const event = events[current];
-  const play = playing && current < last && motionAllowed;
+  const { receipt } = event;
+  const url = receipt && (archivedOnyx ? onyxTxURL(receipt) : live ? receiptURL(bundle.network, receipt) : null);
+  const context = eventContext(props, events, current);
+  const date = new Date(event.time);
+
   function select(position: number) {
     setPlaying(false);
     setIndex(position);
   }
+  function navigate(e: KeyboardEvent<HTMLButtonElement>, position: number) {
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    let next;
+    switch (e.key) {
+      case "ArrowLeft": next = Math.max(0, position - 1); break;
+      case "ArrowRight": next = Math.min(last, position + 1); break;
+      case "Home": next = 0; break;
+      case "End": next = last; break;
+      default: return;
+    }
+    e.preventDefault();
+    select(next);
+    track.current?.children[next]?.querySelector("button")?.focus({ preventScroll: true });
+  }
+
   return (
     <section aria-label="Race Replay" className={styles.replay}>
-      <div className={styles.row}>
-        <h3><Flag size={18} aria-hidden /> Race Replay</h3>
-        <span className={styles.caption}>{verified ? "Checked against chain" : live ? "Indexed events" : "Imported archive"}</span>
+      <div className={styles.header}>
+        <h3><Flag size={22} aria-hidden /> Race Replay</h3>
+        <span className={styles.source} data-verified={verified}>
+          {verified && <BadgeCheck size={16} aria-hidden />}
+          {verified ? "Checked against chain" : live ? "Indexed events" : "Imported archive"}
+        </span>
       </div>
-      <ol className={styles.track} aria-label="On-chain receipts and signed review activity">
+      <ol ref={track} className={styles.track} aria-label="On-chain receipts and signed review activity">
         {events.map((item, position) => (
-          <li key={item.id}>
+          <li key={item.id} data-past={position < current}>
             <button type="button" aria-current={position === current ? "step" : undefined}
-              onClick={() => select(position)}>
-              <span>{String(position + 1).padStart(2, "0")} / {item.receipt ? "Block " + item.receipt.height : "Signed off-chain"}</span>
+              onKeyDown={e => navigate(e, position)} onClick={() => select(position)}>
+              <span className={styles.node}>{number(position)}</span>
+              <span className={styles.block}> / {item.receipt ? "Block " + item.receipt.height : "Signed off-chain"}</span>
               <strong>{stage(item, bundle)}</strong>
             </button>
           </li>
         ))}
       </ol>
-      <div className={"actions proof-controls " + styles.controls}>
+      <div className={"proof-controls " + styles.controls}>
         {motionAllowed && last > 0 && <button type="button" className="button primary" onClick={() => {
           if (play) setPlaying(false);
           else {
             if (current >= last) setIndex(0);
             setPlaying(true);
           }
-        }}>{play ? <Pause size={14} aria-hidden /> : <Play size={14} aria-hidden />}{play ? "Pause replay" : "Play replay"}</button>}
-        <button type="button" className="button outline" disabled={current <= 0} onClick={() => select(current - 1)}>Previous event</button>
-        <button type="button" className="button outline" disabled={current >= last} onClick={() => select(current + 1)}>Next event</button>
-        <label>Timeline event{" "}
+        }}>{play ? <Pause size={15} aria-hidden /> : <Play size={15} aria-hidden />}{play ? "Pause replay" : "Play replay"}</button>}
+        <button type="button" className="button outline" aria-label="Previous event" title="Previous event"
+          disabled={current <= 0} onClick={() => select(current - 1)}><ChevronLeft size={18} aria-hidden /></button>
+        <button type="button" className="button outline" aria-label="Next event" title="Next event"
+          disabled={current >= last} onClick={() => select(current + 1)}><ChevronRight size={18} aria-hidden /></button>
+        <label><span>Timeline event</span>
           <select value={current} onChange={e => select(Number(e.target.value))}>
             {events.map((item, position) => <option key={item.id} value={position}>{position + 1}. {item.title}</option>)}
           </select>
         </label>
       </div>
-      <div className={styles.detail} aria-live={play ? "off" : "polite"} aria-atomic="true">
-        <div className={styles.row}>
-          <strong>{event.title} · {event.receipt?.method ?? "Signed off-chain"}</strong>
-          <time dateTime={new Date(event.time).toISOString()}>{new Date(event.time).toUTCString()}</time>
+      <div className={styles.detail} onFocus={() => setPlaying(false)}>
+        <div className={styles.description} aria-live={play ? "off" : "polite"} aria-atomic="true">
+          <div className={styles.method}>
+            <span>Event {number(current)} / {number(last)}</span>
+            {receipt?.method ?? "Signed off-chain"}
+          </div>
+          <h4>{event.title}</h4>
+          <time dateTime={date.toISOString()}><Timer size={15} aria-hidden />{date.toUTCString()}</time>
+          {context.text && <p>{context.text}</p>}
+          <div className={styles.links}>
+            {receipt && <span>Block {receipt.height}</span>}
+            {url && <a href={url} target="_blank" rel="noopener noreferrer">
+              Inspect transaction <ArrowUpRight size={14} aria-hidden /></a>}
+            {context.field && <a className="proof-controls" href={"#" + evidenceId + "-" + context.field}>
+              View evidence <ArrowDown size={14} aria-hidden /></a>}
+          </div>
         </div>
-        {event.receipt && <p>Block {event.receipt.height}{live && <> · <a href={receiptURL(bundle.network, event.receipt)}
-          target="_blank" rel="noopener noreferrer">Inspect transaction <ArrowUpRight size={13} aria-hidden /></a></>}</p>}
-        <div className={styles.values} key={event.id}>
+        <div className={receiptStyles.values} key={event.id}>
           {event.signer && <ProofValue label="Signer" value={event.signer} />}
-          {event.receipt && <ProofValue label="Transaction hash" value={event.receipt.hash} />}
-          {event.receipt?.commitment && <ProofValue label="Commitment" value={event.receipt.commitment} />}
+          {receipt && <ProofValue label="Transaction hash" value={receipt.hash} />}
+          {receipt?.commitment && <ProofValue label="Commitment" value={receipt.commitment} />}
         </div>
       </div>
     </section>

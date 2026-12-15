@@ -1,0 +1,102 @@
+// Read-only walkthrough for the Onyx website. This never connects a wallet.
+import assert from "node:assert/strict";
+import { chromium, firefox } from "playwright";
+import axe from "axe-core";
+
+const base = (process.env.RUBRIC_BROWSER_URL ?? "http://127.0.0.1:3278").replace(/\/$/, "");
+const out = process.env.RUBRIC_SCREENSHOTS;
+const sizes = process.env.RUBRIC_WIDTHS?.split(",").map(Number) ?? [1440, 390];
+for (const width of sizes) {
+  const mobile = width < 761;
+  const browser = await (width === 390 ? firefox.launch() : chromium.launch({ channel: "chrome" }));
+  try {
+    const page = await browser.newPage({ viewport: { width, height: mobile ? 844 : 900 }, reducedMotion: "reduce" });
+    const issues = [];
+    page.on("pageerror", error => issues.push(error.message));
+    page.setDefaultTimeout(30000);
+    const button = name => page.getByRole("button", { name, exact: true });
+    const snapshot = async (name, fullPage = false) => {
+      await page.evaluate(() => document.fonts.ready);
+      if (out) await page.screenshot({ path: out + "/" + name + width + ".png", fullPage, animations: "disabled" });
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width, name + " overflow");
+    };
+    const audit = async (name) => {
+      await page.evaluate(axe.source);
+      const violations = await page.evaluate(async () => (await globalThis.axe.run(document, {
+        runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21aa"] },
+      })).violations.map(v => [v.id, v.nodes.map(n => n.target)]));
+      assert.deepEqual(violations, [], name + " accessibility " + JSON.stringify(violations));
+    };
+    await page.goto(base + "/", { waitUntil: "load" });
+    const map = page.getByRole("region", { name: "Onyx payout replay" });
+    await map.getByText("0.098 GNOT paid", { exact: true }).waitFor();
+    await snapshot("home");
+    if (process.env.RUBRIC_HOME_ONLY) continue;
+    await audit("home");
+    await button("Next receipt").click();
+    await map.getByText(/1,869,818/).waitFor();
+    await button("Work submitted").click();
+    await map.getByText(/1,869,832/).waitFor();
+    await button("Next receipt").click();
+    await map.getByText(/1,869,834/).waitFor();
+    assert.equal(await map.getByRole("link").getAttribute("href"), "/v24/proof/a42395a0b7c94dcd8500fcd9613397c6");
+
+    const field = page.getByRole("combobox", { name: "Search tools, bounty IDs or transactions" });
+    await button("Search tools and proofs").click();
+    await field.fill("escaped & #");
+    await field.press("ArrowDown");
+    await snapshot("query");
+    await field.press("Escape");
+    await page.keyboard.press("Control+k");
+    await field.fill("new bounty");
+    await snapshot("search");
+    await audit("search");
+    await field.press("Enter");
+    await page.waitForURL(base + "/v24/circuit?view=create");
+    await page.getByLabel("Start from a template").selectOption({ label: "Documentation" });
+    const tools = page.getByRole("navigation", { name: "Circuit tools" });
+    if (mobile) {
+      await tools.getByRole("link", { name: "New bounty" }).waitFor();
+      await page.waitForFunction(() => document.querySelector(".dashboard-nav > div")?.scrollLeft > 0);
+      const offset = await tools.locator(":scope > div").evaluate(e => e.scrollLeft);
+      await button("Scroll tools left").click();
+      assert.ok(await tools.locator(":scope > div").evaluate(e => e.scrollLeft) < offset);
+      await button("Scroll tools right").click();
+    }
+    await page.getByLabel("Acceptance criteria", { exact: true }).fill("Contains exact text: CAR 25\nConfirm the tyre check.");
+    await page.locator('input[name="amount"]').fill("0.1");
+    await page.getByText("Check types", { exact: true }).click();
+    await page.getByRole("button", { name: /Edit criterion 2/ }).click();
+    const text = await page.locator("#bounty-criteria").evaluate(e => e.value.slice(e.selectionStart, e.selectionEnd));
+    assert.equal(text, "Confirm the tyre check.");
+    await button("Reward, complete").click();
+    assert.equal(await page.evaluate(() => document.activeElement.name), "amount");
+    assert.equal(await button("Seal and fund").isEnabled(), false);
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+    await snapshot("create", true);
+    await audit("create");
+    await page.keyboard.press("Control+k");
+    await field.fill("a42395a0b7c94dcd8500fcd9613397c6");
+    await field.press("Enter");
+    await page.waitForURL(base + "/v24/proof?search=a42395a0b7c94dcd8500fcd9613397c6");
+    await page.goto(base + "/v25/proof");
+    const rail = page.getByRole("list", { name: "On-chain receipts and signed review activity" });
+    const stops = rail.getByRole("button");
+    await stops.first().waitFor();
+    assert.equal(await stops.count(), 9);
+    await stops.first().press("End");
+    await page.waitForFunction(() => document.querySelector('select[aria-label="Timeline event"]')?.value === "8" ||
+      document.querySelector('ol[aria-label="On-chain receipts and signed review activity"] li:last-child [aria-current="step"]'));
+    const tx = page.getByRole("link", { name: "Inspect transaction", exact: true }).first();
+    assert.match(await tx.getAttribute("href"), /68c167d8b1a666f0a4c9ab9cc70ae3a20bdde00ba5115a2afac3ac38f04c3aee/i);
+    await rail.evaluate(e => e.scrollIntoView({ block: "center" }));
+    await snapshot("replay");
+    await audit("panel");
+    await stops.last().press("ArrowLeft");
+    await button("Next event").click();
+    await page.getByRole("link", { name: "View evidence", exact: true }).first().click();
+    assert.ok(new URL(page.url()).hash.endsWith("-verdict"));
+    assert.deepEqual(issues, []);
+    console.log("PASS", width, "home replay, keyboard search, draft selection, panel events, evidence and accessibility");
+  } finally { await browser.close(); }
+}

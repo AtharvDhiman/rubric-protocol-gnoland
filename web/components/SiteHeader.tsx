@@ -6,6 +6,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Menu, X } from "lucide-react";
+import { CircuitSearch } from "./CircuitSearch";
 
 const v24Links = [
   { href: "/v24/workflows", label: "Workflows" },
@@ -75,6 +76,7 @@ export function SiteHeader({ defaultV24 }: { defaultV24: boolean }) {
           })}
         </nav>
         <div className="header-actions">
+          <CircuitSearch key={path} prefix={prefix} />
           <Link href={prefix + "/circuit"} className="button outline launch" onClick={() => setOpen(false)}>
             {v24 ? "Onyx V24" : "Launch app"} <ArrowUpRight size={15} aria-hidden="true" />
           </Link>

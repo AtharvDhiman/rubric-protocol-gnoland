@@ -16,6 +16,7 @@
     "monitor": "node --env-file-if-exists=.env.local scripts/monitor.mjs",
     "test:live": "vitest run lib/verifier.test.ts --testTimeout 75000",
     "test:browser": "node scripts/browser-smoke.mjs",
+    "test:ui": "node scripts/website-ui.mjs",
     "bench:index": "tsx scripts/bench-index.ts",
     "verify:proof": "tsx scripts/verify-proof.ts",
     "verify:onyx": "tsx scripts/verify-onyx-proofs.mts",

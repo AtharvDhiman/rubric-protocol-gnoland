@@ -1,5 +1,12 @@
 # Rubric Protocol — Final Engineering Completion & Production Upgrade Tracker
 
+## 15 December 2026 (IST) / Website controls and replay
+
+- [x] Show the three recorded V24 Adena transactions on the homepage. Keep the V25 panel in a separate read-only archive.
+- [x] Add keyboard search for tools and proofs, a responsive navigation row, editable criteria checks and a fee breakdown in the draft form.
+- [x] Tie each replay step to its evidence and receipt. Keep superseded evidence out of earlier submissions and show the payout only at settlement.
+- [x] Check the production build on desktop Chrome and mobile Firefox with accessibility checks. Run `npm run test:ui` in `web` with `RUBRIC_BROWSER_URL` pointing to an Onyx-configured build. The walkthrough does not sign transactions.
+
 ## 15 December 2026 (IST) / V24 workflow and proof checks
 
 - [x] Route landing and practice links to the configured realm, preserve V1 deep links and distinguish local practice from a signed transaction.

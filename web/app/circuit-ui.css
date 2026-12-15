@@ -75,9 +75,24 @@
 }
 
 .topbar nav a {
+  position: relative;
   display: inline-flex;
   align-items: center;
   min-height: 44px;
+}
+
+@media (min-width: 1061px) {
+  .topbar nav a::after {
+    content: "";
+    position: absolute;
+    inset: auto 0 -12px;
+    height: 2px;
+    background: var(--lime);
+    transform: scaleX(0);
+    transform-origin: left;
+    transition: transform .2s ease-out;
+  }
+  .topbar nav a:is(:hover, [aria-current])::after { transform: scaleX(1); }
 }
 
 .topbar nav a:is(:hover, [aria-current]),
@@ -103,14 +118,20 @@
 }
 
 .button.launch {
-  background: #d5ff380c;
+  background: linear-gradient(110deg, #d5ff381c, #d5ff3806);
 }
+
+.button:is(.primary, .launch) svg {
+  transition: transform .18s ease-out;
+}
+.button.primary:hover svg { transform: translateX(3px); }
+.button.launch:hover svg { transform: translate(2px, -2px); }
 
 .hero {
   --hero-position: center 56%;
   --hero-shade:
     linear-gradient(90deg, #080b09e6 0%, #080b0994 36%, transparent 69%),
-    linear-gradient(0deg, #0d100fee 0%, transparent 34%);
+    linear-gradient(0deg, #080c0b 0%, #090e0ba8 13%, transparent 37%);
   position: relative;
   isolation: isolate;
   overflow: hidden;
@@ -128,7 +149,7 @@
 }
 
 .hero-inner {
-  min-height: clamp(605px, calc(90svh - 68px), 850px);
+  min-height: clamp(610px, calc(100svh - 166px), 860px);
   display: grid;
   align-items: center;
   position: relative;
@@ -136,12 +157,21 @@
 
 .hero-copy {
   width: fit-content;
-  padding-block: 70px 100px;
+  padding-block: 58px 86px;
   animation: reveal 0.65s both;
 }
 
 .hero-label {
-  color: var(--paper);
+  color: #eef5df;
+}
+
+.hero-label .signal {
+  width: 25px;
+  height: 13px;
+  border-radius: 0;
+  transform: skew(-25deg);
+  background: linear-gradient(90deg, #d5ff3852 22%, transparent 22% 38%, #d5ff38a6 38% 61%, transparent 61% 77%, var(--lime) 77%);
+  box-shadow: none;
 }
 
 .hero h1 {
@@ -161,7 +191,7 @@
 }
 
 .hero p {
-  max-width: 365px;
+  max-width: 420px;
   color: #e0e4d9;
   font-size: 1.1rem;
   margin-bottom: 28px;
@@ -169,6 +199,7 @@
 
 .hero .button {
   min-height: 50px;
+  padding-inline: 21px;
 }
 
 .hero .hero-secondary {
@@ -189,15 +220,30 @@
   list-style: none;
 }
 
-.strip-inner li {
-  min-width: 0;
+.strip-inner li { min-width: 0; }
+
+.strip-inner a {
+  position: relative;
+  height: 100%;
   display: flex;
   align-items: center;
   gap: 14px;
   padding: 21px clamp(12px, 2.2vw, 30px);
 }
-
-.strip-inner li:first-child {
+.strip-inner a > svg {
+  flex: none;
+  margin-left: auto;
+  color: var(--muted);
+  transition: transform .22s;
+}
+.strip-inner a:is(:hover,:focus-visible) > svg {
+  color: var(--lime);
+  transform: translate(2px,-2px);
+}
+.strip-inner a:is(:hover,:focus-visible) .strip-icon { color: var(--ink); background: var(--lime); }
+.strip-inner a:is(:hover,:focus-visible) strong { color: var(--lime); }
+.strip-inner li:last-child a { padding-inline-end: 0; }
+.strip-inner li:first-child a {
   padding-inline-start: 0;
 }
 .strip-inner li + li {
@@ -222,6 +268,7 @@
   border: 1px solid #d5ff3850;
   background: #d5ff380a;
   border-radius: 7px;
+  transition: color .2s, background .2s;
 }
 
 .proof-feature {
@@ -268,8 +315,32 @@
 
 .proof-feature-art img {
   object-fit: cover;
-  object-position: 62% center;
+  object-position: 52% center;
 }
+
+.panel-archive {
+  position: absolute;
+  inset: auto 6% 6% auto;
+  z-index: 1;
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  padding: 15px 20px;
+  font-weight: 600;
+  background: #0f1512ed;
+  border: 1px solid #ffffff30;
+  border-left: 3px solid var(--lime);
+  border-radius: 6px;
+}
+.panel-archive small {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--lime);
+  font: 600 .68rem var(--mono);
+  text-transform: uppercase;
+  letter-spacing: .08em;
+}
+.panel-archive:hover { border-color: var(--lime); }
 
 .proof-feature-art::after {
   content: "";
@@ -331,13 +402,13 @@
 }
 
 .dash-banner {
-  min-height: 232px;
+  min-height: 202px;
   display: flex;
   align-items: end;
   justify-content: space-between;
   gap: 22px;
   margin-bottom: 20px;
-  padding: clamp(26px, 4.5vw, 58px);
+  padding: clamp(26px, 3.25vw, 48px);
   border: 1px solid var(--line);
   border-radius: 13px;
   background:
@@ -352,7 +423,7 @@
 }
 
 .dash-heading h1 {
-  font: italic 800 clamp(3.6rem, 8vw, 7.1rem) / 0.9 var(--display);
+  font: italic 800 clamp(3.6rem, 7vw, 6.5rem) / 0.9 var(--display);
   letter-spacing: -0.025em;
   margin-block: 9px;
 }
@@ -368,21 +439,45 @@
 
 .dashboard-nav {
   display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
+  align-items: center;
   padding: 6px;
   margin-bottom: 16px;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: #171d19;
 }
+.dashboard-nav > div {
+  position: relative;
+  display: flex;
+  flex: auto;
+  gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+}
+.dashboard-nav[data-scroll] > div { scrollbar-width: none; }
+.dashboard-nav > button {
+  display: none;
+  place-items: center;
+  flex: 0 0 36px;
+  min-height: 44px;
+  border: 0;
+  border-radius: 5px;
+  background: #d5ff380c;
+  color: var(--lime);
+}
+.dashboard-nav[data-scroll] > button { display: grid; }
+.dashboard-nav > button:disabled { color: var(--muted); }
+.dashboard-nav > button:enabled:hover { background: #d5ff3822; }
+.dashboard-nav a:focus-visible { outline-offset: -3px; }
 
 .dashboard-nav a {
   display: inline-flex;
+  flex: none;
   align-items: center;
   gap: 7px;
   min-height: 44px;
-  padding: 8px 12px;
+  padding: 8px clamp(8px, .65vw, 10px);
   border: 1px solid transparent;
   border-radius: 5px;
   color: var(--muted);
@@ -609,10 +704,12 @@
   justify-self: start;
 }
 
-@media (max-width: 940px) {
+@media (max-width: 1210px) {
   .wordmark span {
     display: none;
   }
+}
+@media (max-width: 940px) {
   .dash-banner {
     background-size: auto, auto, cover;
   }
@@ -631,7 +728,7 @@
   }
 }
 
-@media (max-width: 760px) {
+@media (max-width: 1060px) {
   .top-inner {
     min-height: 62px;
     gap: 10px;
@@ -660,17 +757,35 @@
   .topbar nav a:is(:hover, [aria-current]) {
     background: #d5ff3810;
   }
+}
 
+@media (min-width: 761px) and (max-width: 1160px) {
   .hero {
-    --hero-position: 77% bottom;
-    --hero-shade: linear-gradient(180deg, #0b0f0ef0 0%, #0b0f0eba 40%, #0b0f0e05 65%, #0c100de8 100%);
+    --hero-position: 58% center;
+    background-size: 112% auto;
+    --hero-shade:
+      linear-gradient(90deg, #080b09e6, #080b0994 39%, transparent 67%),
+      linear-gradient(0deg, #0c0e0c calc(50% - 31vw), transparent 36% 64%, #0c0e0c calc(50% + 31vw));
+  }
+  .hero h1 { font-size: 11.4vw; }
+  .hero p { max-width: 40vw; }
+  .hero .button { padding-inline: 12px; }
+  .strip-inner a { gap: 10px; }
+  .strip-inner a > svg { display: none; }
+}
+@media (max-width: 760px) {
+  .hero {
+    --hero-position: 85% bottom;
+    background-size: auto clamp(430px, 118vw, 515px);
+    --hero-shade: linear-gradient(0deg, #090d0b 0, #090d0bd4 14%, transparent 32%),
+      linear-gradient(180deg, #0c0e0c 0, #0c0e0cf2 33%, transparent 64%);
   }
   .hero-inner {
-    min-height: clamp(645px, 82svh, 760px);
+    min-height: clamp(675px, 88svh, 800px);
     align-items: start;
   }
   .hero-copy {
-    padding-block: 53px 90px;
+    padding-block: 42px clamp(307px, 80vw, 354px);
   }
   .hero h1 {
     font-size: clamp(4rem, 18vw, 8rem);
@@ -689,9 +804,16 @@
     grid-template-columns: 1fr;
     padding-block: 7px;
   }
-  .strip-inner li {
+  .strip-inner a {
     padding: 12px 0;
   }
+  .panel-archive {
+    inset: auto 10px 10px;
+    font-size: .9rem;
+    padding: 11px 12px;
+    gap: 10px;
+  }
+  .panel-archive svg:last-child { margin-left: auto; }
   .strip-inner li + li {
     border-left: 0;
     border-top: 1px solid var(--line);
@@ -743,19 +865,25 @@
   }
 }
 
-@media (max-width: 380px) {
+@media (max-width: 400px) {
+  .top-inner, .header-actions { gap: 4px; }
+  .wordmark { gap: 5px; font-size: 1.35rem; }
   .header-actions .launch {
-    padding-inline: 9px;
+    padding-inline: 7px;
+    gap: 3px;
+    font-size: .8rem;
   }
   .wordmark img {
     width: 31px;
     height: 31px;
   }
   .hero .actions {
-    gap: 9px;
+    gap: 6px;
   }
   .hero .button {
-    padding-inline: 10px;
+    padding-inline: 7px;
+    font-size: .78rem;
+    gap: 5px;
   }
   .footer span {
     display: none;

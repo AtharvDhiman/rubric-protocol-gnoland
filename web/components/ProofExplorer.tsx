@@ -1,7 +1,7 @@
 "use client";
 
 import { proofSearchParams, proofSearchValue } from "@/lib/proof-search";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import Link from "next/link";
 import { onyxV24PanelId, onyxV24Realm } from "@/lib/onyx-v24";
 import { matchOnyxRecords, onyxTxURL } from "@/lib/onyx-proofs";
@@ -389,6 +389,7 @@ export function ProofExplorer({ id, v24 = false, showOnyx = false, initialQuery 
 export function Certificate({ bundle, live, onRefresh, refreshing, refreshFailed, archive = false }: {
   bundle: ProofBundle; live: boolean; onRefresh?: () => void; refreshing?: boolean; refreshFailed?: boolean; archive?: boolean;
 }) {
+  const evidenceId = useId();
   const checks = verifyBundle(bundle).sort((a, b) => evidenceSequence.indexOf(a.field) - evidenceSequence.indexOf(b.field));
   const activity = verifyReviewActivity(bundle);
   const quorumValid = verifyQuorumEvidence(bundle);
@@ -523,7 +524,9 @@ export function Certificate({ bundle, live, onRefresh, refreshing, refreshFailed
           ))}
         </div>
       )}
-      <RaceReplay key={bundle.network.chainId + ":" + task.id} bundle={bundle} live={live} verified={Boolean(chain?.verified)} />
+      <RaceReplay key={bundle.network.chainId + ":" + bundle.network.realm + ":" + task.id}
+        bundle={bundle} live={live} verified={Boolean(chain?.verified)} archivedOnyx={archive && v25}
+        checks={checks} panelValid={panelValid} evidenceId={evidenceId} />
       {!!task.teamShares?.length && <section className="proof-check">
         <h3>{task.status === "SETTLED" ? "Team payouts" : "Sealed team allocations"}</h3>
         {workflow && <p>{task.teamShares.filter(share => workflow.teamAccepted.includes(share.wallet)).length} of {task.teamShares.length} members accepted</p>}
@@ -547,7 +550,7 @@ export function Certificate({ bundle, live, onRefresh, refreshing, refreshFailed
       </section>}
       <h3 className={styles.sectionTitle}>Evidence and decisions</h3>
       {checks.filter(check => !(check.field === "hold" && check.status === "uncommitted")).map((check) => (
-        <section className="proof-check" key={check.field}>
+        <section className={"proof-check " + styles.evidence} key={check.field} id={evidenceId + "-" + check.field} tabIndex={-1}>
           <strong>
             {titles[check.field]} · {labels[check.status]}
           </strong>

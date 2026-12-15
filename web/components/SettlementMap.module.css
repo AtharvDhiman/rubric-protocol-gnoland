@@ -1,0 +1,73 @@
+.map {
+  position: absolute;
+  bottom: clamp(14px, 4svh, 48px);
+  right: 0;
+  width: min(42%, 400px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 22px;
+  color: var(--paper);
+  text-shadow: 0 2px 9px #000;
+  font: 600 .72rem var(--mono);
+}
+.map > svg {
+  width: 100%;
+  filter: drop-shadow(0 0 8px #cbff312e);
+}
+.map path { transition: stroke .25s ease; }
+.readout { width: 198px; }
+.head, .readout a, .controls { display: flex; align-items: center; justify-content: space-between; }
+.head {
+  text-transform: uppercase;
+  font-size: .69rem;
+  color: var(--lime);
+  letter-spacing: .12em;
+}
+.head span { color: #c1c9bd; letter-spacing: .04em; }
+.readout a { margin: 6px 0 1px; }
+.readout a:hover { color: var(--lime); }
+.readout strong { display: block; font: italic 800 1.66rem/1.1 var(--display); text-transform: uppercase; }
+.readout small { display: block; font-size: .69rem; color: #cbd3c7; margin-top: 5px; }
+.controls { gap: 5px; margin-inline: -8px; }
+.controls button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 36px;
+  background: none;
+  color: var(--paper);
+  border: none;
+  padding: 0;
+}
+.controls button:hover { color: var(--lime); }
+.controls .segment { flex: 1; }
+.segment::before {
+  content: "";
+  width: 100%;
+  height: 4px;
+  transform: skew(-28deg);
+  background: #6c7669;
+  transition: background .2s;
+}
+.segment:hover::before { background: var(--paper); }
+.segment[aria-pressed="true"]::before { background: var(--lime); box-shadow: 0 0 12px #d5ff3838; }
+@media (max-width: 960px) and (min-width: 761px) {
+  .map { width: 37%; gap: 10px; }
+  .readout { width: 178px; }
+  .readout strong { font-size: 1.38rem; }
+}
+@media (max-width: 760px) {
+  .map {
+    inset: auto auto 0 0;
+    width: min(100%, 375px);
+    gap: 20px;
+  }
+  .map > svg { max-width: 150px; }
+  .controls button { height: 42px; }
+}
+@media (max-width: 374px) {
+  .map { gap: 10px; }
+  .readout { width: 181px; }
+  .readout strong { font-size: 1.41rem; }
+}

@@ -5,6 +5,7 @@ import { CheckCircle2, Eye, Gauge, Image as ImageIcon, Wallet } from "lucide-rea
 import { bountyQuote, evidenceRoute, hasImageDigest, imageDigest, walletQuote, withImageDigest } from "../lib/bounty-preflight";
 import { gnot, maxDeposit, type Funds, type RealmConfig, type TaskView } from "../lib/circuit";
 import styles from "./BountyPreflight.module.css";
+import draft from "./BountyDraft.module.css";
 
 type WalletProps = { funds: Funds | null; address: string };
 
@@ -33,12 +34,17 @@ export function FundingPreview({ quote, config, criteria, address, funds, challe
   const route = evidenceRoute(criteria);
   const payment = quote.payment;
   return (
-    <aside className={styles.preview} aria-label="Funding preview">
+    <aside className={`${styles.preview} ${draft.funding}`} aria-label="Funding preview">
       <h3 className="eyebrow"><Gauge size={18} aria-hidden="true" /> Funding preview</h3>
       <div aria-live="polite">
         <div className={styles.payout}>
           <span>Worker receives on approval</span>
           <b>{payment ? gnot(payment.net) : "—"} <span>GNOT</span></b>
+          {payment && (
+            <div className={draft.split} aria-hidden="true">
+              <span style={{ width: `${payment.net / payment.amount * 100}%` }} />
+            </div>
+          )}
         </div>
         <dl className={styles.figures}>
           <div><dt>Escrow</dt><dd>{payment ? gnot(payment.amount) + " GNOT" : "—"}</dd></div>

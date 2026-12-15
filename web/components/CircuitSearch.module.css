@@ -1,0 +1,87 @@
+.trigger, .field button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  min-width: 44px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  gap: 9px;
+}
+.trigger:hover, .field button:hover { color: var(--lime); }
+.trigger kbd {
+  display: none;
+  border: 1px solid #414840;
+  padding: 4px 5px;
+  border-radius: 4px;
+  font: 11px var(--mono);
+}
+@media (min-width: 1190px) {
+  .trigger { padding-right: 13px; }
+  .trigger kbd { display: block; }
+}
+@media (max-width: 370px) {
+  .trigger { min-width: 33px; }
+}
+.modal {
+  width: min(94vw, 620px);
+  padding: 0;
+  margin: min(13dvh, 110px) auto auto;
+  border: 1px solid #525f4a;
+  background: #121714;
+  color: var(--paper);
+  border-radius: 14px;
+  box-shadow: 0 32px 110px #000b;
+}
+.modal::backdrop { background: #040705c9; backdrop-filter: blur(8px); }
+.body { padding: 0 14px; }
+.field {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0 10px 10px;
+  border-bottom: 1px solid var(--line);
+  color: var(--lime);
+}
+.field input {
+  flex: 1;
+  min-width: 0;
+  font-size: 1rem;
+  background: transparent;
+  padding-inline: 0;
+  border: none;
+  color: var(--paper);
+}
+.field input:focus-visible { outline: 0; }
+.field:focus-within { border-color: #d5ff38aa; }
+.scope, .tips { padding: 16px 10px; font: 12px var(--mono); }
+.scope { color: var(--lime); letter-spacing: .12em; text-transform: uppercase; }
+.tips { color: var(--muted); border-top: 1px solid var(--line); }
+.body ul {
+  padding: 0;
+  margin: 0 0 12px;
+  list-style: none;
+  max-height: min(42dvh, 360px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: #495643 transparent;
+}
+.body li {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 14px 12px;
+  border-radius: 5px;
+  overflow-wrap: anywhere;
+}
+.body li svg { flex: none; }
+.body li[aria-selected="true"] { background: #d5ff3814; color: var(--lime); }
+@media (max-width: 500px) {
+  .modal { margin-top: 3dvh; }
+  .field { padding-left: 0; gap: 6px; }
+  .field input::placeholder { font-size: .8rem; }
+  .tips { display: none; }
+}

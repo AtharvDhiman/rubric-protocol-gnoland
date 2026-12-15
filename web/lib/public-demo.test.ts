@@ -38,7 +38,7 @@ describe("public entry routes", () => {
   });
 
   it("only changes unscoped entry links, leaving V1 and V24 links isolated", () => {
-    for (const path of ["/", "/demo"]) {
+    for (const path of ["/", "/demo", "/v25/proof"]) {
       expect(navigationPrefix(path, true)).toBe("/v24");
       expect(navigationPrefix(path, false)).toBe("");
     }

@@ -6,7 +6,8 @@ export const publicRepository = "https://github.com/AtharvDhiman/rubric-protocol
 
 /** A public entry can choose the current app. Every explicit bounty URL keeps its original realm. */
 export function navigationPrefix(path: string, defaultV24: boolean) {
-  return defaultV24 && (path === "/" || path === "/demo") ? "/v24" : realmPaths(path).prefix;
+  // V25 is a read-only replay. New work from its header belongs on V24.
+  return defaultV24 && (path === "/" || path === "/demo" || path === "/v25/proof") ? "/v24" : realmPaths(path).prefix;
 }
 
 export function demoLinks(v24: boolean) {
