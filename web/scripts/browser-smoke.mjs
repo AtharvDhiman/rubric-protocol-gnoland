@@ -49,6 +49,12 @@ const checkBrowser = async (browserType, options, width) => {
     assert.match(await hero.evaluate((el) => getComputedStyle(el).backgroundImage), /proof-circuit\.webp/);
     const garage = page.locator(".proof-feature-art img");
     await garage.scrollIntoViewIfNeeded();
+    // Firefox can resolve scrolling before the lazy image has a current request.
+    // Keep the decode assertion and require an actual loaded resource first.
+    await page.waitForFunction(() => {
+      const image = document.querySelector(".proof-feature-art img");
+      return image?.complete && image.currentSrc && image.naturalWidth > 0;
+    });
     await garage.evaluate((image) => image.decode());
     assert.equal(await page.locator(".hero :is(canvas, video), .proof-feature-art :is(canvas, video)").count(), 0);
     await page.emulateMedia({ reducedMotion: "reduce" });
