@@ -166,6 +166,8 @@ const operations = new Map<number, Check>([
   [1861032, configure("SetReviewer", [reviewer, "true"], 0)],
   [1861052, configure("SetReviewer", [reviewer, "false"], 0)],
   [1861128, bank(reviewer, admin, 4989907)],
+  [1869773, bank(admin, creator, 500000)],
+  [1869871, bank(admin, creator, 500000)],
 ]);
 
 if (process.argv.includes("--refresh-workflows")) {

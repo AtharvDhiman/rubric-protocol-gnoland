@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { onyxV24Realm } from "../lib/onyx-v24";
+import { demoLinks } from "../lib/public-demo";
 import { archiveTransactions, onyxOperations, onyxProofs, onyxTxURL, proofPath } from "../lib/onyx-proofs";
 import { chromium, firefox } from "playwright";
 import { secp256k1 } from "@noble/curves/secp256k1.js";
@@ -56,6 +57,12 @@ const v24Capabilities = await scoped("/api/v24/workflows");
 assert.equal(v24Capabilities.network.realm, onyxV24Realm);
 assert.equal(v24Capabilities.version, "rubric-workflow-v1");
 assert.equal(v24Capabilities.quorumCapability, "rubric-quorum-v1");
+const revision = onyxProofs.find(p => p.workflow?.route.startsWith("Revised work"))!;
+const revisedTask = await scoped("/api/v24/circuit?id=" + revision.id);
+assert.deepEqual(revisedTask.receipts.map((r: { method: string }) => r.method),
+  ["Seal", "SubmitWork", "RecordHold", "RequestRevision", "SubmitRevision", "RecordVerdict"]);
+const featured = demoLinks(true).payout;
+pages.push(featured, proofPath(revision));
 const paid = parseBundle((await scoped("/api/v24/proof?id=" + v24Proof.id)).proof);
 assert.ok(paid && paid.network.realm === onyxV24Realm && paid.task.worker);
 const passport = await scoped("/api/v24/passport?wallet=" + paid.task.worker);
@@ -96,6 +103,18 @@ for (const [engine, width] of [[chromium, 1440], [firefox, 390]] as const) {
       const result = await page.goto(origin + path, { waitUntil: "domcontentloaded" });
       assert.equal(result?.status(), 200, path);
       await page.locator("h1").first().waitFor();
+      if (path === "/") {
+        assert.equal(await page.getByRole("link", { name: "Inspect the Onyx payout" }).getAttribute("href"), featured);
+      }
+      if (path === "/v24/telemetry" || path === "/telemetry") {
+        const base = path.startsWith("/v24/") ? "/v24" : "";
+        assert.equal(await page.getByRole("link", { name: /Open verification monitor/ }).getAttribute("href"),
+          base + "/circuit?view=monitor");
+      }
+      if (path === featured || path === proofPath(revision)) {
+        await page.getByRole("button", { name: "Verify proof", exact: true }).click();
+        await page.getByText(/Proof matches confirmed chain records/).first().waitFor({ timeout: 45000 });
+      }
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), path + " horizontal overflow");
       if (path.startsWith("/v24/")) {
         const exits = await page.locator("header.topbar a, footer.site-footer a").evaluateAll(links =>

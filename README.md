@@ -6,6 +6,9 @@ Rubric seals the acceptance criteria for a bounty and locks its GNOT in a Gno.la
 
 ## Verified Onyx testnet transactions
 
+**15 December 2026 · [Adena and Gemini payout](https://rubric-protocol-gnoland.vercel.app/v24/proof/a42395a0b7c94dcd8500fcd9613397c6)**
+Two project QA wallets used Adena 1.24.0 on the production website. The creator [locked 0.1 test GNOT](https://rpc.onyx.testnets.gno.land/tx?hash=0x11900a5d3234c7e2f2115d64f6d0ac0c31feebf62c4ca6ffd888bda3c7ad9f5e). A different wallet [submitted the pit exit explanation](https://rpc.onyx.testnets.gno.land/tx?hash=0x46c8f888615f9bbf778a305c2c4e318dd62e986be0a584f43c3f63387d9d1667). Gemini 3.1 Flash Lite approved it. [Block 1,869,834](https://rpc.onyx.testnets.gno.land/tx?hash=0x2eae606376365dfd2aab14fb5716431b21aea9b58ac8bede98d4cf204b33dc2c) includes both transfers, 98,000 ugnot to the worker and 2,000 ugnot to the protocol.
+
 The V24 tests below used separate project-controlled accounts on `onyx-1`. The agent jobs prepared the CSV and JSON evidence, and worker wallets signed the matching submissions. Both milestones share one funding transaction. The dispute used two verifier keys and a separate reviewer key. The cancelled panel never voted.
 
 | V24 workflow | Settlement block | Test GNOT |

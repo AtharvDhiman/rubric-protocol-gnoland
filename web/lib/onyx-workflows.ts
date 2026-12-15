@@ -282,5 +282,34 @@ export const onyxWorkflows: OnyxProof[] = [
         "hash": "440e6238deae3b9f48f7efb539bdd6da556ae7b228ec0a16a7cbcf61177f2bda"
       }
     ]
+  },
+  {
+    "id": "a42395a0b7c94dcd8500fcd9613397c6",
+    "version": "V24",
+    "title": "Clear the pit exit with Adena",
+    "method": "ai",
+    "status": "SETTLED",
+    "amount": 100000,
+    "feeBps": 200,
+    "workflow": {
+      "route": "Gemini"
+    },
+    "receipts": [
+      {
+        "method": "Seal",
+        "height": 1869818,
+        "hash": "11900a5d3234c7e2f2115d64f6d0ac0c31feebf62c4ca6ffd888bda3c7ad9f5e"
+      },
+      {
+        "method": "SubmitWork",
+        "height": 1869832,
+        "hash": "46c8f888615f9bbf778a305c2c4e318dd62e986be0a584f43c3f63387d9d1667"
+      },
+      {
+        "method": "RecordVerdict",
+        "height": 1869834,
+        "hash": "2eae606376365dfd2aab14fb5716431b21aea9b58ac8bede98d4cf204b33dc2c"
+      }
+    ]
   }
 ];

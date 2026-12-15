@@ -127,7 +127,7 @@ describe("public Onyx proof archive", () => {
   it("links all receipts to Onyx and finds each in hex, prefixed hex or base64", () => {
     const receipts = onyxProofs.flatMap(p => p.receipts);
     expect(originals.flatMap(p => p.receipts)).toHaveLength(17);
-    expect(onyxOperations).toHaveLength(14);
+    expect(onyxOperations).toHaveLength(16);
     const all = [...receipts, ...onyxOperations];
     const transactions = [...onyxProofs.flatMap(archiveTransactions), ...onyxOperations];
     expect(new Set(transactions.map(r => r.hash)).size).toBe(transactions.length - 1);
@@ -141,6 +141,15 @@ describe("public Onyx proof archive", () => {
         expect(result.operations).toEqual(onyxOperations.includes(r) ? [r] : []);
       }
     }
+  });
+
+  it("finds the new two-wallet payout separately from the creator's fee reserve", () => {
+    const [paid] = matchOnyxRecords("2eae606376365dfd2aab14fb5716431b21aea9b58ac8bede98d4cf204b33dc2c").proofs;
+    expect(proofPath(paid)).toBe("/v24/proof/a42395a0b7c94dcd8500fcd9613397c6");
+    expect(paid.workflow?.route).toBe("Gemini");
+    expect(paid.receipts.map(r => r.height)).toEqual([1869818, 1869832, 1869834]);
+    expect(transfers({ task: paid, feeBps: paid.feeBps })).toEqual({ payout: 98000, fee: 2000, refund: 0 });
+    expect(matchOnyxRecords("7da8dc93ac76831a41099a0ab965f224e70d3d2bf80cb9324a69708ddb49cd0a").proofs).toEqual([]);
   });
 
   it("does not mix featured records into unrelated wallet or hash searches", () => {

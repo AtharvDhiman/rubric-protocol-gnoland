@@ -8,7 +8,7 @@ const publishedRealm = "gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proo
 const useV24 = state.network?.chainId === "onyx-1" &&
   [publishedRealm, publishedRealm + "/v24"].includes(state.network.realm);
 const prefix = useV24 ? "/v24" : "";
-const expectedPayout = useV24 ? "/v24/proof/cdc4476fd86b48d09c09cb5da9f6f635" : "/proof/c9290d29d5304349a18bd709e74a9262";
+const expectedPayout = useV24 ? "/v24/proof/a42395a0b7c94dcd8500fcd9613397c6" : "/proof/c9290d29d5304349a18bd709e74a9262";
 const checkBrowser = async (browserType, options, width) => {
   const browser = await browserType.launch(options);
   try {

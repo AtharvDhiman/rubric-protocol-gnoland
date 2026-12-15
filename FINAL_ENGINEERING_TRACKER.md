@@ -10,6 +10,9 @@
 - [x] Test two milestones, team acceptance, selection, revision, invitation, verifier votes, dispute and reviewer settlement on Onyx. [Receipts](README.md#verified-onyx-testnet-transactions).
 - [x] Confirm a full pre-submission panel cancellation refund on Onyx and remove temporary QA privileges. Timed panel voting was exercised in the local Gno tests only.
 - [x] Separate receipt lag from verifier heartbeat and bound scheduled recovery on both realms.
+- [x] Confirm the [recovery run](https://github.com/AtharvDhiman/rubric-protocol-gnoland/actions/runs/49463692849) reached both chain heads and link telemetry directly to the monitor.
+- [x] Run the hosted V24 flow using two dedicated Adena QA profiles. Verify the [Gemini payout](https://rubric-protocol-gnoland.vercel.app/v24/proof/a42395a0b7c94dcd8500fcd9613397c6) and use it as the live example on the homepage and practice page.
+- [x] Recheck the V1 and V24 proof archive and the desktop and mobile verification controls. [Development report](TEST_REPORT.md#15-december-2026-ist--hosted-v24-workflows).
 
 ## 15 December 2026 (IST) / Dual-realm engineering audit
 

@@ -15,7 +15,7 @@ export function demoLinks(v24: boolean) {
   return {
     circuit: prefix + "/circuit",
     health: "/api" + prefix + "/circuit/health",
-    payout: v24 ? "/v24/proof/cdc4476fd86b48d09c09cb5da9f6f635" : onyxPayoutPath,
+    payout: v24 ? "/v24/proof/a42395a0b7c94dcd8500fcd9613397c6" : onyxPayoutPath,
     gnoweb: realm.replace("gno.land/", "https://onyx.testnets.gno.land/"),
   };
 }

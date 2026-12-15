@@ -122,6 +122,8 @@ export const onyxOperations: OnyxReceipt[] = [
   { method: "Reviewer access granted", height: 1861032, hash: "2cab4b0ff73fa3f6b67955c709e531c11d143c599b9fddb8302f8bbf4ca27907" },
   { method: "Reviewer access revoked", height: 1861052, hash: "ad6c03a86506bb615ce68cf359058e9dfc15d72289e174c83b75d1e0cc05274a" },
   { method: "Reserve returned · 4.989907 GNOT", height: 1861128, hash: "d3d0f9a82b3a4ea69ebbf3a8f959db26a8c829142e6d69f4a1c3a5bf3f007f3d" },
+  { method: "Adena creator reserve · 0.5 test GNOT", height: 1869773, hash: "7da8dc93ac76831a41099a0ab965f224e70d3d2bf80cb9324a69708ddb49cd0a" },
+  { method: "Adena creator reserve · 0.5 test GNOT", height: 1869871, hash: "54ccc39bcd09dbe93d623d70ce01aea72f1c4e901fe920786ebd80a6b2a54040" },
 ];
 
 export function proofPath(record: OnyxProof) {

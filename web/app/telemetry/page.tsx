@@ -89,8 +89,13 @@ export default function VerificationMetrics() {
       <DashboardHeader
         label="PROTOCOL, AI, AGENT, RISK & INFRASTRUCTURE ANALYTICS"
         title="Circuit Telemetry"
-        description="Real indexed metrics and measured runtime latencies across Gno escrow, multi-provider AI, autonomous agents, and queue health."
+        description="Track escrow, verification decisions and agent jobs. Open the monitor to check receipt coverage and pending retries."
       />
+      <div className="actions">
+        <Link href={prefix + "/circuit?view=monitor"} className="button outline">
+          Open verification monitor ↗
+        </Link>
+      </div>
 
       {metrics?.infrastructure && (
         <div style={{ marginBottom: 18 }}>

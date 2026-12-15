@@ -1,5 +1,27 @@
 # Release validation
 
+## 15 December 2026 (IST) / Hosted V24 workflows
+
+The [production app](https://rubric-protocol-gnoland.vercel.app/) uses two Onyx realms. The main entry points select V24 when that deployment is configured. V1 routes, proof IDs and stored evidence retain their original scope. This release required no contract replacement or database reset.
+
+### Live checks
+
+- On production build `6a9c7bf`, two separate Adena 1.24.0 test profiles opened the V24 app on `onyx-1`. The funding form flagged 0.11 against the 0.1 test GNOT limit. The creator funded 0.1 at block 1,869,818. The worker signed the submission at 1,869,832. Gemini 3.1 Flash Lite approved the work. [The settlement](https://rpc.onyx.testnets.gno.land/tx?hash=0x2eae606376365dfd2aab14fb5716431b21aea9b58ac8bede98d4cf204b33dc2c) paid 98,000 ugnot to the worker and 2,000 ugnot to the protocol. [Inspect the certificate](https://rubric-protocol-gnoland.vercel.app/v24/proof/a42395a0b7c94dcd8500fcd9613397c6).
+- The other new V24 workflows used project-controlled `gnokey` accounts. [Receipt table](README.md#verified-onyx-testnet-transactions). Two signed agent sessions prepared CSV and JSON submissions. Separate worker wallets signed the matching hashes. Verified all eight recorded agent steps, both milestone payouts, team acceptance and both transfers, the old and revised submissions, and direct invitation through Gemini settlement.
+- Two QA verifier keys voted on the same release marker. The creator disputed the proposal. A separate QA reviewer signed the ruling that released payment. All temporary reviewer and verifier grants were revoked and rechecked. These exercises test role separation under one project operator.
+- A three-member panel was funded and cancelled before a submission. All 50,000 ugnot returned to the creator. The 12-hour panel voting boundary was tested with the Gno VM clock. A complete timed panel vote on public Onyx remains unverified.
+- The [open practice task](https://rubric-protocol-gnoland.vercel.app/v24/circuit?id=bcb1b58bdc283410c5f49dc19fb8528f) initially locked 0.05 test GNOT with a 22 December 2026 04:11:20 UTC deadline. Its state can change. The signed examples above can be inspected without claiming it.
+- [Recovery logs](https://github.com/AtharvDhiman/rubric-protocol-gnoland/actions/runs/49463692849) reported 366 and 367 blocks remaining on the first pass, then zero for each realm on the second. Coverage can lag again between runs. Immediate verification and scheduled recovery share the provider allowance.
+
+### Regression results
+
+- 404 web tests passed in 32 files with the five live Gemini tests enabled. Lint, type checking and production build passed. The SDK passed 20 Python tests. Gno passed 14 realm tests and nine consumer tests.
+- [Signed validator checks](https://github.com/AtharvDhiman/rubric-protocol-gnoland/actions/runs/49463542960) covered the dispute, revision, team split, ordered milestones, refund, expiry and reviewer paths. The isolated local validator used no provider credentials. Gemini was exercised separately against the live service.
+- The hosted API and browser suites checked PostgreSQL connectivity, V1/V24 isolation, signed web sessions, logout and replay rejection, navigation and accessible practice controls at 1440 and 390 pixels. Additional browser checks confirmed the Adena, team and revised-work proofs, matching agent submissions and monitor state in Chrome and Firefox.
+- From `web/`, `npm run verify:onyx` checked 13 certificates and 16 supporting transactions against the public API and Onyx RPC. The archive covers 52 distinct bounty transactions, with shared milestone funding and a joint vote/proposal counted once. Verify a certificate again to read its current chain state.
+
+All new wallet activity used test GNOT. No mainnet activity or paid services were required.
+
 ## 15 December 2026 (IST) / V24 integration audit
 
 - Passed 342 offline web checks, five live Gemini cases and 20 Python checks across the audit. An initial provider timeout was retried. The full live-enabled run passed 346 tests with a 29-second attempt limit. The subsequent search regression adds one offline test. No failure was counted as a successful rejection.
