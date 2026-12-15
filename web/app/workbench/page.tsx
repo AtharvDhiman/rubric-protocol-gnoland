@@ -2,7 +2,7 @@
 
 import { useRealmPaths } from "@/lib/use-realm-paths";
 import { assertRouteNetwork } from "@/lib/realm-paths";
-import { useState, type FormEvent } from "react";
+import { useState, useSyncExternalStore, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { DashboardHeader } from "@/components/DashboardHeader";
@@ -14,7 +14,14 @@ import { idPattern, matchesRubric, parseRubric, taskSchema } from "@/lib/circuit
 import { categories, type Rubric } from "@/lib/hash";
 import { auditDraft, rubricQuality, suggestCriteria, workbenchDraftKey } from "@/lib/workbench";
 
+// The HTML can arrive before the event handlers. Don't accept a draft that
+// the user can see but React hasn't received. Client navigation is ready immediately.
+const subscribe = () => () => {};
+const clientReady = () => true;
+const serverReady = () => false;
+
 export default function Workbench() {
+  const ready = useSyncExternalStore(subscribe, clientReady, serverReady);
   const { circuitApi, prefix, v24, v25 } = useRealmPaths();
   const creationPrefix = useCreationPrefix(prefix);
   const router = useRouter();
@@ -135,24 +142,24 @@ export default function Workbench() {
   return <div className="wrap dashboard">
     <DashboardHeader label="Creator and worker tools" title="CIRCUIT WORKBENCH"
       description="Prepare clear criteria and privately check work against a sealed agreement." />
-    <div className="task-detail">
+    <div className="task-detail" aria-busy={!ready}>
       <section className="panel form">
         <h2>Circuit Builder</h2>
-        <label>Public GitHub issue URL<input type="url" value={issue} onChange={e => setIssue(e.target.value)} maxLength={250} /></label>
+        <label>Public GitHub issue URL<input disabled={!ready} type="url" value={issue} onChange={e => setIssue(e.target.value)} maxLength={250} /></label>
         <button type="button" className="button outline" disabled={!issue.trim() || importing} onClick={() => void importIssue()}>
           {importing ? "Importing…" : "Import issue as draft"}
         </button>
-        <label>Task title<input value={title} onChange={e => setTitle(e.target.value)} maxLength={120} /></label>
-        <label>Category<select value={category} onChange={e => setCategory(e.target.value as typeof category)}>
+        <label>Task title<input disabled={!ready} value={title} onChange={e => setTitle(e.target.value)} maxLength={120} /></label>
+        <label>Category<select disabled={!ready} value={category} onChange={e => setCategory(e.target.value as typeof category)}>
           {categories.map(value => <option key={value}>{value}</option>)}</select></label>
-        <label>Expected deliverables, one per line<textarea value={deliverables} onChange={e => setDeliverables(e.target.value)} maxLength={1400} /></label>
+        <label>Expected deliverables, one per line<textarea disabled={!ready} value={deliverables} onChange={e => setDeliverables(e.target.value)} maxLength={1400} /></label>
         <button type="button" className="button outline" disabled={!deliverables.trim()} onClick={() => {
           setCriteria(suggestCriteria(deliverables).join("\n"));
         }}>Draft from deliverables</button>
-        <label><input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} /> Send my title, deliverables and current criteria to Gemini for suggestions.</label>
+        <label><input disabled={!ready} type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} /> Send my title, deliverables and current criteria to Gemini for suggestions.</label>
         <button type="button" className="button outline" disabled={!consent || deliverables.trim().length < 8 || generating}
           onClick={() => void generate()}>{generating ? "Generating…" : "Suggest with Gemini"}</button>
-        <label>Editable criteria, one per line<textarea rows={6} value={criteria} onChange={e => setCriteria(e.target.value)} maxLength={2300} /></label>
+        <label>Editable criteria, one per line<textarea disabled={!ready} rows={6} value={criteria} onChange={e => setCriteria(e.target.value)} maxLength={2300} /></label>
         <div className="badge-row">
           <span className="muted">Insert v2 evidence rule:</span>
           {[
@@ -181,7 +188,7 @@ export default function Workbench() {
             <button type="button" className="button outline" onClick={() => editCriterion(index)}>Remove criterion {index + 1}</button>
           </li>)}</ol>
         </details>}
-        <label>Optional draft notes, milestones and suggested weights<textarea rows={2} value={optional}
+        <label>Optional draft notes, milestones and suggested weights<textarea disabled={!ready} rows={2} value={optional}
           onChange={e => setOptional(e.target.value)} maxLength={1400} /></label>
         <p>The funded bounty seals the mandatory criteria above. Optional draft notes stay in Workbench.</p>
         <DraftVersions storageKey={"rubric-builder" + prefix} current={JSON.stringify({ title, category, deliverables, criteria, optional })}
@@ -224,7 +231,7 @@ export default function Workbench() {
         <form className="form" onSubmit={load}>
           <label>Bounty ID<input value={id} onChange={e => {
             setId(e.target.value.trim()); setSealed(null); setReading(null); setPrevious(null); setLoadStatus("");
-          }} maxLength={32} disabled={pending} /></label>
+          }} maxLength={32} disabled={!ready || pending} /></label>
           <button type="submit" className="button outline" disabled={pending || !id}>{pending ? "Loading…" : "Load sealed criteria"}</button>
         </form>
         <p role="status">{loadStatus}</p>

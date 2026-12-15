@@ -10,6 +10,8 @@
 - [x] Pass 508 web tests with live Gemini enabled, 26 Python tests and three deployment checks. Two earlier live test runs each encountered one provider failure. The complete rerun passed without skipping any tests.
 - [x] Verify the production build at `196dc85` on Vercel. Pass lint, TypeScript, the production build, Chrome and Firefox checks, 15 mobile routes and the live funding and draft checks. Confirm that the archived payout badge now returns HTTP 200 and a valid PNG.
 - [x] Add an explicit `index` workload for manual receipt catch-up without invoking the verifier. Preserve the existing `both` default and the hourly verifier schedule. All 19 recovery tests pass, including the three-realm catch-up test.
+- [x] Confirm [receipt recovery](https://github.com/AtharvDhiman/rubric-protocol-gnoland/actions/runs/49578893771) finished with the verifier disabled and zero blocks remaining on all three indexes at that checkpoint. Run all 509 web tests, including live Gemini.
+- [x] Reproduce early typing on a slow V24 Workbench page. Disable inputs until their handlers are ready. Test the HTML without scripts, delayed JavaScript on all three Workbench routes, and both historical draft transfers on the local production build.
 - [ ] The two V24 panel commitments still need authorized reveals. This recheck made no wallet transactions, changed no grants and did not start another bounty.
 
 ## 15 December 2026 (IST) / Onyx V25 funding

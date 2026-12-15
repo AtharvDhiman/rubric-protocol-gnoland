@@ -24,6 +24,19 @@ try {
     errors.push("Unexpected write attempt " + request.method() + " " + new URL(request.url()).pathname);
     return route.abort();
   });
+  // Exercise the pre-hydration HTML independently of machine and network speed.
+  // The hydrated pages below must then accept both fields and transfer them intact.
+  const initial = await browser.newPage({ baseURL: site, javaScriptEnabled: false });
+  try {
+    const response = await initial.goto("/v24/workbench", { waitUntil: "domcontentloaded" });
+    assert.equal(response?.status(), 200);
+    for (const label of ["Task title", "Editable criteria, one per line", "Bounty ID"]) {
+      assert.equal(await initial.getByLabel(label, { exact: true }).isDisabled(), true, label + " accepted untracked input");
+    }
+    console.log("PASS Workbench waits for input handlers");
+  } finally {
+    await initial.close();
+  }
   const byRole = (role, name) => page.getByRole(role, { name, exact: true });
   const link = name => byRole("link", name);
   const button = name => byRole("button", name);
