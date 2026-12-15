@@ -5,6 +5,14 @@ on:
     - cron: "8,38,53 * * * *"
     - cron: "23 * * * *"
   workflow_dispatch:
+    inputs:
+      workload:
+        description: "Refresh receipts only (index) or also process queued verdicts (both)"
+        type: choice
+        default: both
+        options:
+          - index
+          - both
 permissions: {}
 concurrency:
   group: rubric-onyx-recovery
@@ -25,5 +33,5 @@ jobs:
       - name: Check the production realm and recover queued work
         env:
           WORKER_TOKEN: ${{ secrets.RUBRIC_CRON_SECRET }}
-          RUN_VERIFIER: ${{ github.event_name == 'workflow_dispatch' || github.event.schedule == '23 * * * *' }}
+          RUN_VERIFIER: ${{ github.event.schedule == '23 * * * *' || (github.event_name == 'workflow_dispatch' && inputs.workload == 'both') }}
         run: node web/scripts/onyx-recovery.mjs

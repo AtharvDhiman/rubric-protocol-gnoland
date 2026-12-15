@@ -8,6 +8,8 @@
 - [x] Use the realm's commit duration for late verdicts, retain the 12-hour minimum reveal opportunity and test the signing margin on both versions. Include authenticated panel members' own votes in My Activity and show the decisive transaction only once.
 - [x] Keep V25 scheduled recovery available when the original realm reports an outage. Test the chain and realm checks, partial outcomes and receipt checkpoints.
 - [x] Pass 508 web tests with live Gemini enabled, 26 Python tests and three deployment checks. Two earlier live test runs each encountered one provider failure. The complete rerun passed without skipping any tests.
+- [x] Verify the production build at `196dc85` on Vercel. Pass lint, TypeScript, the production build, Chrome and Firefox checks, 15 mobile routes and the live funding and draft checks. Confirm that the archived payout badge now returns HTTP 200 and a valid PNG.
+- [x] Add an explicit `index` workload for manual receipt catch-up without invoking the verifier. Preserve the existing `both` default and the hourly verifier schedule. All 19 recovery tests pass, including the three-realm catch-up test.
 - [ ] The two V24 panel commitments still need authorized reveals. This recheck made no wallet transactions, changed no grants and did not start another bounty.
 
 ## 15 December 2026 (IST) / Onyx V25 funding

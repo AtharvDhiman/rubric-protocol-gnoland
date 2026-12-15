@@ -35,10 +35,19 @@ describe("hosted recovery", () => {
     const workflow = readFileSync(new URL("../../.github/workflows/monitor.yml", import.meta.url), "utf8");
     expect(workflow).toContain('cron: "8,38,53 * * * *"');
     expect(workflow).toContain('cron: "23 * * * *"');
-    expect(workflow).toContain("github.event_name == 'workflow_dispatch' || github.event.schedule == '23 * * * *'");
+    expect(workflow).toContain("github.event.schedule == '23 * * * *' || (github.event_name == 'workflow_dispatch' && inputs.workload == 'both')");
+    expect(workflow).toMatch(/workload:\s+description: [^\n]+\s+type: choice\s+default: both\s+options:\s+- index\s+- both/);
     expect(workflow).toContain("timeout-minutes: 5");
     expect(workflow).toContain("github.ref == 'refs/heads/main'");
     expect(workflow).toContain("node web/scripts/onyx-recovery.mjs");
+  });
+
+  it("catches up all three receipt indexes without requesting verification in index mode", async () => {
+    fetchStub.mockResolvedValueOnce(Response.json({ ...checkpoint(615, 700), v25: index(735) }))
+      .mockResolvedValueOnce(Response.json({ ...checkpoint(0, 0), v25: index(0) }));
+    await recoverOnyx();
+    expect(urls()).toEqual([endpoint + "/health", endpoint + "/monitor?work=index", endpoint + "/monitor?work=index"]);
+    expect(console.warn).not.toHaveBeenCalled();
   });
 
   it("retries a temporary preflight failure once and leaves an unavailable realm untouched", async () => {
