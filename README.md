@@ -24,11 +24,18 @@ The [V25 realm](https://onyx.testnets.gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qlu
 
 Run `npm run verify:onyx -- --panel-v25` from `web/` to compare the [certificate](web/public/proofs/onyx-v25-panel.json) against all eight Onyx transactions. This payout predates the change of operators and retains the original fee address in its receipts.
 
-**15 December 2026 · [Timed reviewer panel](https://rubric-protocol-gnoland.vercel.app/v24/proof/e9a499ab4a696b75b8ef3d2fb387c47b)**
+**15 December 2026 · [V24 twelve-hour panel payout](https://rubric-protocol-gnoland.vercel.app/v24/proof/e9a499ab4a696b75b8ef3d2fb387c47b)**
 
 The project operator used separate QA accounts for this test. The creator [locked 0.1 test GNOT](https://rpc.onyx.testnets.gno.land/tx?hash=0xa0120f50f47d96fa4165e189be8be9611fcf4c0c92495b18e4c24f267e018942) and [challenged the automated proposal](https://rpc.onyx.testnets.gno.land/tx?hash=0x64ed244aafc962f96f3112e3f26adf8cdb88a210eac196ef032f603838b9cdae). Two of three reviewers committed votes at blocks [1,870,190](https://rpc.onyx.testnets.gno.land/tx?hash=0x8a09973e746efa9ffbae347475e0c9092bdfe755b226422db346d88e7f8b5ab6) and [1,870,192](https://rpc.onyx.testnets.gno.land/tx?hash=0x0074941676b72bf54534f293d7d436036dcd2dc7d8ce21eb91f269f788660caa).
 
-The 12-hour commit window ends at 16:54:58 UTC on 15 December. Only matching **revealed** votes count toward the required two. Open the proof for the current vote counts and select **Verify proof** to check the receipts. Run `npm run verify:onyx -- --panel` from `web/` to compare the certificate directly with Onyx, including the bank transfers once the escrow closes. Both checks are read-only.
+Reveals opened at 16:54:58 UTC. The [first vote](https://rpc.onyx.testnets.gno.land/tx?hash=0xff890c21c45c6379b8b1491f820e2e3235ebafe90c286822c2bbfb389f3452ae) kept the full bounty locked. At 17:02:16 UTC the [second vote and payout](https://rpc.onyx.testnets.gno.land/tx?hash=0x4f383e52c258386be20d45112e5866cd9ef8c2e146c07d1167fe759bc5b1e992) reached quorum at block 1,881,976. The worker received 0.098 test GNOT and the protocol received 0.002. The two project-controlled reviewers used gnokey. V24 stayed closed to new deposits.
+
+| V24 reviewer | Temporary grant | Revocation after settlement |
+| --- | --- | --- |
+| First | [1,881,969](https://rpc.onyx.testnets.gno.land/tx?hash=0xc6710c0a63da35312857738a5af8fe1897a7fee29e313c02cff31feefa118745) | [1,881,978](https://rpc.onyx.testnets.gno.land/tx?hash=0x7d00dc8ab6414cac2edaac8acf1d80e75a6f91fa86e21d5c9774bd7b32c07c69) |
+| Second | [1,881,971](https://rpc.onyx.testnets.gno.land/tx?hash=0xefc105b5266faaa9acb995410db5f85f1c4d90fef95566ca5d6ecf57a3c0a009) | [1,881,980](https://rpc.onyx.testnets.gno.land/tx?hash=0xbfc1c13ee1bd7ee09018a1ed8f13c377887db0ab5c167f65756448277cc7f899) |
+
+Open the proof and select **Verify proof** or run `npm run verify:onyx -- --panel --require-settled` from `web/` to check all nine bounty events across eight transactions and both transfers. Both checks are read-only.
 
 V24 keeps its twelve-hour commitment phase on outstanding panels. A reveal requires a current V24 reviewer grant. [Run the five-minute V25 test locally](TESTING.md#five-minute-panel-test).
 

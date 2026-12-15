@@ -4,7 +4,10 @@
 
 - [x] Cap each Gemini attempt at 28 seconds. Apply the same deadline to the SDK and the request controller. Keep retries and the optional second opinion inside the caller's time limit. Test that an unanswered job makes no payment, then settles once on a grounded retry.
 - [x] Pass all 520 web tests, including live Gemini with the default timeouts, plus 26 Python checks, three deployment checks, lint, TypeScript and a production build.
-- [x] Compare both V24 ballot commitments with their confirmed transactions and simulate both reviewer grants without reopening deposits. Require a settled panel and exact worker and fee transfers when running the payout check in strict mode. Confirm the check rejects the pending V24 panel and accepts the earlier V25 payout.
+- [x] Verify the deployed Gemini health check with a live model response in 2.69 seconds. Confirm the [release checks](https://github.com/AtharvDhiman/rubric-protocol-gnoland/actions/runs/49587824248) passed.
+- [x] Compare both V24 ballot commitments with their confirmed transactions and simulate both reviewer grants without reopening deposits. Confirm the strict check rejected the pending V24 panel before settlement and accepted the earlier V25 payout.
+- [x] Restore only the two committed V24 reviewers, reveal both matching votes and verify the [payout at block 1,881,976](https://rpc.onyx.testnets.gno.land/tx?hash=0x4f383e52c258386be20d45112e5866cd9ef8c2e146c07d1167fe759bc5b1e992). Revoke both grants and confirm all three panel wallets are inactive at block 1,881,980.
+- [x] Pass strict verification of the V24 panel after settlement. Check the live proof, badge and JSON export in Chrome at 1440 px and Firefox at 390 px.
 
 ## 15 December 2026 (IST) / V25 cutover recheck
 
@@ -18,14 +21,14 @@
 - [x] Add an explicit `index` workload for manual receipt catch-up without invoking the verifier. Preserve the existing `both` default and the hourly verifier schedule. All 19 recovery tests pass, including the three-realm catch-up test.
 - [x] Confirm [receipt recovery](https://github.com/AtharvDhiman/rubric-protocol-gnoland/actions/runs/49578893771) finished with the verifier disabled and zero blocks remaining on all three indexes at that checkpoint. Run all 509 web tests, including live Gemini.
 - [x] Reproduce early typing on a slow V24 Workbench page. Disable inputs until their handlers are ready. Test the HTML without scripts, delayed JavaScript on all three Workbench routes, and both historical draft transfers on the local production build.
-- [ ] The two V24 panel commitments still need authorized reveals. This recheck made no wallet transactions, changed no grants and did not start another bounty.
+- [x] The read-only recheck preceded the two authorized V24 reveals. The later settlement used the original bounty and commitments.
 
 ## 15 December 2026 (IST) / Onyx V25 funding
 
 - [x] Match V24's verifier and fee recipient at block 1,879,658. Open V25 at 1,879,766. Verify the staged production build and public funding checks before pausing V24 deposits at 1,879,796. [Admin receipts](README.md#verified-onyx-testnet-transactions)
 - [x] Keep old work on its own realm. Separate V25 wallet sessions, evidence, proof search, API routes and receipt indexing. Check the exact operator, cap, fee, voting interval and verifier gas before a new escrow. Validate V25 panel grants before requesting funding in Adena.
 - [x] Pass 486 web tests with live judge tests enabled, three deployment checks, 26 Python tests, lint, type checking and the production build. Pass the live desktop and mobile browser suites, verify the V25 archived payout against Onyx and confirm the V24 proof remains disputed.
-- [ ] Existing V24 escrow at cutover comprises one open bounty and one dispute totalling 0.15 test GNOT. The dispute still needs authorized reveals by both committed reviewers. No escrow or reviewer permissions were transferred, and no new user bounty was created in this release.
+- [x] Reconcile the 0.15 test GNOT in V24 at cutover. The panel settled 0.10 and the separate open bounty still held 0.05 at block 1,881,980. No escrow moved to V25.
 
 ## 15 December 2026 (IST) / One-click Formula launch
 
@@ -96,7 +99,7 @@ The built-in ImageGen tool created the original transparent render. The website 
 - [x] Confirm a full pre-submission panel cancellation refund on Onyx and remove temporary QA privileges.
 - [x] Open a separate [timed panel dispute](https://rubric-protocol-gnoland.vercel.app/v24/proof/e9a499ab4a696b75b8ef3d2fb387c47b) on Onyx and verify funding, work, proposal, challenge and both commitments against the public RPC.
 - [x] Show panel membership, a chain-based countdown and vote receipts in the explorer. Check the quorum, decision and receipt history in TypeScript and Python. Recover earlier reveals near settlement and check Onyx bank transfers before verifying a payout.
-- [ ] After the 12-hour commit window, verify both live reveals, the decision transcript and the settlement transfers. The window opens at 16:54:58 UTC on 15 December 2026.
+- [x] Verify both live reveals after the 12-hour commit window, the decision transcript and both transfers. The worker received 98,000 ugnot and the fee recipient received 2,000 ugnot.
 - [x] Use a five-minute commit phase in the V25 test build. Read the terms before funding, recheck chain time before signing and preserve older panel proofs.
 - [x] Run the real five-minute clock with signed calls on a local validator, reject early reveal and verify majority settlement, all nine events and the worker balance. [Results](TEST_REPORT.md#15-december-2026-ist--five-minute-test-panel).
 - [x] Deploy V25 separately at Onyx block 1,871,960, verify the 300-second window, Gemini proposal, two votes and [payout at block 1,872,153](https://rpc.onyx.testnets.gno.land/tx?hash=0x68c167d8b1a666f0a4c9ab9cc70ae3a20bdde00ba5115a2afac3ac38f04c3aee). V24 stays on its original terms.
