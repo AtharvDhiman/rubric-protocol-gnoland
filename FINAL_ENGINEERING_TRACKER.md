@@ -1,5 +1,13 @@
 # Rubric Protocol — Final Engineering Completion & Production Upgrade Tracker
 
+## 15 December 2026 (IST) / One-click Formula launch
+
+- [x] Replace the reaction drill with a single Launch button at `/#lights-out`. The five red lights go out after a 1.5-second sequence and Auto drive starts without another press. With reduced motion, Launch skips the light sequence and scroll transition.
+- [x] Ignore repeated taps during launch. Keep Escape, scrolling, tab changes, pause, resume and direct Auto drive available. Remove engine playback, the audio file and both speaker buttons.
+- [x] Verify the moving car after one click in Chrome and one tap in a touchscreen Firefox viewport. Check repeated input, keyboard activation, cancellation, the complete seven-sector lap in Chrome, parking and replay. Pass 447 tests, lint, type checks and the production build.
+
+The following three entries describe earlier versions of the launch flow.
+
 ## 15 December 2026 (IST) / Formula One engine audio
 
 - [x] Play a [CC0 field recording by Ears68](https://freesound.org/people/Ears68/sounds/150337/) from the 2012 Australian Grand Prix on a clean launch or an explicit Auto drive. Serve the edited 30.29-second stereo loop locally and keep the countdown silent.

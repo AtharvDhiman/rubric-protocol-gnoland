@@ -26,7 +26,7 @@ const destinations = [
   ["Safety Car", "/safety-car", "fraud risk", TriangleAlert],
   ["Pit Wall", "/pit-wall", "reviewers", Radio],
   ["Verifiers", "/verifiers", "monitor", ShieldCheck],
-  ["Lights out", "/#lights-out", "race start reaction practice racing templates", Timer],
+  ["Lights out", "/#lights-out", "launch formula car race start auto drive racing templates", Timer],
 ] as const;
 
 export function CircuitSearch({ prefix, onVisit }: { prefix: string; onVisit: () => void }) {

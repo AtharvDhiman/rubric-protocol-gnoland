@@ -70,7 +70,7 @@ export default async function Home() {
               </a>
             </div>
           </div>
-          <a href="#lights-out" className="start-link" aria-label="Lights out · Test your reaction time">
+          <a href="#lights-out" className="start-link" aria-label="Lights out · Launch the Formula car">
             <span className="start-lamps" aria-hidden>{[1, 2, 3, 4, 5].map(i => <i key={i} />)}</span>
             Lights out <ArrowDownRight size={15} aria-hidden />
           </a>

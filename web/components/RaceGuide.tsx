@@ -3,8 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowDown, ArrowUpRight, Pause, Play } from "lucide-react";
-import { StartPractice } from "./StartPractice";
-import { EngineToggle, useEngineSound, type Engine } from "./EngineSound";
+import { LaunchGrid, type DriveMode } from "./LaunchGrid";
 
 const stages = [
   [
@@ -140,34 +139,42 @@ function TrackMarkings({ phase }: { phase: (typeof stages)[number][0] }) {
 }
 
 type GuideProps = { circuit: string; prefix: string; payout: string };
-type DriveMode = "idle" | "pending" | "running";
 const reducedMotion = "(prefers-reduced-motion: reduce)";
 
 export function RaceGuide({ circuit, prefix, payout }: GuideProps) {
   const [mode, setMode] = useState<DriveMode>("idle");
-  const engine = useEngineSound(mode !== "idle");
   function launch() {
-    if (document.hidden || matchMedia(reducedMotion).matches) return;
-    engine.play();
-    setMode("pending");
+    if (mode !== "idle" || document.hidden) return;
+    setMode(matchMedia(reducedMotion).matches ? "running" : { lights: 1 });
   }
+
+  useEffect(() => {
+    if (typeof mode !== "object") return;
+    const { lights } = mode;
+    // Four quarter-second steps and a half-second hold before lights out.
+    const timer = window.setTimeout(() => {
+      if (document.hidden) return setMode("idle");
+      setMode(current => current === mode ? (lights === 5 ? "running" : { lights: lights + 1 }) : current);
+    }, lights === 5 ? 500 : 250);
+    return () => clearTimeout(timer);
+  }, [mode]);
 
   return (
     <>
-      <StartPractice circuit={circuit} onLaunch={launch} starting={mode === "pending"} engine={engine} />
-      <Track prefix={prefix} payout={payout} mode={mode} setMode={setMode} engine={engine} />
+      <LaunchGrid circuit={circuit} onLaunch={launch} mode={mode} />
+      <Track prefix={prefix} payout={payout} mode={mode} setMode={setMode} />
     </>
   );
 }
 
 type TrackProps = Omit<GuideProps, "circuit"> & {
-  engine: Engine;
   mode: DriveMode;
   setMode: (mode: DriveMode) => void;
 };
 
-function Track({ prefix, payout, mode, setMode, engine }: TrackProps) {
+function Track({ prefix, payout, mode, setMode }: TrackProps) {
   const [lap, setLap] = useState(0);
+  const active = mode !== "idle";
   const drive = mode === "running";
   const control = useRef<HTMLButtonElement>(null);
   const track = useRef<HTMLElement>(null);
@@ -272,46 +279,31 @@ function Track({ prefix, payout, mode, setMode, engine }: TrackProps) {
   }, []);
 
   useEffect(() => {
-    if (mode === "idle") return;
+    if (!active) return;
     const reduced = matchMedia(reducedMotion);
     const stop = () => setMode("idle");
     const interrupt = (event: Event) => {
-      if (event.target instanceof Element && event.target.closest(".autopilot, .engine-toggle")) {
-        if (event.type === "pointerdown") return;
-        if (event instanceof KeyboardEvent) {
-          if (["Enter", " ", "Shift"].includes(event.key)) return;
-          // Allow keyboard users to move between the adjacent drive and sound buttons.
-          if (event.key === "Tab" && event.target.matches(event.shiftKey ? ".engine-toggle" : ".autopilot")) return;
-        }
-      }
+      if (event.target instanceof Element && event.target.closest(".autopilot, [data-launch]") &&
+          (event.type === "pointerdown" || (event instanceof KeyboardEvent && ["Enter", " "].includes(event.key)))) return;
       stop();
     };
-    // Capture the next input, never the Space press that triggered the launch.
+    // Extra taps on Launch should neither cancel nor restart the countdown.
     const events = ["wheel", "pointerdown", "keydown"];
     for (const event of events) window.addEventListener(event, interrupt, { passive: true, capture: true });
     window.addEventListener("blur", stop);
     document.addEventListener("visibilitychange", stop);
     reduced.addEventListener("change", stop);
-    let timer = 0;
-    if (mode === "pending") {
-      // Leave the reaction time visible briefly. Retry, scroll and Escape cancel this handoff.
-      timer = window.setTimeout(() => {
-        if (document.hidden || reduced.matches) return stop();
-        control.current?.focus({ preventScroll: true });
-        setMode("running");
-      }, 900);
-    }
     return () => {
-      clearTimeout(timer);
       for (const event of events) window.removeEventListener(event, interrupt, true);
       window.removeEventListener("blur", stop);
       document.removeEventListener("visibilitychange", stop);
       reduced.removeEventListener("change", stop);
     };
-  }, [mode, setMode]);
+  }, [active, setMode]);
 
   useEffect(() => {
     if (!drive) return;
+    control.current?.focus({ preventScroll: true });
     const sectors = track.current?.querySelectorAll("article");
     if (!sectors?.length) return;
     const center = (index: number) => {
@@ -321,7 +313,7 @@ function Track({ prefix, payout, mode, setMode, engine }: TrackProps) {
     const origin = scrollY;
     const grid = center(0);
     const rewind = origin >= center(last) - 1;
-    // Both controls use the same route. Enter from practice, resume in place,
+    // Both controls use the same route. Enter from the grid, resume in place,
     // or restart at the grid if the car has already parked.
     const approach = origin < grid && !matchMedia(reducedMotion).matches ? 520 : 0;
     let position = rewind ? grid : Math.max(grid, origin);
@@ -512,20 +504,27 @@ function Track({ prefix, payout, mode, setMode, engine }: TrackProps) {
             </button>
           ))}
         </div>
-        <div className="drive-controls">
-          <button
-            ref={control}
-            type="button"
-            className="autopilot"
-            onClick={() => {
-              if (mode === "idle") engine.play();
-              setMode(drive ? "idle" : "running");
-            }}
-          >
-            {drive ? <><Pause size={14} /> Pause drive</> : <><Play size={14} /> Auto drive</>}
-          </button>
-          <EngineToggle engine={engine} />
-        </div>
+        <button
+          ref={control}
+          type="button"
+          className="autopilot"
+          onKeyDown={event => {
+            if (event.repeat && (event.key === "Enter" || event.key === " ")) event.preventDefault();
+          }}
+          onClick={() => setMode(drive ? "idle" : "running")}
+        >
+          {drive ? (
+            <>
+              <Pause size={14} />
+              Pause drive
+            </>
+          ) : (
+            <>
+              <Play size={14} />
+              Auto drive
+            </>
+          )}
+        </button>
         <div className="track-line">
           <span ref={bar} />
         </div>

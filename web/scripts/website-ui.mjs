@@ -7,57 +7,8 @@ const base = (process.env.RUBRIC_BROWSER_URL ?? "http://127.0.0.1:3278").replace
 const out = process.env.RUBRIC_SCREENSHOTS;
 const sizes = process.env.RUBRIC_WIDTHS?.split(",").map(Number) ?? [1440, 390];
 
-async function observeEngine(page) {
-  // Tap the final mix in parallel. The browser still fetches, decodes and plays
-  // the recording through the real destination, including all gain ramps.
-  await page.addInitScript(() => {
-    const meters = [];
-    const connect = AudioNode.prototype.connect;
-    AudioNode.prototype.connect = function (destination, ...args) {
-      const result = connect.call(this, destination, ...args);
-      if (destination === this.context.destination) {
-        const meter = this.context.createAnalyser();
-        meter.fftSize = 512;
-        connect.call(this, meter, args[0] ?? 0);
-        meters.push(meter);
-      }
-      return result;
-    };
-    const samples = new Float32Array(512);
-    window.engineHasSignal = () => meters.some(meter => {
-      if (meter.context.state !== "running") return false;
-      meter.getFloatTimeDomainData(samples);
-      return samples.some(sample => Math.abs(sample) > 0.0001);
-    });
-    // Catch even a brief accidental playback during countdown or a jump start.
-    const start = AudioBufferSourceNode.prototype.start;
-    window.engineStarts = 0;
-    AudioBufferSourceNode.prototype.start = function (...args) {
-      const result = start.apply(this, args);
-      if (this.buffer?.duration > 0.1) window.engineStarts++;
-      return result;
-    };
-  });
-  let recordingFetched = false;
-  page.on("response", response => {
-    if (response.url() === base + "/audio/formula-engine.mp3" && response.ok()) recordingFetched = true;
-  });
-  return {
-    async untouched() {
-      assert.equal(await page.evaluate(() => window.engineStarts), 0, "unexpected engine playback");
-    },
-    async audible() {
-      await page.waitForFunction(() => window.engineHasSignal(), null, { timeout: 5000 });
-      assert.ok(recordingFetched, "expected the local Formula engine recording");
-    },
-    async quiet() {
-      await page.waitForFunction(() => !window.engineHasSignal(), null, { timeout: 350 });
-    },
-  };
-}
-
 async function expectNoDrive(page) {
-  // Observe the whole score-to-track handoff window, including a delayed start.
+  // A cancelled start must stay idle past the full five-light countdown.
   await assert.rejects(page.getByRole("button", { name: "Pause drive", exact: true })
     .waitFor({ timeout: 2200 }), { name: "TimeoutError" });
   assert.ok(await page.getByRole("button", { name: "Auto drive", exact: true }).isVisible());
@@ -67,16 +18,11 @@ async function checkDrive(browser, viewport, issues) {
   const touch = viewport.width < 761;
   const page = await browser.newPage({ viewport, hasTouch: touch, reducedMotion: "no-preference" });
   page.on("pageerror", error => issues.push(error.message));
-  const engine = await observeEngine(page);
-  const sound = section => page.locator(section).getByRole("button", { name: "Engine sound", exact: true });
-  const checkSound = async enabled => {
-    for (const section of ["#lights-out", "#format"]) {
-      assert.equal(await sound(section).getAttribute("aria-pressed"), String(enabled), section + " engine control");
-    }
-  };
+  page.on("request", request => {
+    if (new URL(request.url()).pathname.startsWith("/audio/")) issues.push("Unexpected audio request");
+  });
   const button = name => page.getByRole("button", { name, exact: true });
-  const activate = control => touch ? control.tap() : control.click();
-  const press = name => activate(button(name));
+  const press = name => touch ? button(name).tap() : button(name).click();
   const phase = state => page.locator('#lights-out [data-phase="' + state + '"]').waitFor({ timeout: 10000 });
   const moving = async () => {
     await button("Pause drive").waitFor({ timeout: 5000 });
@@ -89,55 +35,53 @@ async function checkDrive(browser, viewport, issues) {
     }, start, { timeout: 5000 });
   };
 
-  // The manual button must work in a fresh session without a launch or previous score.
+  // The manual button must work in a fresh session without a launch.
   await page.goto(base + "/#format");
   await page.locator("#format .race-car[transform]").waitFor();
-  await checkSound(true);
-  await engine.untouched();
   await press("Auto drive");
   await moving();
-  await engine.audible();
-  await activate(sound("#format"));
-  await checkSound(false);
-  await engine.quiet();
-  await moving();
-  await activate(sound("#format"));
-  await checkSound(true);
-  await engine.audible();
   await press("Pause drive");
   await button("Auto drive").waitFor();
-  await engine.quiet();
   await press("Auto drive");
   await moving();
-  await engine.audible();
   await page.mouse.wheel(0, 80);
   await button("Auto drive").waitFor({ timeout: 3000 });
-  await engine.quiet();
 
-  // Recreate the audio graph so the launch cannot rely on a previous drive.
-  await page.reload();
-  await page.locator("#lights-out").evaluate(el => el.scrollIntoView({ behavior: "instant" }));
-  await activate(sound("#lights-out"));
-  await checkSound(false);
-  await activate(sound("#lights-out"));
-  await checkSound(true);
-  await press("Start practice");
+  await page.goto(base + "/#lights-out");
+  const grid = page.locator("#lights-out");
+  await grid.locator("img").evaluate(img => img.decode());
+  await page.locator("#format .race-car[transform]").waitFor();
+  assert.equal(await page.getByRole("button", { name: "Engine sound" }).count(), 0);
+
+  // One click or tap, then no further input until the actual car is moving.
   await press("Launch");
-  await phase("early");
-  await expectNoDrive(page);
-  await press("Try again");
-  await phase("go");
-  await engine.untouched();
-  if (touch) await press("Launch");
-  else await page.keyboard.press("Space");
-  await phase("finished");
-  await engine.audible();
-  // No scrolling or button press between the successful launch and visible movement.
+  await phase("starting");
+  await grid.locator('[data-lit="true"]').nth(4).waitFor({ timeout: 3000 });
+  if (out) await page.screenshot({ path: out + "/redlights" + viewport.width + ".png" });
   await moving();
-  await engine.audible();
+  assert.equal(await grid.locator('[data-lit="true"]').count(), 0);
+  assert.equal(await button("Pause drive").evaluate(el => el === document.activeElement), true);
+  await press("Pause drive");
+  await phase("idle");
+
+  await grid.evaluate(el => el.scrollIntoView({ behavior: "instant" }));
+  await button("Launch").press("Space");
+  await phase("starting");
+  await page.keyboard.press("Escape");
+  await phase("idle");
+  await expectNoDrive(page);
+
+  // Repeat a physical press during countdown, bypassing Playwright's automatic
+  // wait for the busy button to become enabled. The car must still depart.
+  await press("Launch");
+  await phase("starting");
+  const rect = await grid.locator("[data-launch]").boundingBox();
+  const point = [rect.x + rect.width / 2, rect.y + rect.height / 2];
+  if (touch) await page.touchscreen.tap(...point);
+  else await page.mouse.click(...point);
+  await moving();
   await press("Pause drive");
   await button("Auto drive").waitFor();
-  await engine.quiet();
   await page.close();
 }
 
@@ -146,7 +90,6 @@ for (const width of sizes) {
   const browser = await (width === 390 ? firefox.launch() : chromium.launch({ channel: "chrome" }));
   try {
     const page = await browser.newPage({ viewport: { width, height: mobile ? 844 : 900 }, reducedMotion: "reduce" });
-    const engine = await observeEngine(page);
     const issues = [];
     page.on("pageerror", error => issues.push(error.message));
     page.setDefaultTimeout(30000);
@@ -194,49 +137,20 @@ for (const width of sizes) {
     await map.getByText(/1,869,834/).waitFor();
     assert.equal(await map.getByRole("link").getAttribute("href"), "/v24/proof/a42395a0b7c94dcd8500fcd9613397c6");
 
-    const practice = page.locator("#lights-out");
-    await page.getByRole("link", { name: /Lights out · Test/ }).click();
-    await practice.getByRole("img", { name: /Formula race car/ }).evaluate(img => img.decode());
+    const grid = page.locator("#lights-out");
+    await page.getByRole("link", { name: /Lights out · Launch/ }).click();
+    await grid.getByRole("img", { name: /Formula race car/ }).evaluate(img => img.decode());
     await snapshot("grid");
-    const phase = name => practice.locator('[data-phase="' + name + '"]').waitFor({ timeout: 10000 });
-    const times = practice.locator("dd");
-    await button("Start practice").click();
-    await button("Launch").click();
-    await phase("early");
-    assert.deepEqual(await times.allTextContents(), ["—", "—"]);
-    await button("Try again").press("Space");
-    await phase("waiting");
-    await page.keyboard.press("Escape");
-    await phase("cancelled");
-    await button("Try again").click();
-    await practice.locator('[data-lit="true"]').nth(4).waitFor();
-    await snapshot("redlights");
-    await phase("go");
-    assert.equal(await practice.locator('[data-lit="true"]').count(), 0);
-    if (mobile) await button("Launch").click();
-    else await page.keyboard.press("Space");
-    await phase("finished");
-    const score = await times.first().innerText();
-    assert.match(score, /^[1-9]\d* ms$/);
-    assert.equal(await times.last().innerText(), score);
-    await expectNoDrive(page);
-    await engine.untouched();
-    await button("Auto drive").click();
-    await engine.audible();
-    // Headless tabs can all be visible at once. Change only the visibility
-    // inputs, then observe the real drive controls and output before reload.
-    await page.evaluate(() => {
-      Object.defineProperty(document, "hidden", { value: true });
-      Object.defineProperty(document, "visibilityState", { value: "hidden" });
-      document.dispatchEvent(new Event("visibilitychange"));
-    });
+    // With reduced motion, only an explicit press starts the drive and
+    // the light sequence is skipped. Hiding the page must stop it.
+    assert.equal(await page.locator("#format").getAttribute("data-driving"), "false");
+    await button("Launch").press(mobile ? "Enter" : "Space");
+    await button("Pause drive").waitFor({ timeout: 1200 });
+    assert.equal(await grid.locator('[data-lit="true"]').count(), 0);
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
     await button("Auto drive").waitFor({ timeout: 3000 });
-    await engine.quiet();
-    await page.reload();
-    await practice.getByText(score, { exact: true }).waitFor();
-    assert.deepEqual(await times.allTextContents(), ["—", score]);
     for (const [name, id] of [["Pit wall report", "pit-wall"], ["Lap timing CSV", "lap-times"], ["Stewards review", "stewards"]]) {
-      assert.equal(await practice.getByRole("link", { name }).getAttribute("href"), "/v24/circuit?view=create&template=" + id);
+      assert.equal(await grid.getByRole("link", { name }).getAttribute("href"), "/v24/circuit?view=create&template=" + id);
     }
 
     const receipts = page.locator("#receipts");
@@ -333,7 +247,7 @@ for (const width of sizes) {
     await field.fill("lights out");
     await field.press("Enter");
     await page.waitForURL(base + "/#lights-out");
-    await practice.getByRole("link", { name: "Lap timing CSV" }).click();
+    await grid.getByRole("link", { name: "Lap timing CSV" }).click();
     const presets = page.getByLabel("Start from a template");
     await presets.waitFor();
     assert.equal(await presets.inputValue(), "Lap timing CSV");
@@ -352,6 +266,6 @@ for (const width of sizes) {
     assert.equal(await button("Seal and fund").isEnabled(), false);
     await checkDrive(browser, page.viewportSize(), issues);
     assert.deepEqual(issues, []);
-    console.log("PASS", width, "launch to track, engine output and mute, manual drive, pause, reduced motion, stored best, racing templates, receipt comparison, sector keys, home replay, search, draft, panel, evidence, accessibility");
+    console.log("PASS", width, "one-click launch, repeated tap, cancellation, manual drive, pause, reduced motion, racing templates, receipt comparison, sector keys, home replay, search, draft, panel, evidence, accessibility");
   } finally { await browser.close(); }
 }

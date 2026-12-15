@@ -166,20 +166,6 @@
 }
 .autopilot svg { fill: currentColor; }
 .lap-hud .autopilot:hover { color: var(--ink); background: var(--lime); }
-.drive-controls { display: flex; gap: 6px; }
-button.engine-toggle, .lap-hud .engine-toggle {
-  display: grid;
-  place-items: center;
-  min-width: 40px;
-  padding: 0;
-  border-radius: 4px;
-  border: 1px solid #42545b;
-  background: #101e24;
-  color: #bbcad1;
-  touch-action: manipulation;
-}
-button.engine-toggle[aria-pressed="true"] { color: var(--lime); border-color: #525e46; }
-button.engine-toggle:hover { background: #223137; border-color: var(--ice); }
 .lap-hud .track-line { inset: auto 8px 0; height: 2px; }
 
 @media (max-width: 850px) {
@@ -207,9 +193,6 @@ button.engine-toggle:hover { background: #223137; border-color: var(--ice); }
   .lap-count span { display: inline; min-width: 0; margin-left: 8px; padding-left: 8px; }
   .lap-count strong { font-size: 28px; }
   .stage-story .eyebrow::after { display: none; }
-}
-@media (max-width: 399px) {
-  .lap-count span { display: none; }
 }
 @media (max-width: 374px) {
   .lap-hud { padding-inline: 9px; font-size: 10px; }

@@ -1,4 +1,4 @@
-.practice {
+.section {
   scroll-margin-top: 70px;
   position: relative;
   isolation: isolate;
@@ -8,7 +8,7 @@
     linear-gradient(112deg, #0c1a23, #070e13 59%, #0d191c);
   border-top: 1px solid var(--line);
 }
-.practice::before {
+.section::before {
   content: "";
   position: absolute;
   z-index: -1;
@@ -124,14 +124,8 @@
   text-transform: uppercase;
   letter-spacing: .08em;
 }
-[data-phase="early"] .signal, [data-phase="waiting"] .signal { color: #ff9a85; }
-[data-phase="finished"] .signal, [data-phase="go"] .signal { color: var(--lime); }
-.controls {
-  display: grid;
-  width: 100%;
-  grid-template-columns: minmax(0, 1fr) 52px;
-  gap: 8px;
-}
+[data-phase="starting"] .signal { color: #ff9a85; }
+[data-phase="running"] .signal { color: var(--lime); }
 .launch {
   width: 100%;
   display: flex;
@@ -147,18 +141,16 @@
   touch-action: manipulation;
   user-select: none;
 }
-.launch:hover { background: #e4ff84; }
-[data-phase="waiting"] .launch { background: #18242b; border-color: #7695a3; color: var(--paper); }
-[data-phase="go"] .launch { box-shadow: 0 0 30px #ccff386e; }
-.times, .times div { display: flex; align-items: center; gap: 9px; }
-.times { width: 100%; justify-content: space-between; margin: 20px 0 0; }
-.times dt, .briefs h3 {
+.launch[aria-disabled="false"]:hover { background: #e4ff84; }
+.launch[aria-disabled="true"] { cursor: default; }
+[data-phase="starting"] .launch { background: #18242b; border-color: #7695a3; color: var(--paper); }
+[data-phase="running"] .launch { box-shadow: 0 0 30px #ccff386e; }
+.briefs h3 {
   text-transform: uppercase;
   font: 600 .72rem/1.5 var(--mono);
   letter-spacing: .08em;
-  color: #b5c7ce;
+  color: var(--lime);
 }
-.times dd { margin: 0; color: var(--ice); font: 600 .94rem var(--mono); }
 .briefs {
   display: grid;
   grid-column: 1 / -1;
@@ -168,7 +160,6 @@
   padding-block: 20px 26px;
   border-top: 1px solid #89edff36;
 }
-.briefs h3 { color: var(--lime); }
 .briefs a {
   min-height: 48px;
   padding: 8px 16px;
@@ -205,8 +196,6 @@
   .briefs { grid-template-columns: 1fr; gap: 4px; }
   .briefs h3 { margin-bottom: 8px; }
   .briefs a { border: none; border-top: 1px solid #89edff24; padding-inline: 0; }
-  .times dt { font-size: .65rem; }
-  .times dd { font-size: .85rem; }
 }
 @media (forced-colors: active) {
   .gantry [data-lit=true] i { background: Highlight; forced-color-adjust: none; }
