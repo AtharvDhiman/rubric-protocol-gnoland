@@ -1,8 +1,10 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { PanelProgress, panelTiming } from "../components/PanelProgress";
+import { PanelTerms } from "../components/WorkflowFunding";
+import { panelVoteAction } from "../components/BountyWorkflows";
 import { Certificate, ProofExplorer } from "../components/ProofExplorer";
-import { disputed, settled } from "./panel-proof.fixture";
+import { disputed, settled, wallets } from "./panel-proof.fixture";
 import { replayEvents } from "./race-replay";
 import type { Panel } from "./workflow";
 
@@ -13,6 +15,41 @@ const panel: Panel = {
 const active = { status: panel.status, method: "" as const, decidedAt: 0 };
 
 describe("Panel voting proof", () => {
+  it("shows the active realm's commit duration separately from the proposal challenge period", () => {
+    const current = renderToStaticMarkup(<PanelTerms config={{ challengeWindow: 86400, panelCommitSeconds: 300 }} />);
+    expect(current).toContain("24 hours");
+    expect(current).toContain("5 minutes");
+    expect(current).not.toContain("12 hours");
+    expect(renderToStaticMarkup(<PanelTerms config={{ challengeWindow: 86400 }} />)).toContain("12 hours");
+    const short = { ...panel, commitSeconds: 300 };
+    const progress = renderToStaticMarkup(<PanelProgress panel={short} task={active} live
+      observedAt={panel.commitUntil - 300} passportBase="/passport" />);
+    expect(progress).toContain("5 minutes");
+    expect(progress).toContain("00:05:00");
+    expect(progress).toContain('href="/passport/a"');
+    expect(progress).toContain(new Date(panel.commitUntil * 1000).toISOString());
+  });
+
+  it("allows only the correct action for the current chain time and eligible reviewer", () => {
+    const { network, task, panel: original } = disputed();
+    const panel = { ...original!, commitSeconds: 300 };
+    const state = { network, task, panel, version: "rubric-workflow-v1", reviewer: true, now: panel.commitUntil - .1,
+      config: { admin: "admin", feeRecipient: "fees", verifier: "verifier", feeBps: 200, grace: 604800, maxBounty: 100000, paused: false } };
+    const reveal = { ...state, now: panel.commitUntil };
+    expect(panelVoteAction(state, wallets[2])).toBe("commit");
+    expect(panelVoteAction(state, wallets[0])).toBeNull();
+    expect(panelVoteAction(reveal, wallets[2])).toBeNull();
+    expect(panelVoteAction(reveal, wallets[0])).toBe("reveal");
+    expect(panelVoteAction({ ...reveal, now: panel.revealUntil }, wallets[0])).toBeNull();
+    expect(panelVoteAction({ ...state, now: undefined }, wallets[2])).toBeNull();
+    expect(panelVoteAction({ ...reveal, reviewer: false }, wallets[0])).toBeNull();
+    expect(panelVoteAction({ ...reveal, config: { ...state.config, verifier: wallets[0] } }, wallets[0])).toBeNull();
+    expect(panelVoteAction({ ...reveal, task: { ...task, status: "SETTLED" } }, wallets[0])).toBeNull();
+    expect(panelVoteAction({ ...reveal, network: { ...network, chainId: "gnoland-1" } }, wallets[0])).toBeNull();
+    panel.members[0].revealed = true;
+    expect(panelVoteAction(reveal, wallets[0])).toBeNull();
+  });
+
   it("uses the exact contract boundaries and waits for chain time", () => {
     expect(panelTiming(panel)).toBeNull();
     expect(panelTiming({ ...panel, commitUntil: 0, status: "PROPOSED" }, panel.commitUntil)).toBeNull();

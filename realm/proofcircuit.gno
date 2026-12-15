@@ -19,9 +19,13 @@ const (
 	grace           = 7 * 24 * 60 * 60
 	pageSize        = 12
 	challengeWindow = 24 * 60 * 60
-	panelCommitTime = 12 * 60 * 60
+	minPanelReveal  = 12 * 60 * 60
 	maxInt64        = 9223372036854775807
 )
+
+// New local and testnet builds use a short commit phase. Public mainnet
+// builds retain the original policy. Once deployed this duration is fixed.
+const panelCommitTime = 5 * 60
 
 // Deployment replaces this constant with the deploying namespace's address.
 const bootstrapAdmin = "g1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsqf5"
@@ -752,6 +756,15 @@ func RecordHold(cur realm, id, submission, reason string) {
 	chain.Emit("RecordHold", "id", id, "reason", reason, "signer", string(caller))
 }
 
+func fitsChallengeWindow(t *task, now int64) bool {
+	window := int64(challengeWindow)
+	if t.panel != nil {
+		// Even a last-second challenge must leave the full reveal opportunity.
+		window += panelCommitTime + minPanelReveal
+	}
+	return now+window < t.deadline+grace
+}
+
 func RecordVerdict(cur realm, id, submission, reasoning string, approved bool, confidence int64) {
 	runtime.AssertOriginCall()
 	caller := actor(cur)
@@ -767,11 +780,7 @@ func RecordVerdict(cur realm, id, submission, reasoning string, approved bool, c
 		panic("cannot record verdict")
 	}
 	if ai && t.challenge {
-		window := int64(challengeWindow)
-		if t.panel != nil {
-			window += 2 * panelCommitTime
-		}
-		if time.Now().Unix()+window >= t.deadline+grace {
+		if !fitsChallengeWindow(t, time.Now().Unix()) {
 			panic("automatic verdict requires confidence and a full challenge window")
 		}
 		t.proposedHash, t.proposedSigner, t.proposedApproved = reasoning, caller, approved
@@ -830,6 +839,14 @@ func canReviewPanel(t *task, member address, now int64) bool {
 		inPanel(t.panel, member) && independentReviewer(member, t)
 }
 
+func canCommitPanel(t *task, member address, now int64) bool {
+	return canReviewPanel(t, member, now) && now < t.panel.commitUntil && t.panel.votes[member] == nil
+}
+
+func canRevealPanel(t *task, member address, now int64) bool {
+	return canReviewPanel(t, member, now) && now >= t.panel.commitUntil
+}
+
 func panelVoteDigest(t *task, reviewer address, approved bool, evidence, nonce string) string {
 	bound := strings.Join([]string{"rubric-panel-v1", packagePath, t.id, t.proposedHash, t.disputeHash,
 		string(reviewer), strconv.FormatBool(approved), evidence, nonce}, "|")
@@ -842,8 +859,7 @@ func CommitPanelVote(cur realm, id, commitment string) {
 	caller := actor(cur)
 	t := lookup(id)
 	now := time.Now().Unix()
-	if !canReviewPanel(t, caller, now) || now >= t.panel.commitUntil ||
-		t.panel.votes[caller] != nil || !validHex(commitment, 64) {
+	if !canCommitPanel(t, caller, now) || !validHex(commitment, 64) {
 		panic("invalid panel vote commitment")
 	}
 	t.panel.votes[caller] = &reviewVote{commit: commitment}
@@ -855,8 +871,7 @@ func RevealPanelVote(cur realm, id string, approve bool, evidence, nonce string)
 	caller := actor(cur)
 	t := lookup(id)
 	now := time.Now().Unix()
-	if !canReviewPanel(t, caller, now) || now < t.panel.commitUntil ||
-		!validHex(evidence, 64) || !validHex(nonce, 32) {
+	if !canRevealPanel(t, caller, now) || !validHex(evidence, 64) || !validHex(nonce, 32) {
 		panic("invalid panel reveal phase")
 	}
 	vote := t.panel.votes[caller]
@@ -910,6 +925,7 @@ func QueryDisputeStatus(id string) string {
 			",\"revealed\":"+strconv.FormatBool(vote != nil && vote.evidence != "")+"}")
 	}
 	return "{\"status\":" + quote(t.status) + ",\"quorum\":" + strconv.Itoa(t.panel.quorum) +
+		",\"commitSeconds\":" + number(panelCommitTime) +
 		",\"commitUntil\":" + number(t.panel.commitUntil) + ",\"revealUntil\":" + number(t.deadline+grace) +
 		",\"members\":[" + strings.Join(members, ",") + "]}"
 }
@@ -1295,7 +1311,8 @@ func Render(path string) string {
 		return `{"admin":` + quote(string(admin)) + `,"verifier":` + quote(string(verifier)) +
 			`,"feeRecipient":` + quote(string(feeRecipient)) + `,"maxBounty":` + number(capAmount) +
 			`,"paused":` + strconv.FormatBool(paused) + `,"feeBps":` + number(feeBPS) +
-			`,"grace":` + number(grace) + `,"challengeWindow":` + number(challengeWindow) + "}"
+			`,"grace":` + number(grace) + `,"challengeWindow":` + number(challengeWindow) +
+			`,"panelCommitSeconds":` + number(panelCommitTime) + "}"
 	}
 	if path == "stats" {
 		return `{"open":` + number(openCount) + `,"submitted":` + number(submittedCount) + `,"held":` + number(heldCount) +
@@ -1342,7 +1359,8 @@ func renderPage(path string) string {
 		}
 		out := nav + "# Stewards Room\n\n[Bounty " + id + "](" + root + ":bounty/" + id + ") · " + t.status +
 			"\n\nThe creator selected this permissioned panel from the realm's authorized reviewers. Required matching votes: " +
-			strconv.Itoa(t.panel.quorum) + ".\n\n"
+			strconv.Itoa(t.panel.quorum) + ". Reviewers have " + number(panelCommitTime/60) +
+			" minutes from the dispute to commit. Reveals open when that window closes.\n\n"
 		if t.panel.commitUntil > 0 {
 			out += "Commit cutoff: " + time.Unix(t.panel.commitUntil, 0).UTC().Format(time.RFC3339) +
 				". Reveal cutoff: " + time.Unix(t.deadline+grace, 0).UTC().Format(time.RFC3339) + ".\n\n"

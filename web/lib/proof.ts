@@ -146,7 +146,8 @@ export function verifyChainReference(bundle: ProofBundle, reference: unknown) {
     throw new Error("The configured chain or realm differs from this proof.");
   }
   const evidence = verifyBundle({ ...bundle, task: chain.task });
-  const legacyPanel = !bundle.panel && !chain.task.disputeHash && chain.panel?.commitUntil === 0 &&
+  const legacyPanel = !bundle.panel && !chain.task.disputeHash && chain.panel?.commitSeconds === undefined &&
+    chain.panel?.commitUntil === 0 &&
     chain.panel.members.every(m => !m.committed && !m.revealed);
   const panelMatches = Boolean(chain.task.panelSize) === Boolean(chain.panel) &&
     (legacyPanel || stableStringify(chain.panel) === stableStringify(bundle.panel));

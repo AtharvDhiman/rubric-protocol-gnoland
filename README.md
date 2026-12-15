@@ -12,6 +12,8 @@ The project operator used separate QA accounts for this test. The creator [locke
 
 The 12-hour commit window ends at 16:54:58 UTC on 15 December. Only matching **revealed** votes count toward the required two. Open the proof for the current vote counts and select **Verify proof** to check the receipts. Run `npm run verify:onyx -- --panel` from `web/` to compare the certificate directly with Onyx, including the bank transfers once the escrow closes. Both checks are read-only.
 
+**Five-minute test panels.** The next contract build (V25) gives reviewers five minutes after a dispute opens to commit a vote. Have reviewers ready before testing. The existing public V24 realm still enforces twelve hours, including for newly created V24 bounties. Changing a local build cannot reschedule an existing escrow. [Run the signed local test](TESTING.md#five-minute-panel-test).
+
 **15 December 2026 · [Adena and Gemini payout](https://rubric-protocol-gnoland.vercel.app/v24/proof/a42395a0b7c94dcd8500fcd9613397c6)**
 Two project QA wallets used Adena 1.24.0 on the production website. The creator [locked 0.1 test GNOT](https://rpc.onyx.testnets.gno.land/tx?hash=0x11900a5d3234c7e2f2115d64f6d0ac0c31feebf62c4ca6ffd888bda3c7ad9f5e). A different wallet [submitted the pit exit explanation](https://rpc.onyx.testnets.gno.land/tx?hash=0x46c8f888615f9bbf778a305c2c4e318dd62e986be0a584f43c3f63387d9d1667). Gemini 3.1 Flash Lite approved it. [Block 1,869,834](https://rpc.onyx.testnets.gno.land/tx?hash=0x2eae606376365dfd2aab14fb5716431b21aea9b58ac8bede98d4cf204b33dc2c) includes both transfers, 98,000 ugnot to the worker and 2,000 ugnot to the protocol.
 

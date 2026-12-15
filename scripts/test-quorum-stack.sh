@@ -25,6 +25,7 @@ export RUBRIC_CHAIN_ID=dev
 export RUBRIC_RPC="http://127.0.0.1:$rpc_port"
 export RUBRIC_EXPLORER="$RUBRIC_RPC"
 export RUBRIC_DEV_VERSION=v24
+if [[ ${RUBRIC_TEST_TIMED_PANEL:-0} == 1 ]]; then export RUBRIC_DEV_VERSION=v25; fi
 export RUBRIC_DEV_BOOTSTRAP_PAUSED=1
 export RUBRIC_DB_PATH="$work/data.sqlite"
 export RUBRIC_VERIFIER_KEY=quorum-ci
@@ -72,7 +73,7 @@ deployment=$("${upload[@]}" --broadcast)
 printf '%s\n' "$deployment"
 grep -qx 'OK!' <<< "$deployment"
 
-(cd "$root/web" && npx tsx scripts/verify-realm.mts bootstrap "$admin")
+(cd "$root/web" && node --import tsx scripts/verify-realm.mts bootstrap "$admin")
 gnokey query -remote "$RUBRIC_RPC" -data "$RUBRIC_REALM:config" vm/qrender | grep -q '"paused":true'
 printf '%s\n' "$RUBRIC_DEV_KEY_PASSWORD" | gnokey maketx call -home "$RUBRIC_GNOKEY_HOME" \
   -chainid dev -remote "$RUBRIC_RPC" -insecure-password-stdin -pkgpath "$RUBRIC_REALM" \
@@ -80,6 +81,10 @@ printf '%s\n' "$RUBRIC_DEV_KEY_PASSWORD" | gnokey maketx call -home "$RUBRIC_GNO
   -max-deposit 5000000ugnot -simulate test "$RUBRIC_VERIFIER_KEY"
 gnokey query -remote "$RUBRIC_RPC" -data "$RUBRIC_REALM:config" vm/qrender | grep -q '"paused":false'
 cd "$root/web"
+if [[ ${RUBRIC_TEST_TIMED_PANEL:-0} == 1 ]]; then
+  node --import tsx scripts/e2e-panel.mts
+  exit 0
+fi
 node node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port "$web_port" > "$work/web.log" 2>&1 &
 server=$!
 curl -fsS --retry 15 --retry-delay 1 --retry-connrefused --max-time 10 "$QUORUM_E2E_ORIGIN/api/circuit/health" >/dev/null

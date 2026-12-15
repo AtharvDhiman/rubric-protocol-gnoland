@@ -1,5 +1,6 @@
 import * as z from "zod";
-import { addressPattern, hashPattern } from "./circuit";
+import { addressPattern, hashPattern, legacyPanelCommitSeconds, testPanelCommitSeconds } from "./circuit";
+import { onyxV24Realm } from "./onyx-v24";
 import { hashVerdictHex } from "./hash";
 import type { ProofBundle } from "./proof";
 
@@ -17,11 +18,15 @@ const decisionSchema = z.strictObject({
 
 // Check consistency offline. Only an independent realm read can authenticate
 // the member list and confirm that Gno accepted each commit and reveal.
-export function verifyPanelEvidence({ task, panel, receipts, evidence }: ProofBundle) {
+export function verifyPanelEvidence({ task, panel, network, receipts, evidence }: ProofBundle) {
   const events = receipts.filter(r => r.method === "CommitPanelVote" || r.method === "RevealPanelVote");
   // Older exports for undisputed bounties (including cancellations) omitted the panel.
   if (!panel) return !events.length && task.method !== "panel" && !(task.panelSize && task.disputeHash);
   const { members, quorum, commitUntil, revealUntil } = panel;
+  const seconds = panel.commitSeconds ?? legacyPanelCommitSeconds;
+  const fastNetwork = network.chainId === "dev" || (network.chainId === "onyx-1" &&
+    network.realm !== onyxV24Realm && network.realm !== onyxV24Realm.replace(/\/v24$/, ""));
+  if (seconds !== legacyPanelCommitSeconds && !(fastNetwork && seconds === testPanelCommitSeconds)) return false;
   if (panel.status !== task.status || members.length !== task.panelSize ||
       new Set(members.map(m => m.wallet)).size !== members.length ||
       quorum <= members.length / 2 || quorum > members.length || revealUntil <= commitUntil ||
@@ -29,7 +34,7 @@ export function verifyPanelEvidence({ task, panel, receipts, evidence }: ProofBu
   if (!task.disputeHash) return !events.length && task.method !== "panel" && members.every(m => !m.committed && !m.revealed);
 
   const dispute = receipts.find(r => r.method === "OpenDispute" && r.task === task.id && r.commitment === task.disputeHash);
-  if (!dispute || Math.floor(dispute.time / 1000) + 12 * 3600 !== commitUntil) return false;
+  if (!dispute || Math.floor(dispute.time / 1000) + seconds !== commitUntil) return false;
   const commits = new Map<string, string>();
   const reveals = new Map<string, string>();
   for (const row of events) {

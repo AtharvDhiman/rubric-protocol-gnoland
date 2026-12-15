@@ -131,6 +131,7 @@ for (const [engine, width] of [[chromium, 1440], [firefox, 390]] as const) {
           await page.locator('a[href$="0x' + row.hash + '"]').first().waitFor({ state: "attached" });
         }
         if (panelProof.task.status === "DISPUTED" && panelProof.observedAt < panelProof.panel.revealUntil) {
+          await section.getByText("12 hours", { exact: true }).waitFor();
           await section.getByRole("timer").waitFor();
           await section.getByRole("button", { name: "Refresh panel" }).click();
           await section.getByRole("button", { name: "Refresh panel" }).waitFor();

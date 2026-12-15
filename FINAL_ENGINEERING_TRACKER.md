@@ -12,6 +12,9 @@
 - [x] Open a separate [timed panel dispute](https://rubric-protocol-gnoland.vercel.app/v24/proof/e9a499ab4a696b75b8ef3d2fb387c47b) on Onyx and verify funding, work, proposal, challenge and both commitments against the public RPC.
 - [x] Show panel membership, a chain-based countdown and vote receipts in the explorer. Check the quorum, decision and receipt history in TypeScript and Python. Recover earlier reveals near settlement and check Onyx bank transfers before verifying a payout.
 - [ ] After the 12-hour commit window, verify both live reveals, the decision transcript and the settlement transfers. The window opens at 16:54:58 UTC on 15 December 2026.
+- [x] Use a five-minute commit phase in the V25 test build. Read the terms before funding, recheck chain time before signing and preserve older panel proofs.
+- [x] Run the real five-minute clock with signed calls on a local validator, reject early reveal and verify majority settlement, all nine events and the worker balance. [Results](TEST_REPORT.md#15-december-2026-ist--five-minute-test-panel).
+- [ ] Publish V25 separately on Onyx when resources permit. The read-only check at block 1,871,687 found no V25 deployment and 4.511208 test GNOT available against a 10.4 test GNOT preflight budget. V24 stays live on its original terms.
 - [x] Separate receipt lag from verifier heartbeat and bound scheduled recovery on both realms.
 - [x] Confirm the [recovery run](https://github.com/AtharvDhiman/rubric-protocol-gnoland/actions/runs/49463692849) reached both chain heads and link telemetry directly to the monitor.
 - [x] Run the hosted V24 flow using two dedicated Adena QA profiles. Verify the [Gemini payout](https://rubric-protocol-gnoland.vercel.app/v24/proof/a42395a0b7c94dcd8500fcd9613397c6) and use it as the live example on the homepage and practice page.

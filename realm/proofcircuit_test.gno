@@ -2,6 +2,19 @@ package proofcircuit
 
 import "testing"
 
+func TestPanelReservesFullRevealWindow(t *testing.T) {
+	bounty := &task{deadline: 1800000000, panel: &reviewPanel{}}
+	last := bounty.deadline + grace - (24*60*60 + 300 + 12*60*60)
+	if !fitsChallengeWindow(bounty, last-1) || fitsChallengeWindow(bounty, last) {
+		t.Fatal("a panel proposal must reserve a full day to challenge, five minutes to commit and twelve hours to reveal")
+	}
+	bounty.panel = nil
+	last = bounty.deadline + grace - 24*60*60
+	if !fitsChallengeWindow(bounty, last-1) || fitsChallengeWindow(bounty, last) {
+		t.Fatal("a non-panel challenge must keep its original window")
+	}
+}
+
 func TestProtocolFee(t *testing.T) {
 	cases := []struct{ amount, fee int64 }{
 		{0, 0}, {1, 0}, {49, 0}, {50, 1}, {999, 19}, {1000000, 20000}, {absoluteCap, 20000000},

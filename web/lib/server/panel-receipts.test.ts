@@ -155,6 +155,8 @@ describe("Panel transaction receipts", () => {
     expect(reference.receipts.at(-1)).toMatchObject({ method: "RecordVerdict", transfersMatch: false });
     vi.mocked(getPanel).mockResolvedValueOnce(null);
     expect((await search(new Request(url))).status).toBe(503);
+    vi.mocked(getPanel).mockResolvedValueOnce({ ...panel, commitSeconds: 300 });
+    expect((await search(new Request(url + "&verify=1"))).status).toBe(503);
   });
 
   it("reuses the current block for a preceding vote and keeps the deciding reveal next to its payout", async () => {

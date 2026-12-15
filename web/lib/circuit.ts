@@ -40,6 +40,12 @@ export const taskSchema = z.object({
   teamShares: z.array(teamShare).min(2).max(5).optional(),
 });
 
+// The original and V24 deployments omit the field and use the long window.
+export const legacyPanelCommitSeconds = 12 * 60 * 60;
+export const testPanelCommitSeconds = 5 * 60;
+export const panelCommitSecondsSchema = z.union([
+  z.literal(legacyPanelCommitSeconds), z.literal(testPanelCommitSeconds),
+]);
 export const configSchema = z.object({
   admin: z.string().regex(addressPattern),
   verifier: z.string().regex(addressPattern),
@@ -49,6 +55,7 @@ export const configSchema = z.object({
   feeBps: z.number().int(),
   grace: z.number().int(),
   challengeWindow: z.number().int().positive().optional(),
+  panelCommitSeconds: panelCommitSecondsSchema.optional(),
 });
 
 export const statsSchema = z.object({

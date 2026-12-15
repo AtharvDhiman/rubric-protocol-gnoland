@@ -411,30 +411,46 @@ func TestPermissionedPanelResolvesWithCommitReveal(cur realm, t *testing.T) {
 	setTestActor(poster, now)
 	testing.SetOriginSend(chain.Coins{{Denom: "ugnot", Amount: 1000000}})
 	SealWithPanel(cross(cur), id, digest, now+600, 1000000, string(first)+","+string(second)+","+string(third), 2)
+	if !strings.Contains(Render("config"), `"panelCommitSeconds":300}`) ||
+		!strings.Contains(QueryDisputeStatus(id), `"commitSeconds":300,"commitUntil":0,`) {
+		t.Fatal("the five-minute duration must be visible before a dispute")
+	}
 	setTestActor(worker, now)
 	SubmitWork(cross(cur), id, digest)
 	setTestActor(verifier, now)
 	RecordVerdict(cross(cur), id, digest, digest, false, 95)
+	if lookup(id).challengeUntil != now+86400 {
+		t.Fatal("the full 24-hour challenge window must be preserved")
+	}
+	now += 31
 	setTestActor(worker, now)
 	OpenDispute(cross(cur), id, digest, reason)
 	current := lookup(id)
+	cutoff := now + 300
+	if current.panel.commitUntil != cutoff || !strings.Contains(Render("panel/"+id), `"commitSeconds":300,"commitUntil":`+number(cutoff)+",") {
+		t.Fatal("the commit window must start when the dispute opens")
+	}
 	if canReviewPanel(current, worker, now) || canReviewPanel(current, verifier, now) ||
 		canReviewPanel(current, first, current.deadline+grace) {
 		t.Fatal("late or interested votes cannot be admitted")
 	}
 	setTestActor(first, now)
 	CommitPanelVote(cross(cur), id, panelVoteDigest(current, first, true, digest, nonce))
-	setTestActor(second, now)
+	setTestActor(second, cutoff-1)
 	CommitPanelVote(cross(cur), id, panelVoteDigest(current, second, true, digest, nonce))
+	if canRevealPanel(current, second, cutoff-1) || !canCommitPanel(current, third, cutoff-1) ||
+		canCommitPanel(current, third, cutoff) || canRevealPanel(current, second, current.deadline+grace) {
+		t.Fatal("commits must close exactly when reveals open, with no overlap")
+	}
 	if b.GetCoins(realmAddr).AmountOf("ugnot") != 1000000 {
 		t.Fatal("commitments cannot settle escrow")
 	}
-	setTestActor(first, now+panelCommitTime)
+	setTestActor(first, cutoff)
 	RevealPanelVote(cross(cur), id, true, digest, nonce)
 	if GetBountyStatus(id) != "DISPUTED" || b.GetCoins(realmAddr).AmountOf("ugnot") != 1000000 {
 		t.Fatal("one revealed vote cannot settle a two-vote quorum")
 	}
-	setTestActor(second, now+panelCommitTime)
+	setTestActor(second, cutoff)
 	RevealPanelVote(cross(cur), id, true, digest, nonce)
 	if GetBountyStatus(id) != "SETTLED" || lookup(id).method != "panel" || b.GetCoins(realmAddr).AmountOf("ugnot") != 0 ||
 		b.GetCoins(worker).AmountOf("ugnot")-before != 980000 || !strings.Contains(Render("panelverdict/"+id), string(second)) {

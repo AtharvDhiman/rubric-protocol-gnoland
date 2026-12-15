@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { addressPattern } from "../lib/circuit";
+import { addressPattern, legacyPanelCommitSeconds, testPanelCommitSeconds } from "../lib/circuit";
 import { chainHead, getQuorumVerifier, getSettings, getStats, isReviewer, network, quorumVersion,
   realmStatus, workflowVersion } from "../lib/server/chain";
 import { quorumPolicy } from "../lib/quorum";
@@ -21,6 +21,11 @@ assert.equal(config.admin, admin);
 assert.equal(config.feeBps, 200);
 assert.equal(config.grace, 604800);
 assert.equal(config.challengeWindow, 86400);
+if (net.chainId === "gnoland-1") {
+  assert.equal(config.panelCommitSeconds ?? legacyPanelCommitSeconds, legacyPanelCommitSeconds);
+} else if (net.chainId === "dev" || net.realm.endsWith("/v25")) {
+  assert.equal(config.panelCommitSeconds, testPanelCommitSeconds);
+}
 assert.equal(config.paused, stage !== "open");
 assert.equal(workflow, "rubric-workflow-v1");
 assert.equal(quorum, quorumPolicy);

@@ -1,5 +1,11 @@
 # Release validation
 
+## 15 December 2026 (IST) / Five-minute test panel
+
+The V25 candidate ran on an isolated Gno v1.8.1 validator with disposable accounts, real signatures and the validator clock. The test waited five minutes from the dispute. It rejected an early reveal, kept the escrow locked after the first valid reveal, then reached `SETTLED` on the second matching vote. The worker balance increased by 98,000 ugnot from a 100,000 ugnot bounty. All nine events verified. The local deciding transaction was `43bee5936f89a11e2085a1c60039a47f8dc323d344731e650a28b8601b6f35fb`. [Reproduction](TESTING.md#five-minute-panel-test).
+
+The update passed 427 web tests, 25 Python tests, 15 Gno tests, two deployment guard tests, type checking, lint, production build and production dependency audit. Onyx V24 still supplied six verified events and no settlement for the disputed panel at this check. The V25 public preflight found only 4.511208 test GNOT against a 10.4 test GNOT deployment budget. No public package was uploaded.
+
 ## 15 December 2026 (IST) / Hosted V24 workflows
 
 The [production app](https://rubric-protocol-gnoland.vercel.app/) uses two Onyx realms. The main entry points select V24 when that deployment is configured. V1 routes, proof IDs and stored evidence retain their original scope. This release required no contract replacement or database reset.

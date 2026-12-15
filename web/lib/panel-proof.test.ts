@@ -1,6 +1,7 @@
 import { disputed, settled, wallets } from "./panel-proof.fixture";
 import { describe, expect, it } from "vitest";
 import { hashVerdictHex } from "./hash";
+import { configSchema, legacyPanelCommitSeconds, testPanelCommitSeconds } from "./circuit";
 import { verifyPanelEvidence } from "./panel-proof";
 import { onyxV24Realm } from "./onyx-v24";
 import { challengeHash } from "./review";
@@ -12,6 +13,41 @@ function reference({ task, network, feeBps, panel, receipts }: ProofBundle) {
 }
 
 describe("reviewer panel certificates", () => {
+  it("accepts five-minute test panels only with the same contract terms and cutoff", () => {
+    const bundle = disputed();
+    const panel = bundle.panel!;
+    panel.commitSeconds = testPanelCommitSeconds;
+    panel.commitUntil = Math.floor(bundle.receipts[3].time / 1000) + 300;
+    bundle.observedAt = panel.commitUntil - 250;
+    const chain = reference(bundle);
+    expect(verifyChainReference(bundle, chain).verified).toBe(true);
+    expect(verifyChainReference({ ...bundle, panel: { ...panel, commitSeconds: undefined } }, chain).verified).toBe(false);
+    expect(verifyPanelEvidence({ ...bundle, panel: { ...panel, commitUntil: panel.commitUntil - 1 } })).toBe(false);
+    expect(verifyPanelEvidence({ ...bundle, panel: { ...panel, commitUntil: panel.commitUntil + 1 } })).toBe(false);
+    expect(verifyPanelEvidence({ ...bundle, panel: { ...panel, commitSeconds: undefined } })).toBe(false);
+    for (const bad of [0, 299, 301, "300", null]) {
+      expect(parseBundle({ ...bundle, panel: { ...panel, commitSeconds: bad } })).toBeNull();
+      expect(configSchema.shape.panelCommitSeconds.safeParse(bad).success).toBe(false);
+    }
+    expect(configSchema.shape.panelCommitSeconds.parse(300)).toBe(testPanelCommitSeconds);
+    expect(configSchema.shape.panelCommitSeconds.parse(43200)).toBe(legacyPanelCommitSeconds);
+  });
+
+  it("rejects a shortened cutoff on V1, V24 and real-value networks", () => {
+    const bundle = disputed();
+    bundle.panel!.commitSeconds = 300;
+    bundle.panel!.commitUntil = Math.floor(bundle.receipts[3].time / 1000) + 300;
+    bundle.network.chainId = "onyx-1";
+    for (const path of [onyxV24Realm, onyxV24Realm.slice(0, -4)]) {
+      bundle.network.realm = path;
+      expect(verifyPanelEvidence(bundle)).toBe(false);
+    }
+    bundle.network.realm = onyxV24Realm.replace(/v24$/, "v25");
+    expect(verifyPanelEvidence(bundle)).toBe(true);
+    bundle.network.chainId = "gnoland-1";
+    expect(verifyPanelEvidence(bundle)).toBe(false);
+  });
+
   it("checks the real phase boundaries without trusting the export time or treating a commit as payment", () => {
     const bundle = disputed();
     const chain = reference(bundle);
@@ -90,5 +126,7 @@ describe("reviewer panel certificates", () => {
     bundle.panel!.members.forEach(m => { m.committed = false; });
     const chain = reference(bundle);
     expect(verifyChainReference({ ...bundle, panel: undefined }, chain).verified).toBe(true);
+    chain.panel!.commitSeconds = 300;
+    expect(verifyChainReference({ ...bundle, panel: undefined }, chain).verified).toBe(false);
   });
 });

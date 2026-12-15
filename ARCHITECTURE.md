@@ -54,7 +54,7 @@ The diagram combines the candidate's available paths. Each funding method seals 
 | --- | --- |
 | `Seal` | The authorized verifier can issue a direct decision or place a hold. |
 | `SealWithChallenge` | A proposal keeps funds locked for 24 hours. The poster can challenge an approval and the worker can challenge a rejection. Anyone may finalize an unchallenged proposal after the cutoff. |
-| `SealWithPanel` | On dispute, the sealed reviewers commit votes during a 12-hour window and reveal them afterward. Eligible matching reveals must reach the sealed majority. |
+| `SealWithPanel` | On dispute, reviewers have five minutes to commit on the new test build and twelve hours on the deployed V24 realm. Only eligible, matching reveals after that cutoff count toward the sealed majority. |
 | `SealWithQuorum` | Three eligible wallets get one vote each. Two or three matching votes, as sealed, start a 6–48 hour challenge period. A timed-out or impossible agreement can be referred for independent review. |
 | `SealWorkflow` | Supports open participation, selection, invitation or a fixed team split. Enabling revisions requires human review. A revised submission remains on hold and retains a revision history. |
 | `SealProject` | One exact deposit funds two to six individually tracked milestones. In sequential mode, the preceding milestone must reach `SETTLED` before the next accepts work. |

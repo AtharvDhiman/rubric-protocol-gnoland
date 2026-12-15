@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { RefreshCw, UsersRound } from "lucide-react";
-import type { Task } from "@/lib/circuit";
+import { legacyPanelCommitSeconds, type Task } from "@/lib/circuit";
 import type { Panel } from "@/lib/workflow";
 import styles from "./PanelProgress.module.css";
 
@@ -14,7 +15,14 @@ type Props = {
   refreshing?: boolean;
   refreshFailed?: boolean;
   onRefresh?: () => void;
+  passportBase?: string;
 };
+
+export function panelDuration(seconds: number = legacyPanelCommitSeconds) {
+  const [amount, unit] = seconds % 3600 === 0 ? [seconds / 3600, "hour"] :
+    seconds % 60 === 0 ? [seconds / 60, "minute"] : [seconds, "second"];
+  return `${amount} ${unit}${amount === 1 ? "" : "s"}`;
+}
 
 function LocalTime({ seconds }: { seconds: number }) {
   const date = new Date(seconds * 1000);
@@ -54,7 +62,7 @@ function Countdown({ seconds, label }: { seconds: number; label: string }) {
   </div>;
 }
 
-export function PanelProgress({ panel, task, observedAt, live, refreshing, refreshFailed, onRefresh }: Props) {
+export function PanelProgress({ panel, task, observedAt, live, refreshing, refreshFailed, onRefresh, passportBase }: Props) {
   if (panel.status !== task.status || panel.quorum > panel.members.length ||
     new Set(panel.members.map(member => member.wallet)).size !== panel.members.length ||
     panel.members.some(member => member.revealed && !member.committed))
@@ -85,9 +93,10 @@ export function PanelProgress({ panel, task, observedAt, live, refreshing, refre
         <div><span>Revealed</span><strong>{revealed} / {members.length}</strong></div>
         <div><span>Quorum</span><strong>{quorum} matching votes</strong></div>
       </div>
-      {!final && task.status === "DISPUTED" && <p>{timing?.phase === "expired"
-        ? "Voting has ended. Escrow remains locked until reclaimed."
-        : "Commitments keep each choice private. Only matching revealed votes decide the payout or refund."}</p>}
+      {!final && (timing?.phase === "expired"
+        ? <p>Voting has ended. Escrow remains locked until reclaimed.</p>
+        : <p>Reviewers have <strong>{panelDuration(panel.commitSeconds)}</strong> from the start of a dispute
+          to commit privately. Only matching votes revealed after that window decide the payout or refund.</p>)}
       {commitUntil > 0 && <div className={styles.dates}>
         <div><span>Reveal start</span><LocalTime seconds={commitUntil} /></div>
         <div><span>Reveal deadline</span><LocalTime seconds={revealUntil} /></div>
@@ -96,7 +105,7 @@ export function PanelProgress({ panel, task, observedAt, live, refreshing, refre
       <details>
         <summary>Reviewer wallets and vote status</summary>
         {members.map(member => <div key={member.wallet} className={styles.member}>
-          <code>{member.wallet}</code>
+          <code>{passportBase ? <Link href={passportBase + "/" + member.wallet}>{member.wallet}</Link> : member.wallet}</code>
           <span>{member.revealed ? "Revealed" : member.committed ? "Committed" : "No commitment"}</span>
         </div>)}
       </details>

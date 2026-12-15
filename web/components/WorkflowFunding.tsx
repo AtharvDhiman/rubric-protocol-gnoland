@@ -7,8 +7,17 @@ import { gnot, maxDeposit, parseRubric, toUgnot, type CircuitNetwork, type Realm
 import { callRealm, checkFunds, UnknownTransactionError, validGnoAddress } from "@/lib/adena";
 import { categories, hashRubricHex } from "@/lib/hash";
 import { requestJson } from "@/lib/wallet-web";
+import { panelDuration } from "./PanelProgress";
 
 const newId = () => crypto.randomUUID().replaceAll("-", "");
+
+export function PanelTerms({ config }: { config: Pick<RealmConfig, "challengeWindow" | "panelCommitSeconds"> }) {
+  return <p>
+    Automated proposals can be challenged{config.challengeWindow ? " for " + panelDuration(config.challengeWindow) : ""}.
+    Once a dispute opens, reviewers have <strong>{panelDuration(config.panelCommitSeconds)}</strong> to commit
+    their votes. They must reveal them afterward. Confirm reviewers are available before funding.
+  </p>;
+}
 
 export async function publishCircuit(endpoint: string, payload: unknown) {
   let failure: unknown;
@@ -176,6 +185,7 @@ export function WorkflowFunding({
         <textarea name="shares" maxLength={270} rows={3} required />
       </label>}
       {mode === "panel" && <>
+        <PanelTerms config={config} />
         <label>Three to five approved reviewer wallets<input name="reviewers" maxLength={220} required /></label>
         <label>Required majority<input name="quorum" type="number" min={2} max={5} defaultValue={2} required /></label>
       </>}

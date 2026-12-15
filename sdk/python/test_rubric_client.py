@@ -23,13 +23,20 @@ def local_proof(path="docs/local-challenge-proof.json"):
     return json.loads((ROOT / path).read_text(encoding="utf8"))
 
 
-def panel_fixture(approved=True):
+def panel_fixture(approved=True, *, seconds=None, network=None):
     """Model a disputed local bounty. All panel data stays in this offline unit test."""
     record = local_proof()
     task, rows = record["task"], record["receipts"]
     ruling = rows.pop()
+    if network is not None:
+        chain_id, realm = network
+        record["network"].update(chainId=chain_id, realm=realm)
+        challenge = {"domain": "rubric/challenge", "v": 1, "chainId": chain_id, "realm": realm,
+                     "id": task["id"], "proposal": task["proposedHash"], "reason": record["evidence"]["dispute"]}
+        digest = sha256(json.dumps(challenge, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        rows[-1]["commitment"] = task["disputeHash"] = digest
     wallets = ["g1" + letter * 38 for letter in "pqr"]
-    cutoff = rows[-1]["time"] // 1000 + 43200
+    cutoff = rows[-1]["time"] // 1000 + (43200 if seconds is None else seconds)
     members = [{"wallet": wallet, "committed": i < 2, "revealed": i < 2} for i, wallet in enumerate(wallets)]
     votes = [{"reviewer": account, "approved": approved, "evidence": submission_hash(account)}
              for account in wallets[:2]]
@@ -41,6 +48,8 @@ def panel_fixture(approved=True):
                 signer=wallets[1], decidedAt=cutoff + 1, verdictHash=digest)
     record["panel"] = {"members": members, "status": task["status"], "quorum": 2, "commitUntil": cutoff,
                        "revealUntil": task["deadline"] + 604800}
+    if seconds is not None:
+        record["panel"]["commitSeconds"] = seconds
     record["observedAt"] = cutoff + 2
     for i, vote in enumerate(votes):
         rows.append(dict(ruling, method="CommitPanelVote", signer=vote["reviewer"], height=59 + i,
@@ -318,12 +327,42 @@ class ProofTest(unittest.TestCase):
             legacy["receipts"].pop()
             self.assertTrue(verify_chain_state(legacy, RPC)["evidence_matches"])
             self.assertFalse(verify_chain_state(dict(legacy, panel=None), RPC)["state_matches"])
+            panel["commitSeconds"] = 300
+            self.assertFalse(verify_chain_state(legacy, RPC)["state_matches"])
+
+    def test_panel_deadline_uses_the_trusted_realms_policy(self):
+        for network, seconds in ((None, 300), (("onyx-1", ONYX_V1_REALM + "/v25"), 300),
+                                 (("onyx-1", ONYX_V24_REALM), None), (("gnoland-1", ONYX_V1_REALM), 43200)):
+            record = panel_fixture(seconds=seconds, network=network)
+            with self.subTest(network=network, seconds=seconds), rpc_fixture(record):
+                self.assertTrue(verify_chain_state(record, RPC)["evidence_matches"])
+                edited = deepcopy(record)
+                edited["panel"]["commitSeconds"] = 43200 if seconds == 300 else 300
+                self.assertFalse(verify_chain_state(edited, RPC)["state_matches"])
+                # Moving the OpenDispute time by one second cannot move the trusted boundary.
+                edited = deepcopy(record)
+                edited["receipts"][3]["time"] -= 1000
+                self.assertFalse(verify_chain_state(edited, RPC)["evidence_matches"])
+
+    def test_short_panel_policy_is_explicit_and_cannot_override_a_pinned_realm(self):
+        for network in (("onyx-1", ONYX_V24_REALM), ("onyx-1", ONYX_V1_REALM), ("gnoland-1", ONYX_V1_REALM)):
+            record = panel_fixture(seconds=300, network=network)
+            with self.subTest(network=network), rpc_fixture(record):
+                self.assertFalse(verify_chain_state(record, RPC)["state_matches"])
+        record = panel_fixture(seconds=300)
+        with rpc_fixture(record):
+            for seconds in (None, "300", 300.0, True, 0, -1, 299, 301):
+                record["panel"]["commitSeconds"] = seconds
+                with self.subTest(seconds=seconds):
+                    self.assertFalse(verify_chain_state(record, RPC)["state_matches"])
+            del record["panel"]["commitSeconds"]
+            self.assertFalse(verify_chain_state(record, RPC)["evidence_matches"])
 
     def test_panel_commit_reveal_and_atomic_settlement(self):
-        for approved in (True, False):
-            record = panel_fixture(approved)
+        for approved, seconds in ((True, None), (False, None), (True, 300), (False, 300)):
+            record = panel_fixture(approved, seconds=seconds)
             rows = record["receipts"]
-            with self.subTest(approved=approved), rpc_fixture(record):
+            with self.subTest(approved=approved, seconds=seconds), rpc_fixture(record):
                 self.assertTrue(verify_chain_state(dict(record, receipts=rows[::-1]), RPC)["evidence_matches"])
                 for i in range(4, len(rows)):
                     edited = dict(record, receipts=rows[:i] + rows[i + 1:])

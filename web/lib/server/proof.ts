@@ -26,7 +26,8 @@ export async function chainProof(id: string): Promise<ProofBundle | null> {
     task.quorumThreshold && task.proposedHash ? getQuorumTranscript(id) : null,
     task.panelSize ? getPanel(id) : null,
   ]);
-  if (task.panelSize && panel?.status !== task.status) throw new Error("Panel changed while reading proof. Refresh to retry.");
+  if (task.panelSize && (panel?.status !== task.status || panel.commitSeconds !== config.panelCommitSeconds))
+    throw new Error("Panel changed while reading proof. Refresh to retry.");
   const hold = savedHold ?? (task.quorumThreshold && task.holdHash === reviewHoldHash(quorumHoldReason) ? quorumHoldReason : null);
   const quorumAssessments = (await Promise.all((quorum?.votes ?? []).map(async vote =>
     verifierAssessmentSchema.safeParse(await readEvidence(key, id, "verdict", vote.evidence)))))
@@ -62,7 +63,8 @@ export async function proofReference(id: string) {
     task.quorumThreshold ? getVerifierQuorum(id) : null,
     task.panelSize ? getPanel(id) : null,
   ]);
-  if (task.panelSize && panel?.status !== task.status) throw new Error("Panel changed while reading proof. Refresh to retry.");
+  if (task.panelSize && (panel?.status !== task.status || panel.commitSeconds !== config.panelCommitSeconds))
+    throw new Error("Panel changed while reading proof. Refresh to retry.");
   const hints = Array.from(new Set(cached.filter(receipt => matchesProofEvent(task, receipt, workflow, quorum, panel)).map(receipt => receipt.hash)));
   const events = [];
   for (let offset = 0; offset < Math.min(hints.length, proofReceiptLimit); offset += 5)

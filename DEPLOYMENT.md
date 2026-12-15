@@ -122,7 +122,7 @@ Verify `maxBounty=100000` separately. Record deployment and role receipts, deplo
 For a separately authorized testnet candidate, set the key variables from step 1 and replace the network, namespace and command array together.
 
 ```bash
-export RUBRIC_ONYX_VERSION=v24
+export RUBRIC_ONYX_VERSION=v25
 chain=onyx-1
 rpc=https://rpc.onyx.testnets.gno.land
 realm="gno.land/r/$deployer/proofcircuit/$RUBRIC_ONYX_VERSION"
@@ -130,7 +130,7 @@ upload=(bash scripts/deploy-realm.sh "$chain" "$rpc" "$key" "$deployer")
 "${upload[@]}" --check
 ```
 
-Steps 2–5 use these shell variables. Keep Onyx in a separate shell. The existing unversioned deployment must remain intact. Once callable, use a separate app instance for the candidate and keep the original public proof URL unchanged.
+V25 is a separate candidate. A local simulation used 10,219,800 ugnot of storage. Its Onyx preflight reserves a maximum of 10,300,000 ugnot for storage plus 100,000 ugnot for gas. Recheck actual usage on the target network. The original and V24 deployments, proof URLs and deadlines remain intact. Confirm `panelCommitSeconds` equals 300 on a new test deployment before testing a shorter vote. The deployment script preserves 43,200 seconds for real-value builds.
 
 ## Frontend and production deployment
 

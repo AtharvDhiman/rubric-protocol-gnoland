@@ -14,6 +14,7 @@ import { verifierAssessmentSchema, type VerifierQuorum } from "@/lib/quorum";
 import type { MilestoneProject, Panel, Workflow } from "@/lib/workflow";
 import { requestJson } from "@/lib/wallet-web";
 import { DashboardHeader } from "./DashboardHeader";
+import { PanelProgress, panelTiming } from "./PanelProgress";
 import { publishCircuit, WorkflowFunding } from "./WorkflowFunding";
 import { MilestoneProgressViz, QuorumProgressViz } from "./Visualizations";
 
@@ -25,6 +26,37 @@ type State = {
   quorum?: VerifierQuorum | null;
 };
 const timestamp = (seconds: number) => seconds ? new Date(seconds * 1000).toLocaleString() : "Awaiting chain state";
+
+function independentReviewer(state: State | null, address: string) {
+  const task = state?.task;
+  return Boolean(address && state?.version && state.network.chainId !== "gnoland-1" && state.reviewer && task &&
+    state.config && state.config.verifier !== address && state.config.feeRecipient !== address &&
+    task.proposedSigner !== address && !state.quorum?.members.includes(address) &&
+    task.poster !== address && task.worker !== address && !state.workflow?.shares.some(part => part.wallet === address));
+}
+
+export function panelVoteAction(state: State | null, address: string) {
+  const panel = state?.panel;
+  if (!panel || state.task?.status !== "DISPUTED" || state.task.panelSize !== panel.members.length ||
+      !independentReviewer(state, address) || !state.now || !Number.isFinite(state.now)) return null;
+  const member = panel.members.find(part => part.wallet === address);
+  if (!member || member.revealed) return null;
+  const phase = panelTiming(panel, state.now)?.phase;
+  if (phase === "commit" && !member.committed) return "commit";
+  if (phase === "reveal" && member.committed) return "reveal";
+  return null;
+}
+
+async function readWorkflow(endpoint: string, v24: boolean, ref: string, project: boolean, viewer: string, signal?: AbortSignal) {
+  const query = new URLSearchParams();
+  if (ref) query.set(project ? "project" : "id", ref);
+  if (viewer) query.set("viewer", viewer);
+  const result = await requestJson<State>(endpoint + "?" + query, { signal });
+  assertRouteNetwork(result.network, v24);
+  if (ref && !project && result.version && result.task?.id !== ref)
+    throw new Error("The chain returned a different bounty. Refresh before signing.");
+  return result;
+}
 
 export function BountyWorkflows({ initialId }: { initialId: string }) {
   const { api, prefix, circuitApi, v24 } = useRealmPaths();
@@ -39,24 +71,36 @@ export function BountyWorkflows({ initialId }: { initialId: string }) {
   const [opened, setOpened] = useState({ id: initialId, project: false });
 
   async function refresh(ref: string, project: boolean, viewer = address) {
-    const query = new URLSearchParams();
-    if (ref) query.set(project ? "project" : "id", ref);
-    if (viewer) query.set("viewer", viewer);
-    const result = await requestJson<State>(endpoint + "?" + query);
-    assertRouteNetwork(result.network, v24);
-    setState(result);
+    setState(await readWorkflow(endpoint, v24, ref, project, viewer));
   }
 
   useEffect(() => {
     const controller = new AbortController();
-    requestJson<State>(initialId ? endpoint + "?id=" + initialId : endpoint, { signal: controller.signal })
+    readWorkflow(endpoint, v24, initialId, false, "", controller.signal)
       .then(result => {
-        assertRouteNetwork(result.network, v24);
         if (!controller.signal.aborted) setState(result);
       })
       .catch(error => { if (!controller.signal.aborted) setNotice(error.message); });
     return () => controller.abort();
   }, [initialId, endpoint, v24]);
+
+  // A local timeout only triggers a new read. The realm clock decides the action.
+  useEffect(() => {
+    if (busy || !state?.task || !state.panel) return;
+    const timing = panelTiming(state.panel, state.now);
+    if (!timing?.seconds) return;
+    const controller = new AbortController();
+    const ref = state.task.id;
+    const timer = window.setTimeout(async () => {
+      try {
+        const result = await readWorkflow(endpoint, v24, ref, false, address, controller.signal);
+        if (!controller.signal.aborted) setState(previous => previous === state ? result : previous);
+      } catch {
+        if (!controller.signal.aborted) setNotice("Could not refresh the voting window. Check chain state before voting.");
+      }
+    }, Math.max(5000, (timing.seconds + 1) * 1000));
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [busy, state, endpoint, v24, address]);
 
   async function run(operation: () => Promise<void>) {
     if (busy) return;
@@ -143,6 +187,14 @@ export function BountyWorkflows({ initialId }: { initialId: string }) {
     const data = new FormData(event.currentTarget);
     if (!task || !state) return;
     void run(async () => {
+      // Check the phase before reading a private ballot or replacing a local copy.
+      const latest = await readWorkflow(endpoint, v24, task.id, false, address);
+      if (latest.network.chainId !== state.network.chainId || latest.network.realm !== state.network.realm ||
+          latest.task?.proposedHash !== task.proposedHash || latest.task?.disputeHash !== task.disputeHash)
+        throw new Error("The dispute changed. Reload this bounty before voting.");
+      setState(latest);
+      if (panelVoteAction(latest, address) !== (reveal ? "reveal" : "commit"))
+        throw new Error("This vote is no longer available. Check the current voting window and reviewer access.");
       const key = [state.network.chainId, state.network.realm, task.id, address].join("|");
       const backup = "rubric.panel." + key;
       if (reveal) {
@@ -185,10 +237,8 @@ export function BountyWorkflows({ initialId }: { initialId: string }) {
   const reserved = Boolean(workflow?.reservedUntil && workflow.reservedUntil > now);
   const pending = workflow?.revisions.at(-1)?.after === "";
   const quorum = state?.quorum;
-  const independent = Boolean(live && state?.reviewer && task && state.config?.verifier !== address &&
-    state.config?.feeRecipient !== address && task.proposedSigner !== address && !quorum?.members.includes(address) &&
-    task.poster !== address && task.worker !== address && !workflow?.shares.some(part => part.wallet === address));
-  const member = panel?.members.find(part => part.wallet === address);
+  const independent = independentReviewer(state, address);
+  const voteAction = panelVoteAction(state, address);
 
   function submitVerifierReport(event: FormEvent<HTMLFormElement>, publishOnly: boolean) {
     event.preventDefault();
@@ -396,17 +446,15 @@ export function BountyWorkflows({ initialId }: { initialId: string }) {
           </>}
           {panel && <>
             <h3>Stewards Room</h3>
-            <p>{panel.quorum} votes required · Commit until {timestamp(panel.commitUntil)} · Reveal until {timestamp(panel.revealUntil)}</p>
-            <ul>{panel.members.map(part => <li key={part.wallet}><Link href={`${prefix}/passport/${part.wallet}`}>{part.wallet}</Link> ·
-              {part.revealed ? " revealed" : part.committed ? " committed" : " awaiting commit"}</li>)}</ul>
-            {panel.status === "DISPUTED" && member && !member.committed && now < panel.commitUntil &&
-              <form className="form" onSubmit={e => panelVote(e, false)}>
+            <PanelProgress panel={panel} task={task} observedAt={now} live passportBase={prefix + "/passport"} />
+            {voteAction === "commit" &&
+              <form key={"commit" + task.id + address} className="form" onSubmit={e => panelVote(e, false)}>
                 <label>Vote<select name="decision"><option value="approve">Approve payout</option><option value="reject">Refund escrow</option></select></label>
                 <label>Evidence text to commit<textarea name="text" maxLength={1400} required /></label>
                 <button className="button primary" disabled={busy}>Commit vote and save private ballot</button>
               </form>}
-            {panel.status === "DISPUTED" && member?.committed && !member.revealed && now >= panel.commitUntil && now < panel.revealUntil &&
-              <form className="form" onSubmit={e => panelVote(e, true)}>
+            {voteAction === "reveal" &&
+              <form key={"reveal" + task.id + address} className="form" onSubmit={e => panelVote(e, true)}>
                 <label>Ballot backup (leave blank to use this browser’s ballot)<textarea name="ballot" maxLength={1500} /></label>
                 <button className="button primary" disabled={busy}>Reveal vote</button>
               </form>}

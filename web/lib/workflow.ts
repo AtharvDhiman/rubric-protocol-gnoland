@@ -1,5 +1,5 @@
 import * as z from "zod";
-import { addressPattern, hashPattern, participationModes, taskSchema, teamShare } from "./circuit";
+import { addressPattern, hashPattern, panelCommitSecondsSchema, participationModes, taskSchema, teamShare } from "./circuit";
 
 const address = z.string().regex(addressPattern);
 const hash = z.string().regex(hashPattern);
@@ -33,6 +33,7 @@ export const panelSchema = z.strictObject({
   status: taskSchema.shape.status,
   quorum: z.number().int().min(2).max(5),
   commitUntil: z.number().int().nonnegative(),
+  commitSeconds: panelCommitSecondsSchema.optional(),
   revealUntil: z.number().int().positive(),
   members: z.array(z.strictObject({ wallet: address, committed: z.boolean(), revealed: z.boolean() })).min(3).max(5),
 });

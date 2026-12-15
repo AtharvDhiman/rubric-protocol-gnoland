@@ -31,6 +31,8 @@ class UnsignedSubmission(TypedDict):
 _CATEGORIES = ("Labeling", "Code", "Content", "Verification")
 ONYX_V1_REALM = "gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit"
 ONYX_V24_REALM = ONYX_V1_REALM + "/v24"
+_LEGACY_COMMIT_SECONDS = 12 * 60 * 60
+_TEST_COMMIT_SECONDS = 5 * 60
 _V24_ROUTES = {
     "/api/circuit", "/api/circuit/health", "/api/proof", "/api/v2/workflows",
     "/api/v2/passport", "/api/v2/podium", "/api/v2/quorum", "/api/v2/metrics",
@@ -482,6 +484,15 @@ def _panel_matches(bundle, observed):
             or not 0 <= observed["commitUntil"] < observed["revealUntil"]
             or bool(task.get("disputeHash")) != bool(observed["commitUntil"])):
         return False
+    # Only a newer test realm may declare the short window. Missing timing
+    # metadata always means the original twelve hours, even in a local export.
+    network = bundle["network"]
+    test_realm = (network["chainId"] == "dev" or
+                  (network["chainId"] == "onyx-1" and network["realm"] not in (ONYX_V1_REALM, ONYX_V24_REALM)))
+    seconds = observed.get("commitSeconds", _LEGACY_COMMIT_SECONDS)
+    allowed = (_LEGACY_COMMIT_SECONDS, _TEST_COMMIT_SECONDS) if test_realm else (_LEGACY_COMMIT_SECONDS,)
+    if type(seconds) is not int or seconds not in allowed:
+        return False
     members = observed.get("members")
     if not isinstance(members, list) or len(members) != size:
         return False
@@ -494,7 +505,7 @@ def _panel_matches(bundle, observed):
         wallets.add(member["wallet"])
     # Older exports omitted the panel entirely. Only accept these before a dispute.
     if "panel" not in bundle:
-        return (task["method"] != "panel" and not observed["commitUntil"]
+        return ("commitSeconds" not in observed and task["method"] != "panel" and not observed["commitUntil"]
                 and not any(member["committed"] for member in members))
     return _sha256(bundle["panel"], sorted_keys=True) == _sha256(observed, sorted_keys=True)
 
@@ -563,7 +574,8 @@ def _receipt_coverage(bundle, height):
         if panel_digests is None:
             return False
         dispute = next((row for row in receipts if row["method"] == "OpenDispute"), None)
-        if task.get("disputeHash") and (not dispute or dispute["time"] // 1000 + 12 * 3600 != panel["commitUntil"]):
+        seconds = panel.get("commitSeconds", _LEGACY_COMMIT_SECONDS)
+        if task.get("disputeHash") and (not dispute or dispute["time"] // 1000 + seconds != panel["commitUntil"]):
             return False
     if task["holdHash"]:
         # The hold signer may differ from the subsequent reviewer.

@@ -1,5 +1,11 @@
 # Testing and reproduction
 
+## Five-minute panel test
+
+Run `RUBRIC_TEST_TIMED_PANEL=1 bash scripts/test-quorum-stack.sh` from the repository root in a Linux shell with Node 22.19+, the web dependencies, Gno v1.8.1 tools and `GNOROOT` set to the corresponding source tree. The script creates an isolated loopback validator and disposable accounts, deploys a local V25 realm and waits for real blocks to cross the 300-second boundary. Allow about six minutes.
+
+The test checks an early reveal attempt, the six-event disputed proof, escrow after the first reveal, the worker balance change and the nine-event final proof. The real-time test is optional. The fast Gno suite checks the 299-second and 300-second boundaries with the VM test clock.
+
 ## Test suites
 
 Run the web commands in `web` with Node 22.19 or newer.
