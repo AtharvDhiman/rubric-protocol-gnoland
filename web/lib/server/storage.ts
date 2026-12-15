@@ -683,7 +683,9 @@ export function clearAttempt(scope: string, task: string) {
 }
 
 export function putReceipt(scope: string, r: Receipt) {
-  if (r.method === "SubmitRevision" || r.method === "RequestRevision" || r.method === "CastVerifierVote")
+  // Repeatable events need the transaction hash in the primary key. The
+  // decisive reveal and RecordVerdict also legitimately use the same hash.
+  if (["SubmitRevision", "RequestRevision", "CastVerifierVote", "CommitPanelVote", "RevealPanelVote"].includes(r.method))
     return run("INSERT INTO revision_receipts VALUES (?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING",
       scope, r.task, r.method, r.hash, r.height, r.time, r.signer, r.commitment);
   return run(
@@ -700,18 +702,20 @@ export function putReceipt(scope: string, r: Receipt) {
 }
 
 export function receipts(scope: string, task?: string) {
-  if (task)
-    return rows<Receipt>(
-      `SELECT task,method,hash,height,time,signer,commitment FROM receipts
-    WHERE scope=? AND task=? UNION ALL SELECT task,method,hash,height,time,signer,commitment FROM revision_receipts
-    WHERE scope=? AND task=? ORDER BY height,method`,
-      scope, task, scope, task,
-    );
-  return rows<Receipt>(
-    `SELECT task,method,hash,height,time,signer,commitment FROM receipts
-    WHERE scope=? ORDER BY height,method`,
-    scope,
-  );
+  const where = task ? "scope=? AND task=?" : "scope=?";
+  const args = task ? [scope, task] : [scope];
+  return rows<Receipt>(`
+    SELECT task,method,hash,height,time,signer,commitment FROM (
+      SELECT * FROM receipts WHERE ${where}
+      UNION ALL SELECT * FROM revision_receipts WHERE ${where}
+    ) AS history
+    ORDER BY height, CASE
+      WHEN method='RecordVerdict' THEN 2
+      WHEN method='RevealPanelVote' AND EXISTS (
+        SELECT 1 FROM receipts v WHERE v.scope=history.scope AND v.task=history.task
+          AND v.method='RecordVerdict' AND v.hash=history.hash
+      ) THEN 1
+      ELSE 0 END, method, hash, task`, ...args, ...args);
 }
 
 export async function saveNote(scope: string, task: string, nonce: string, note: HoldNote) {
@@ -848,7 +852,7 @@ export async function taskPage(scope: string, options: TaskFilter = {}) {
     filter(`(t.id=? OR t.poster=? OR t.worker=? OR t.signer=? OR t.rubric_hash=? OR t.verdict_hash=? OR ${submission}=?
       OR EXISTS(SELECT 1 FROM receipts r WHERE r.scope=t.scope AND r.task=t.id AND (r.hash=? OR r.signer=?))
       OR EXISTS(SELECT 1 FROM revision_receipts r WHERE r.scope=t.scope AND r.task=t.id AND (r.hash=? OR r.signer=?
-        OR (r.method='SubmitRevision' AND r.commitment=?)))
+        OR (r.method IN ('SubmitRevision','CommitPanelVote','RevealPanelVote') AND r.commitment=?)))
       OR EXISTS(SELECT 1 FROM notes n WHERE n.scope=t.scope AND n.task=t.id AND n.signer=?))`,
       search, search, search, search, search, search, search, search, search, search, search, search, search);
   }

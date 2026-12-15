@@ -1,4 +1,4 @@
-import { network, scope, getTask, getSettings, chainHead, getPanelVerdict, getWorkflow, getQuorumTranscript, getVerifierQuorum } from "./chain";
+import { network, scope, getTask, getSettings, chainHead, getPanel, getPanelVerdict, getWorkflow, getQuorumTranscript, getVerifierQuorum } from "./chain";
 import { disputes, holdNotes, readEvidence, receipts } from "./storage";
 import { confirmReceipts, matchesProofEvent } from "./receipts";
 import { holdAssessmentDigest, proofNoteLimit, proofReceiptLimit, type ProofBundle } from "../proof";
@@ -9,7 +9,7 @@ export async function chainProof(id: string): Promise<ProofBundle | null> {
   const task = await getTask(id);
   if (!task) return null;
   const key = scope();
-  const [head, config, events, rubric, submission, savedHold, verdict, notes, requests, proposal, dispute, workflow, quorum, transcript] = await Promise.all([
+  const [head, config, events, rubric, submission, savedHold, verdict, notes, requests, proposal, dispute, workflow, quorum, transcript, panel] = await Promise.all([
     chainHead(),
     getSettings(),
     receipts(key, id),
@@ -24,7 +24,9 @@ export async function chainProof(id: string): Promise<ProofBundle | null> {
     task.participation ? getWorkflow(id) : null,
     task.quorumThreshold ? getVerifierQuorum(id) : null,
     task.quorumThreshold && task.proposedHash ? getQuorumTranscript(id) : null,
+    task.panelSize ? getPanel(id) : null,
   ]);
+  if (task.panelSize && panel?.status !== task.status) throw new Error("Panel changed while reading proof. Refresh to retry.");
   const hold = savedHold ?? (task.quorumThreshold && task.holdHash === reviewHoldHash(quorumHoldReason) ? quorumHoldReason : null);
   const quorumAssessments = (await Promise.all((quorum?.votes ?? []).map(async vote =>
     verifierAssessmentSchema.safeParse(await readEvidence(key, id, "verdict", vote.evidence)))))
@@ -41,7 +43,8 @@ export async function chainProof(id: string): Promise<ProofBundle | null> {
       rubric, submission, hold, verdict: task.method === "quorum" ? transcript : verdict,
       assessment, proposal: transcript ?? proposal, dispute,
     },
-    receipts: events.filter(receipt => matchesProofEvent(task, receipt, workflow, quorum)).slice(0, proofReceiptLimit),
+    receipts: events.filter(receipt => matchesProofEvent(task, receipt, workflow, quorum, panel)).slice(0, proofReceiptLimit),
+    ...(panel ? { panel, observedAt: head.time } : {}),
     ...(workflow ? { workflow } : {}),
     ...(quorum ? { quorum, quorumAssessments } : {}),
     reviewActivity: [
@@ -54,15 +57,17 @@ export async function chainProof(id: string): Promise<ProofBundle | null> {
 export async function proofReference(id: string) {
   const task = await getTask(id);
   if (!task) return null;
-  const [head, config, cached, workflow, quorum] = await Promise.all([
+  const [head, config, cached, workflow, quorum, panel] = await Promise.all([
     chainHead(), getSettings(), receipts(scope(), id), task.participation ? getWorkflow(id) : null,
     task.quorumThreshold ? getVerifierQuorum(id) : null,
+    task.panelSize ? getPanel(id) : null,
   ]);
-  const hints = Array.from(new Set(cached.filter(receipt => matchesProofEvent(task, receipt, workflow, quorum)).map(receipt => receipt.hash)));
+  if (task.panelSize && panel?.status !== task.status) throw new Error("Panel changed while reading proof. Refresh to retry.");
+  const hints = Array.from(new Set(cached.filter(receipt => matchesProofEvent(task, receipt, workflow, quorum, panel)).map(receipt => receipt.hash)));
   const events = [];
   for (let offset = 0; offset < Math.min(hints.length, proofReceiptLimit); offset += 5)
-    events.push(...(await Promise.all(hints.slice(offset, offset + 5).map(hash => confirmReceipts(task, hash, workflow, quorum, config.feeBps)))).flat());
+    events.push(...(await Promise.all(hints.slice(offset, offset + 5).map(hash => confirmReceipts(task, hash, workflow, quorum, config.feeBps, panel)))).flat());
   const { realm, chainId } = network();
   return { realm, chainId, block: head.height, feeBps: config.feeBps, task, receipts: events.slice(0, proofReceiptLimit),
-    ...(workflow ? { workflow } : {}), ...(quorum ? { quorum } : {}) };
+    ...(workflow ? { workflow } : {}), ...(quorum ? { quorum } : {}), ...(panel ? { panel } : {}) };
 }

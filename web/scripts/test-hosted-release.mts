@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { onyxV24Realm } from "../lib/onyx-v24";
+import { onyxV24PanelId, onyxV24Realm } from "../lib/onyx-v24";
 import { demoLinks } from "../lib/public-demo";
 import { archiveTransactions, onyxOperations, onyxProofs, onyxTxURL, proofPath } from "../lib/onyx-proofs";
 import { chromium, firefox } from "playwright";
@@ -62,7 +62,16 @@ const revisedTask = await scoped("/api/v24/circuit?id=" + revision.id);
 assert.deepEqual(revisedTask.receipts.map((r: { method: string }) => r.method),
   ["Seal", "SubmitWork", "RecordHold", "RequestRevision", "SubmitRevision", "RecordVerdict"]);
 const featured = demoLinks(true).payout;
-pages.push(featured, proofPath(revision));
+const timedPanel = "/v24/proof/" + onyxV24PanelId;
+pages.push(featured, proofPath(revision), timedPanel);
+const panelProof = parseBundle((await scoped("/api/v24/proof?id=" + onyxV24PanelId)).proof);
+assert.ok(panelProof?.panel && panelProof.observedAt && panelProof.network.realm === onyxV24Realm);
+const commits = panelProof.receipts.filter(row => row.method === "CommitPanelVote");
+assert.ok(new Set(commits.map(r => r.signer)).size >= 2);
+for (const row of commits) {
+  const search = await scoped("/api/v24/proof?q=" + row.hash);
+  assert.ok(search.tasks.some((task: { id: string }) => task.id === onyxV24PanelId));
+}
 const paid = parseBundle((await scoped("/api/v24/proof?id=" + v24Proof.id)).proof);
 assert.ok(paid && paid.network.realm === onyxV24Realm && paid.task.worker);
 const passport = await scoped("/api/v24/passport?wallet=" + paid.task.worker);
@@ -111,7 +120,24 @@ for (const [engine, width] of [[chromium, 1440], [firefox, 390]] as const) {
         assert.equal(await page.getByRole("link", { name: /Open verification monitor/ }).getAttribute("href"),
           base + "/circuit?view=monitor");
       }
-      if (path === featured || path === proofPath(revision)) {
+      if (path === "/v24/proof") {
+        assert.equal(await page.getByRole("link", { name: /Onyx reviewer panel/ }).getAttribute("href"), timedPanel);
+      }
+      if (path === timedPanel) {
+        const section = page.getByRole("region", { name: "Reviewer panel" });
+        await section.getByText("Reviewer wallets and vote status").click();
+        for (const row of commits) {
+          await section.getByText(row.signer, { exact: true }).waitFor();
+          await page.locator('a[href$="0x' + row.hash + '"]').first().waitFor({ state: "attached" });
+        }
+        if (panelProof.task.status === "DISPUTED" && panelProof.observedAt < panelProof.panel.revealUntil) {
+          await section.getByRole("timer").waitFor();
+          await section.getByRole("button", { name: "Refresh panel" }).click();
+          await section.getByRole("button", { name: "Refresh panel" }).waitFor();
+          assert.equal(await section.getByText(/Refresh failed/).count(), 0);
+        }
+      }
+      if (path === featured || path === proofPath(revision) || path === timedPanel) {
         await page.getByRole("button", { name: "Verify proof", exact: true }).click();
         await page.getByText(/Proof matches confirmed chain records/).first().waitFor({ timeout: 45000 });
       }

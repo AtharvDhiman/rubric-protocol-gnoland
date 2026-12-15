@@ -8,7 +8,10 @@
 - [x] Check transfers, quorum events, reviewer decisions, revisions and team shares in portable proofs and replay.
 - [x] Run two signed QA agent jobs. Compare content and wallet identity separately.
 - [x] Test two milestones, team acceptance, selection, revision, invitation, verifier votes, dispute and reviewer settlement on Onyx. [Receipts](README.md#verified-onyx-testnet-transactions).
-- [x] Confirm a full pre-submission panel cancellation refund on Onyx and remove temporary QA privileges. Timed panel voting was exercised in the local Gno tests only.
+- [x] Confirm a full pre-submission panel cancellation refund on Onyx and remove temporary QA privileges.
+- [x] Open a separate [timed panel dispute](https://rubric-protocol-gnoland.vercel.app/v24/proof/e9a499ab4a696b75b8ef3d2fb387c47b) on Onyx and verify funding, work, proposal, challenge and both commitments against the public RPC.
+- [x] Show panel membership, a chain-based countdown and vote receipts in the explorer. Check the quorum, decision and receipt history in TypeScript and Python. Recover earlier reveals near settlement and check Onyx bank transfers before verifying a payout.
+- [ ] After the 12-hour commit window, verify both live reveals, the decision transcript and the settlement transfers. The window opens at 16:54:58 UTC on 15 December 2026.
 - [x] Separate receipt lag from verifier heartbeat and bound scheduled recovery on both realms.
 - [x] Confirm the [recovery run](https://github.com/AtharvDhiman/rubric-protocol-gnoland/actions/runs/49463692849) reached both chain heads and link telemetry directly to the monitor.
 - [x] Run the hosted V24 flow using two dedicated Adena QA profiles. Verify the [Gemini payout](https://rubric-protocol-gnoland.vercel.app/v24/proof/a42395a0b7c94dcd8500fcd9613397c6) and use it as the live example on the homepage and practice page.

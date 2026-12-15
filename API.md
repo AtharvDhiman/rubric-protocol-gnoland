@@ -51,6 +51,12 @@ Use the search parameter on /proof or /v24/proof to share a filtered view. Bount
 | `GET /api/proof?q=<hash>` | Indexed transaction and commitment matches |
 | `POST /api/circuit` | JSON evidence publication or an authenticated operator action |
 
+For V24 reviewer bounties, `GET /api/v24/proof?id=<id>` includes `panel` with quorum, member wallets, participation flags, `commitUntil` and `revealUntil`. Both deadlines and `observedAt` use Unix seconds. The latter samples chain time and may include a fractional second. Receipt times use milliseconds. A local countdown estimates the boundary. Refresh the snapshot before acting.
+
+Each `CommitPanelVote` receipt carries the committing wallet and a hash. A `RevealPanelVote` receipt carries the revealed evidence digest. Submit only the public transaction hash with `{"action":"receipt","id":"<id>","tx":"<hash>"}` to `POST /api/v24/circuit` to recover a missing event. The server checks the successful transaction, realm, member and bounty against Onyx. It also looks for missing reveals in the settlement block and up to eight prior blocks. Earlier history can be recovered by hash or by the indexer.
+
+The `verify=1` response independently reads the panel and rechecks transaction events. The deciding reveal and `RecordVerdict` share one hash. Keep both events. A panel settlement on the pinned Onyx V24 realm requires matching escrow transfers. Imported proofs retain their recorded time and need a fresh reference to establish current status.
+
 Marketplace filters include `q` for title or ID, `minimum` for minimum reward in GNOT, `due` for an inclusive UTC date in `YYYY-MM-DD`, and `sort=reward` or `sort=deadline`. Use `page` for sorted queries and the returned cursor for default ordering. Search and wallet results reflect the indexed scope. Read the exact bounty endpoint for confirmed state. The fresh proof endpoint returns an error if the required services are unavailable. A confirmed chain match still requires the verifier to check the returned state and evidence against the bundle.
 
 ### Independent verifier endpoints

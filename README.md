@@ -6,6 +6,12 @@ Rubric seals the acceptance criteria for a bounty and locks its GNOT in a Gno.la
 
 ## Verified Onyx testnet transactions
 
+**15 December 2026 · [Timed reviewer panel](https://rubric-protocol-gnoland.vercel.app/v24/proof/e9a499ab4a696b75b8ef3d2fb387c47b)**
+
+The project operator used separate QA accounts for this test. The creator [locked 0.1 test GNOT](https://rpc.onyx.testnets.gno.land/tx?hash=0xa0120f50f47d96fa4165e189be8be9611fcf4c0c92495b18e4c24f267e018942) and [challenged the automated proposal](https://rpc.onyx.testnets.gno.land/tx?hash=0x64ed244aafc962f96f3112e3f26adf8cdb88a210eac196ef032f603838b9cdae). Two of three reviewers committed votes at blocks [1,870,190](https://rpc.onyx.testnets.gno.land/tx?hash=0x8a09973e746efa9ffbae347475e0c9092bdfe755b226422db346d88e7f8b5ab6) and [1,870,192](https://rpc.onyx.testnets.gno.land/tx?hash=0x0074941676b72bf54534f293d7d436036dcd2dc7d8ce21eb91f269f788660caa).
+
+The 12-hour commit window ends at 16:54:58 UTC on 15 December. Only matching **revealed** votes count toward the required two. Open the proof for the current vote counts and select **Verify proof** to check the receipts. Run `npm run verify:onyx -- --panel` from `web/` to compare the certificate directly with Onyx, including the bank transfers once the escrow closes. Both checks are read-only.
+
 **15 December 2026 · [Adena and Gemini payout](https://rubric-protocol-gnoland.vercel.app/v24/proof/a42395a0b7c94dcd8500fcd9613397c6)**
 Two project QA wallets used Adena 1.24.0 on the production website. The creator [locked 0.1 test GNOT](https://rpc.onyx.testnets.gno.land/tx?hash=0x11900a5d3234c7e2f2115d64f6d0ac0c31feebf62c4ca6ffd888bda3c7ad9f5e). A different wallet [submitted the pit exit explanation](https://rpc.onyx.testnets.gno.land/tx?hash=0x46c8f888615f9bbf778a305c2c4e318dd62e986be0a584f43c3f63387d9d1667). Gemini 3.1 Flash Lite approved it. [Block 1,869,834](https://rpc.onyx.testnets.gno.land/tx?hash=0x2eae606376365dfd2aab14fb5716431b21aea9b58ac8bede98d4cf204b33dc2c) includes both transfers, 98,000 ugnot to the worker and 2,000 ugnot to the protocol.
 

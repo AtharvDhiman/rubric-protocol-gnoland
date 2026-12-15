@@ -2,7 +2,9 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { onyxOperations, onyxProofs, type OnyxProof, type OnyxReceipt } from "../lib/onyx-proofs";
-import { onyxV24Realm } from "../lib/onyx-v24";
+import { onyxV24PanelId, onyxV24Realm } from "../lib/onyx-v24";
+import { chainHead, getPanel, getSettings, getTask } from "../lib/server/chain";
+import { confirmReceipts } from "../lib/server/receipts";
 import { parseBundle, transfers, verifyChainReference } from "../lib/proof";
 import { addPackageCreator } from "../lib/server/gno-evidence";
 import { onyxRPC } from "../lib/server/rpc";
@@ -170,7 +172,45 @@ const operations = new Map<number, Check>([
   [1869871, bank(admin, creator, 500000)],
 ]);
 
-if (process.argv.includes("--refresh-workflows")) {
+// Verify the timed run separately from the archive of terminal certificates.
+// The service supplies lookup hints. Reconstruct events directly from Onyx.
+async function verifyTimedPanel() {
+  Object.assign(process.env, { RUBRIC_CHAIN_ID: "onyx-1", RUBRIC_REALM: onyxV24Realm, RUBRIC_RPC: onyxRPC });
+  const id = onyxV24PanelId;
+  const bundle = parseBundle((await get(origin + "/api/v24/proof?id=" + id)).proof);
+  const [task, panel, { feeBps }, head] = await Promise.all([getTask(id), getPanel(id), getSettings(), chainHead()]);
+  assert.ok(bundle && panel && task && task.id === id && task.amount === 100000);
+  assert.equal(panel.quorum, 2);
+  assert.equal(panel.members.length, 3);
+  const hashes = [...new Set(bundle.receipts.map(r => r.hash))];
+  const confirmed = [];
+  for (const hash of hashes) {
+    const events = await confirmReceipts(task, hash, null, null, feeBps, panel);
+    assert.ok(events.length > 0, "No matching event for " + hash);
+    const { payments, time } = await transaction(events[0]);
+    assert.ok(events.every(event => event.time === time && event.height <= head.height));
+    if (events.some(r => r.method === "Seal"))
+      assert.deepEqual(payments, [payment(task.poster, escrow.V24, task.amount)]);
+    confirmed.push(...events);
+    console.log("PASS", events[0].height, events.map(r => r.method).join(" + "), hash);
+  }
+  const checks = verifyChainReference(bundle, {
+    chainId: "onyx-1", realm: onyxV24Realm, block: head.height, task, panel, feeBps, receipts: confirmed,
+  });
+  assert.ok(checks.verified, JSON.stringify(checks));
+  assert.ok(panel.members.filter(m => m.committed).length >= 2);
+  if (task.status === "DISPUTED") {
+    assert.equal(checks.transfersMatch, undefined);
+    console.log("DISPUTED", panel.members.filter(m => m.revealed).length, "revealed. No settlement yet.");
+  } else {
+    assert.equal(checks.transfersMatch, true);
+    console.log(task.status, task.method, transfers(bundle), "ugnot");
+  }
+}
+
+if (process.argv.includes("--panel")) {
+  await verifyTimedPanel();
+} else if (process.argv.includes("--refresh-workflows")) {
   await refreshWorkflows(transaction);
 } else {
   await verifyArchive();

@@ -20,6 +20,7 @@ import {
   realmStatus,
   type RealmState,
   chainTime,
+  getPanel,
   getSettings,
   getStats,
   getTask,
@@ -183,12 +184,13 @@ export async function GET(request: Request) {
       page, cursor: cursor ?? undefined,
     });
     const records = await Promise.all(indexed.tasks.map(expand));
-    const [quorum, workflow, history] = await Promise.all([
+    const [quorum, workflow, panel, history] = await Promise.all([
       detail?.quorumThreshold ? getVerifierQuorum(detail.id) : null,
       detail?.revisionLimit ? getWorkflow(detail.id) : null,
+      detail?.panelSize ? getPanel(detail.id) : null,
       detail ? receipts(scope(), detail.id) : isMine ? receiptsForTasks(scope(), records.map(t => t.id)) : [],
     ]);
-    const events = detail ? history.filter(r => matchesProofEvent(detail, r, workflow, quorum)) : history;
+    const events = detail ? history.filter(r => matchesProofEvent(detail, r, workflow, quorum, panel)) : history;
     const activity = isMine && viewer ? selectTasks(records, new URLSearchParams("view=mine"), viewer, events,
       await reviewActivity(scope(),viewer)).activity : {};
     const head = await chainHead();
@@ -202,6 +204,7 @@ export async function GET(request: Request) {
       funds,
       task: detail ? await expand(detail) : null,
       ...(quorum ? { quorum } : {}),
+      ...(panel ? { panel } : {}),
       ...indexed,
       tasks: records,
       activity,

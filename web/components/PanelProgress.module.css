@@ -1,0 +1,58 @@
+.panel, .feature {
+  display: grid;
+  gap: 14px;
+  border: 1px solid var(--line);
+  border-inline-start: 3px solid var(--lime);
+  border-radius: 7px;
+  background: linear-gradient(112deg, #d5ff380d, transparent 52%), var(--surface, var(--panel));
+  padding: clamp(14px, 2.1vw, 24px);
+  overflow-wrap: anywhere;
+}
+
+.feature, .row, .member {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.feature { margin-block: 16px; padding-block: 14px; }
+.feature:hover { border-color: var(--lime); }
+.feature strong, .panel .label { display: flex; gap: 8px; align-items: center; color: var(--lime); }
+.panel h3 { font: italic 800 clamp(1.75rem, 3vw, 2.3rem)/1 var(--display); text-transform: uppercase; margin-top: 6px; }
+.panel p, .panel small { color: var(--muted); }
+.panel p, .panel summary, .dates { font-size: .9rem; }
+.panel summary { padding: 6px 0; width: fit-content; }
+.member { padding-block: 9px; border-bottom: 1px solid var(--line); }
+.member code { min-width: 0; }
+
+.panel span, .feature span {
+  font: 600 .73rem/1.45 var(--mono);
+  color: var(--muted);
+  letter-spacing: .055em;
+  text-transform: uppercase;
+}
+.clock { display: grid; gap: 4px; }
+.clock strong { font: 700 clamp(1.6rem, 2.6vw, 2.2rem)/1 var(--mono); color: var(--lime); }
+.tallies, .dates {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 12px;
+}
+.tallies { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.tallies > div, .dates > div { display: grid; gap: 4px; }
+.tallies > div { background: var(--panel); padding: 12px; border-top: 2px solid var(--line); }
+.tallies strong { font: 700 1.5rem/1.1 var(--display); }
+
+@media (max-width: 650px) {
+  .tallies { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .tallies > div { padding: 8px; }
+  .tallies > :last-child { grid-column: 1 / -1; }
+  .panel span { font-size: .67rem; }
+}
+
+@media print {
+  .clock, .feature { display: none; }
+  .panel { break-inside: avoid; background: white; }
+}

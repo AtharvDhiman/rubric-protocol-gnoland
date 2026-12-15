@@ -11,7 +11,9 @@ import {
 import { hashRubricHex, hashSubmissionHex, hashVerdictHex, stableStringify } from "./hash";
 import { challengeHash, reviewHoldHash } from "./review";
 import { archivedReviewSchema, verifyArchivedReview } from "./signed-review";
-import { workflowSchema } from "./workflow";
+import { panelSchema, workflowSchema } from "./workflow";
+import { verifyPanelEvidence } from "./panel-proof";
+import { onyxV24Realm } from "./onyx-v24";
 import { quorumSchema, quorumTranscriptSchema, validateAssessment, verifierAssessmentSchema } from "./quorum";
 
 export const proofNoteLimit = 20;
@@ -47,6 +49,8 @@ const bundleSchema = z.object({
     dispute: z.unknown().optional(),
   }),
   receipts: z.array(receiptSchema).max(proofReceiptLimit),
+  panel: panelSchema.optional(),
+  observedAt: z.number().nonnegative().optional(),
   workflow: workflowSchema.optional(),
   quorum: quorumSchema.optional(),
   quorumAssessments: z.array(verifierAssessmentSchema).max(3).optional(),
@@ -129,6 +133,7 @@ const chainReferenceSchema = z.object({
   feeBps: z.number().int().min(0).max(10000),
   task: taskSchema,
   receipts: z.array(receiptSchema.extend({ transfersMatch: z.boolean().optional() })).max(proofReceiptLimit),
+  panel: panelSchema.optional(),
   workflow: workflowSchema.optional(),
   quorum: quorumSchema.optional(),
 });
@@ -141,7 +146,12 @@ export function verifyChainReference(bundle: ProofBundle, reference: unknown) {
     throw new Error("The configured chain or realm differs from this proof.");
   }
   const evidence = verifyBundle({ ...bundle, task: chain.task });
+  const legacyPanel = !bundle.panel && !chain.task.disputeHash && chain.panel?.commitUntil === 0 &&
+    chain.panel.members.every(m => !m.committed && !m.revealed);
+  const panelMatches = Boolean(chain.task.panelSize) === Boolean(chain.panel) &&
+    (legacyPanel || stableStringify(chain.panel) === stableStringify(bundle.panel));
   const stateMatches = chain.feeBps === bundle.feeBps && stableStringify(chain.task) === stableStringify(bundle.task) &&
+    panelMatches &&
     stableStringify(chain.workflow) === stableStringify(bundle.workflow) &&
     stableStringify(chain.quorum && { ...chain.quorum, referable: false }) ===
       stableStringify(bundle.quorum && { ...bundle.quorum, referable: false });
@@ -182,13 +192,21 @@ export function verifyChainReference(bundle: ProofBundle, reference: unknown) {
     if (entry.after) requireEvent("SubmitRevision", entry.after, task.worker);
   }
   for (const vote of chain.quorum?.votes ?? []) requireEvent("CastVerifierVote", vote.evidence, vote.verifier);
+  for (const member of chain.panel?.members ?? []) {
+    if (member.committed) requireEvent("CommitPanelVote", undefined, member.wallet);
+    if (member.revealed) requireEvent("RevealPanelVote", undefined, member.wallet);
+  }
   const receiptsMatch = allMatched && !missingReceipts.length;
   // Only the independently fetched reference can attest to bank transfers.
   // Older references and other deployments support receipt checks alone.
   const settlements = chain.receipts.filter(row => row.task === task.id && row.transfersMatch !== undefined);
-  const transfersMatch = settlements.length ? settlements.every(row => row.transfersMatch) : undefined;
+  const panelPayment = task.method === "panel" && chain.chainId === "onyx-1" && chain.realm === onyxV24Realm;
+  const transfersMatch = panelPayment && !settlements.some(row => row.method === "RecordVerdict" &&
+    row.commitment === task.verdictHash && row.transfersMatch === true) ? false :
+    settlements.length ? settlements.every(row => row.transfersMatch) : undefined;
   const invalidReview = verifyReviewActivity(bundle).some(review => !review.signature);
   const invalidQuorum = !verifyQuorumEvidence(bundle);
+  const invalidPanel = !panelMatches || !verifyPanelEvidence({ ...bundle, panel: chain.panel, task: chain.task });
   return {
     block: chain.block,
     evidence,
@@ -198,7 +216,8 @@ export function verifyChainReference(bundle: ProofBundle, reference: unknown) {
     missingReceipts,
     invalidReview,
     invalidQuorum,
-    verified: stateMatches && receiptsMatch && transfersMatch !== false && !invalidReview && !invalidQuorum &&
+    invalidPanel,
+    verified: stateMatches && receiptsMatch && transfersMatch !== false && !invalidReview && !invalidQuorum && !invalidPanel &&
       evidence.every(check => check.status === "matching" || check.status === "uncommitted"),
   };
 }

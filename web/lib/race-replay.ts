@@ -9,6 +9,8 @@ const stageNames: Record<string, string> = {
   CastVerifierVote: "Independent verifier vote confirmed",
   ProposeVerdict: "Verdict proposed",
   OpenDispute: "Challenge opened",
+  CommitPanelVote: "Reviewer vote committed",
+  RevealPanelVote: "Reviewer vote revealed",
   RecordVerdict: "Verdict confirmed",
   Reclaim: "Expired funds reclaimed",
   CancelBounty: "Bounty canceled and refunded",
@@ -29,5 +31,7 @@ export function replayEvents(bundle: ProofBundle) {
       time: record.time, source: "signed-offchain" as const, receipt: null, signer: record.signer,
     }] : []);
   return [...receipts, ...reviews].sort((a, b) =>
-    a.time - b.time || (a.receipt?.height ?? 0) - (b.receipt?.height ?? 0));
+    a.time - b.time || (a.receipt?.height ?? 0) - (b.receipt?.height ?? 0) ||
+    // The deciding reveal emits both events in a single transaction.
+    Number(a.receipt?.method === "RecordVerdict") - Number(b.receipt?.method === "RecordVerdict"));
 }

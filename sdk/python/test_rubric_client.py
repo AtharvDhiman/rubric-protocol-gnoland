@@ -23,6 +23,35 @@ def local_proof(path="docs/local-challenge-proof.json"):
     return json.loads((ROOT / path).read_text(encoding="utf8"))
 
 
+def panel_fixture(approved=True):
+    """Model a disputed local bounty. All panel data stays in this offline unit test."""
+    record = local_proof()
+    task, rows = record["task"], record["receipts"]
+    ruling = rows.pop()
+    wallets = ["g1" + letter * 38 for letter in "pqr"]
+    cutoff = rows[-1]["time"] // 1000 + 43200
+    members = [{"wallet": wallet, "committed": i < 2, "revealed": i < 2} for i, wallet in enumerate(wallets)]
+    votes = [{"reviewer": account, "approved": approved, "evidence": submission_hash(account)}
+             for account in wallets[:2]]
+    verdict = {"approved": approved, "dispute": task["disputeHash"], "policy": "rubric-panel-v1",
+               "proposal": task["proposedHash"], "quorum": 2, "votes": votes}
+    record["evidence"]["verdict"] = verdict
+    digest = sha256(json.dumps(verdict, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    task.update(method="panel", status="SETTLED" if approved else "REFUNDED", panelSize=3,
+                signer=wallets[1], decidedAt=cutoff + 1, verdictHash=digest)
+    record["panel"] = {"members": members, "status": task["status"], "quorum": 2, "commitUntil": cutoff,
+                       "revealUntil": task["deadline"] + 604800}
+    record["observedAt"] = cutoff + 2
+    for i, vote in enumerate(votes):
+        rows.append(dict(ruling, method="CommitPanelVote", signer=vote["reviewer"], height=59 + i,
+                         time=cutoff * 1000 - 2 + i, hash=str(i + 1) * 64, commitment=str(i + 3) * 64))
+    for i, vote in enumerate(votes):
+        rows.append(dict(ruling, method="RevealPanelVote", signer=vote["reviewer"], height=61 + i,
+                         time=(cutoff + i) * 1000, hash=str(i + 5) * 64, commitment=vote["evidence"]))
+    rows.append(dict(rows[-1], method="RecordVerdict", signer="", commitment=digest))
+    return record
+
+
 def rpc_fixture(record):
     """Serve only public chain fields of a previously recorded validator proof."""
     def read(client, path, params):
@@ -37,7 +66,7 @@ def rpc_fixture(record):
         source = bytes.fromhex(params["data"][2:]).decode()
         realm = record["network"]["realm"]
         responses = {realm + ":config": {"feeBps": record["feeBps"]}}
-        for key in ("task", "quorum", "workflow"):
+        for key in ("task", "quorum", "workflow", "panel"):
             if key in record:
                 responses[realm + ":" + key + "/" + record["task"]["id"]] = record[key]
         data = base64.b64encode(json.dumps(responses[source]).encode()).decode()
@@ -257,6 +286,69 @@ class ProofTest(unittest.TestCase):
             self.assertFalse(verify_chain_state(edited, RPC)["state_matches"])
             del edited["workflow"]
             self.assertFalse(verify_chain_state(edited, RPC)["state_matches"])
+
+    def test_panel_snapshot_and_legacy_unvoted_export(self):
+        record = panel_fixture()
+        panel = record["panel"]
+        record["task"].update(method="", status="DISPUTED", decidedAt=0, signer="", verdictHash="")
+        record["evidence"]["verdict"] = None
+        record["receipts"] = record["receipts"][:6]
+        panel["status"] = "DISPUTED"
+        for member in panel["members"]:
+            member["revealed"] = False
+        with rpc_fixture(record):
+            self.assertTrue(verify_chain_state(dict(record, observedAt=panel["commitUntil"] - .1), RPC)["evidence_matches"])
+            self.assertFalse(verify_chain_state(dict(record, observedAt=True), RPC)["evidence_matches"])
+            edited = deepcopy(record)
+            edited["panel"]["members"][0]["committed"] = False
+            self.assertFalse(verify_chain_state(edited, RPC)["state_matches"])
+            edited = deepcopy(record)
+            edited["panel"]["commitUntil"] += 1
+            self.assertFalse(verify_chain_state(edited, RPC)["state_matches"])
+            legacy = {k: v for k, v in record.items() if k not in ("panel", "observedAt")}
+            legacy["receipts"] = record["receipts"][:4]
+            self.assertFalse(verify_chain_state(legacy, RPC)["state_matches"])
+            for member in panel["members"]:
+                member["committed"] = False
+            self.assertFalse(verify_chain_state(legacy, RPC)["state_matches"])
+            # An earlier, unchallenged proof can omit its unused panel.
+            panel.update(commitUntil=0, status="PROPOSED")
+            record["task"].update(status="PROPOSED", disputeHash="", challenger="")
+            record["evidence"]["dispute"] = None
+            legacy["receipts"].pop()
+            self.assertTrue(verify_chain_state(legacy, RPC)["evidence_matches"])
+            self.assertFalse(verify_chain_state(dict(legacy, panel=None), RPC)["state_matches"])
+
+    def test_panel_commit_reveal_and_atomic_settlement(self):
+        for approved in (True, False):
+            record = panel_fixture(approved)
+            rows = record["receipts"]
+            with self.subTest(approved=approved), rpc_fixture(record):
+                self.assertTrue(verify_chain_state(dict(record, receipts=rows[::-1]), RPC)["evidence_matches"])
+                for i in range(4, len(rows)):
+                    edited = dict(record, receipts=rows[:i] + rows[i + 1:])
+                    self.assertFalse(verify_chain_state(edited, RPC)["evidence_matches"])
+                cutoff = record["panel"]["commitUntil"] * 1000
+                for i, field, value in ((3, "time", rows[3]["time"] + 1000), (4, "height", rows[3]["height"] - 1),
+                                        (4, "signer", rows[5]["signer"]), (5, "commitment", "invalid"),
+                                        (5, "time", cutoff), (6, "time", cutoff - 1),
+                                        (6, "commitment", rows[7]["commitment"]), (8, "hash", "f" * 64)):
+                    edited = deepcopy(record)
+                    edited["receipts"][i][field] = value
+                    with self.subTest(index=i, field=field):
+                        self.assertFalse(verify_chain_state(edited, RPC)["evidence_matches"])
+
+    def test_revoked_panel_member_still_needs_both_receipts(self):
+        record = panel_fixture()
+        member = record["panel"]["members"][2]
+        member.update(committed=True, revealed=True)
+        # The realm retains participation flags even if a revoked vote no longer counts.
+        rows = record["receipts"]
+        rows.append(dict(rows[4], signer=member["wallet"], hash="7" * 64))
+        rows.append(dict(rows[6], signer=member["wallet"], hash="8" * 64))
+        with rpc_fixture(record):
+            self.assertTrue(verify_chain_state(record, RPC)["evidence_matches"])
+            self.assertFalse(verify_chain_state(dict(record, receipts=rows[:-1]), RPC)["evidence_matches"])
 
     def test_challenge_hold_and_quorum_evidence(self):
         for path in ("docs/local-challenge-proof.json", "docs/local-proof-example.json", REVIEW, QUORUM):

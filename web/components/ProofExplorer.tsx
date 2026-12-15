@@ -3,15 +3,17 @@
 import { proofSearchParams, proofSearchValue } from "@/lib/proof-search";
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { onyxV24Realm } from "@/lib/onyx-v24";
+import { onyxV24PanelId, onyxV24Realm } from "@/lib/onyx-v24";
 import { matchOnyxRecords } from "@/lib/onyx-proofs";
 import { OnyxProofs } from "./OnyxProofs";
 import { ArrowUpRight, Copy, Download, ExternalLink, FileCheck2, Printer, RefreshCw, ScanLine, Search } from "lucide-react";
 import { DashboardHeader } from "./DashboardHeader";
 import { RaceReplay } from "./RaceReplay";
+import { PanelProgress } from "./PanelProgress";
 import { ShareQr } from "./ShareQr";
 import { ProofValue } from "./ProofValue";
 import styles from "./ProofReceipt.module.css";
+import panelStyles from "./PanelProgress.module.css";
 import { gnot, parseRubric, type Task } from "@/lib/circuit";
 import {
   parseBundle,
@@ -26,6 +28,7 @@ import {
 } from "@/lib/proof";
 import type { VerdictResult } from "@/lib/verifier";
 import { quorumTranscriptSchema } from "@/lib/quorum";
+import { verifyPanelEvidence } from "@/lib/panel-proof";
 
 const labels = {
   matching: "Matches commitment",
@@ -53,6 +56,10 @@ const states = {
 };
 
 const evidenceSequence: EvidenceField[] = ["rubric", "submission", "proposal", "dispute", "hold", "assessment", "verdict"];
+
+function proofContents(bundle: ProofBundle) {
+  return JSON.stringify({ ...bundle, generatedAt: undefined, observedAt: undefined });
+}
 
 function decisionLabel(method: Task["method"], evidence: unknown) {
   if (method === "human") return "Independent human review";
@@ -83,7 +90,7 @@ export function ProofExplorer({ id, v24 = false, showOnyx = false, initialQuery 
     expired: number;
     reviews: number;
   } | null>(null);
-  const [bundle, setBundle] = useState<ProofBundle | null>(null);
+  const [snapshot, setSnapshot] = useState<{ bundle: ProofBundle; revision: number } | null>(null);
   const [imported, setImported] = useState<{ bundle: ProofBundle; example: boolean } | null>(null);
   const [error, setError] = useState("");
   const [importError, setImportError] = useState("");
@@ -106,7 +113,13 @@ export function ProofExplorer({ id, v24 = false, showOnyx = false, initialQuery 
           if (!proof || proof.task.id !== id) throw new Error("The server returned an unreadable or unrelated proof.");
           if (v24 && (proof.network.chainId !== "onyx-1" || proof.network.realm !== onyxV24Realm))
             throw new Error("This proof does not belong to the Onyx V24 deployment.");
-          setBundle(proof);
+          // Keep verification and replay selection on a clock-only refresh. A
+          // changed record must never inherit the previous verification badge.
+          setSnapshot(previous => ({
+            bundle: proof,
+            revision: previous && proofContents(previous.bundle) === proofContents(proof)
+              ? previous.revision : (previous?.revision ?? 0) + 1,
+          }));
         } else {
           setTasks(data.tasks || []);
           setNext(data.nextCursor || "");
@@ -241,6 +254,11 @@ export function ProofExplorer({ id, v24 = false, showOnyx = false, initialQuery 
           )}
         </form>
       )}
+      {v24 && !id && !cursor && !query &&
+        <Link className={panelStyles.feature} href={"/v24/proof/" + onyxV24PanelId} prefetch={false}>
+          <span>Onyx reviewer panel</span>
+          <strong>View voting proof <ArrowUpRight size={16} aria-hidden /></strong>
+        </Link>}
       {featured && <OnyxProofs key={query} {...featured} />}
       {busy && (
         <p role="status" className="message">
@@ -301,7 +319,12 @@ export function ProofExplorer({ id, v24 = false, showOnyx = false, initialQuery 
           Next records
         </button>
       )}
-      {bundle && <Certificate bundle={bundle} live />}
+      {snapshot && snapshot.bundle.task.id === id && <Certificate key={snapshot.revision} bundle={snapshot.bundle} live
+        refreshing={busy} refreshFailed={Boolean(error)} onRefresh={() => {
+          setBusy(true);
+          setError("");
+          setAttempt(value => value + 1);
+        }} />}
       <section className="panel detail proof-upload" id="verify-bundle" aria-labelledby="bundle-verification-title">
         <div className="proof-upload-heading">
           <span className="strip-icon">
@@ -355,10 +378,13 @@ export function ProofExplorer({ id, v24 = false, showOnyx = false, initialQuery 
   );
 }
 
-export function Certificate({ bundle, live }: { bundle: ProofBundle; live: boolean }) {
+export function Certificate({ bundle, live, onRefresh, refreshing, refreshFailed }: {
+  bundle: ProofBundle; live: boolean; onRefresh?: () => void; refreshing?: boolean; refreshFailed?: boolean;
+}) {
   const checks = verifyBundle(bundle).sort((a, b) => evidenceSequence.indexOf(a.field) - evidenceSequence.indexOf(b.field));
   const activity = verifyReviewActivity(bundle);
   const quorumValid = verifyQuorumEvidence(bundle);
+  const panelValid = verifyPanelEvidence(bundle);
   const { task, evidence, network, receipts, workflow } = bundle;
   const v24 = network.chainId === "onyx-1" && network.realm === onyxV24Realm;
   const prefix = v24 ? "/v24" : "";
@@ -431,6 +457,9 @@ export function Certificate({ bundle, live }: { bundle: ProofBundle; live: boole
           <strong>{gnot(released ? amounts.payout + amounts.refund : task.amount)}</strong>
         </div>
       </div>
+      {bundle.panel && <PanelProgress panel={bundle.panel} task={task} observedAt={bundle.observedAt}
+        live={live} refreshing={refreshing} refreshFailed={refreshFailed} onRefresh={onRefresh} />}
+      {!panelValid && <p className="message fault">Panel receipts are incomplete or inconsistent. Verify this proof against the chain.</p>}
       <details className={styles.identity}>
         <summary>Wallets, bounty ID and realm</summary>
         <div className={styles.values}>
@@ -479,6 +508,7 @@ export function Certificate({ bundle, live }: { bundle: ProofBundle; live: boole
           {chain.missingReceipts.length > 0 && <p>Awaiting confirmed references for {chain.missingReceipts.join(", ")}.</p>}
           {chain.invalidReview && <p>A signed review entry did not verify.</p>}
           {chain.invalidQuorum && <p>The verifier transcript or its vote commitments did not verify.</p>}
+          {chain.invalidPanel && <p>The reviewer panel or its voting records did not verify.</p>}
           {chain.evidence.filter(check => check.status === "missing" || check.status === "mismatch").map(check => (
             <p key={check.field}>{titles[check.field]} · {labels[check.status]}</p>
           ))}
@@ -589,6 +619,9 @@ export function Certificate({ bundle, live }: { bundle: ProofBundle; live: boole
                   {receipt.method} · Block {receipt.height}
                 </strong>
               )}
+              {panelValid && receipt.method === "RecordVerdict" && task.method === "panel" &&
+                receipts.some(row => row.method === "RevealPanelVote" && row.hash === receipt.hash && row.task === task.id) &&
+                <small>The deciding reveal and verdict share this transaction.</small>}
               <ProofValue label="Transaction hash" value={receipt.hash} copyLabel={`Copy ${receipt.method} transaction hash at block ${receipt.height}`} />
             </li>
           ))}

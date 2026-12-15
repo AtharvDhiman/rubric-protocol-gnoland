@@ -40,14 +40,14 @@ export async function auditWorkflow(
   const [task, settings, project] = await Promise.all([getTask(id), getSettings(), projectId && getMilestones(projectId)]);
   assert.ok(task && task.id === id);
   const { amount, method, status } = task;
+  const panel = task.panelSize ? await getPanel(id) : undefined;
+  if (task.panelSize) assert.ok(panel && panel.status === status && panel.members.length === task.panelSize);
   assert.ok(status === "SETTLED" || status === "REFUNDED");
   assert.ok(method === "ai" || method === "human" || method === "panel" || method === "quorum" || method === "cancel");
   if (method === "cancel") {
     assert.equal(status, "REFUNDED");
     assert.ok(!task.worker && !task.submissionHash && !task.verdictHash && !task.signer);
-    if (task.panelSize) {
-      const panel = await getPanel(id);
-      assert.ok(panel && panel.status === status && panel.members.length === task.panelSize);
+    if (panel) {
       assert.ok(panel.members.every(m => !m.committed && !m.revealed));
     }
   }
@@ -72,7 +72,7 @@ export async function auditWorkflow(
     const records = eventRecords({ ResponseBase: { Error: null, Events: events } }, net.realm);
     for (const record of records) {
       const current = { ...record, hash, height, time };
-      if (!matchesProofEvent(task, current, workflow, quorum)) continue;
+      if (!matchesProofEvent(task, current, workflow, quorum, panel)) continue;
       if (record.method === "Seal") {
         if (project) {
           assert.deepEqual(records.filter(r => r.method === "Seal").map(r => [r.task, r.commitment]),
@@ -102,7 +102,7 @@ export async function auditWorkflow(
     assert.ok(receipts.length > start, "No matching V24 event in " + hash);
   }
   const result = verifyChainReference({ ...bundle, receipts: confirmed }, {
-    ...net, block: unique.at(-1)?.height, feeBps, task, receipts: confirmed, workflow, quorum,
+    ...net, block: unique.at(-1)?.height, feeBps, task, receipts: confirmed, workflow, quorum, panel,
   });
   assert.ok(result.verified && result.transfersMatch, id + " " + JSON.stringify(result));
   if (method === "cancel") assert.deepEqual(receipts.map(r => r.method), ["Seal", "CancelBounty"]);

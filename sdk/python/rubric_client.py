@@ -472,10 +472,79 @@ def _evidence_matches(bundle):
     return _sha256(challenge, sorted_keys=True) == task.get("disputeHash")
 
 
+def _panel_matches(bundle, observed):
+    task = bundle["task"]
+    size = task["panelSize"]
+    if (type(size) is not int or not 3 <= size <= 5 or not isinstance(observed, dict)
+            or observed.get("status") != task["status"]
+            or type(observed.get("quorum")) is not int or not size // 2 < observed["quorum"] <= size
+            or type(observed.get("commitUntil")) is not int or type(observed.get("revealUntil")) is not int
+            or not 0 <= observed["commitUntil"] < observed["revealUntil"]
+            or bool(task.get("disputeHash")) != bool(observed["commitUntil"])):
+        return False
+    members = observed.get("members")
+    if not isinstance(members, list) or len(members) != size:
+        return False
+    wallets = set()
+    for member in members:
+        if (not isinstance(member, dict) or not isinstance(member.get("wallet"), str)
+                or member["wallet"] in wallets or type(member.get("committed")) is not bool
+                or type(member.get("revealed")) is not bool or (member["revealed"] and not member["committed"])):
+            return False
+        wallets.add(member["wallet"])
+    # Older exports omitted the panel entirely. Only accept these before a dispute.
+    if "panel" not in bundle:
+        return (task["method"] != "panel" and not observed["commitUntil"]
+                and not any(member["committed"] for member in members))
+    return _sha256(bundle["panel"], sorted_keys=True) == _sha256(observed, sorted_keys=True)
+
+
+def _panel_events(bundle, required):
+    """Panel state exposes participation flags. Only counted reveals have a digest in the verdict."""
+    task = bundle["task"]
+    panel = bundle["panel"]
+    revealed = set()
+    for member in panel["members"]:
+        wallet = _wallet(member["wallet"])
+        if member["committed"]:
+            required.append(("CommitPanelVote", None, wallet))
+        if member["revealed"]:
+            required.append(("RevealPanelVote", None, wallet))
+            revealed.add(wallet)
+    if task["method"] != "panel":
+        if task.get("disputeHash") and task["status"] != "DISPUTED" and task["method"] != "expiry":
+            return None
+        return {}
+    verdict = bundle["evidence"]["verdict"]
+    approved = task["status"] == "SETTLED"
+    if (set(verdict) != {"approved", "policy", "quorum", "proposal", "dispute", "votes"}
+            or task["status"] not in ("SETTLED", "REFUNDED") or verdict["approved"] is not approved
+            or verdict["policy"] != "rubric-panel-v1" or verdict["quorum"] != panel["quorum"]
+            or verdict["proposal"] != task["proposedHash"] or verdict["dispute"] != task["disputeHash"]):
+        return None
+    votes = verdict["votes"]
+    if not isinstance(votes, list) or len(votes) > len(revealed):
+        return None
+    digests = {}
+    supporters = set()
+    for vote in votes:
+        actor = vote["reviewer"]
+        if (set(vote) != {"approved", "evidence", "reviewer"} or actor not in revealed
+                or actor in digests or type(vote["approved"]) is not bool):
+            return None
+        digests[actor] = vote["evidence"]
+        if vote["approved"] is approved:
+            supporters.add(actor)
+    return digests if len(supporters) >= panel["quorum"] and task["signer"] in supporters else None
+
+
 def _receipt_coverage(bundle, height):
     """Bind exported events to the checked state. This does not authenticate transaction hashes."""
     task, receipts = bundle["task"], bundle.get("receipts")
     if not isinstance(receipts, list) or not 1 <= len(receipts) <= 16:
+        return False
+    observed_at = bundle.get("observedAt", 0)
+    if type(observed_at) not in (int, float) or not 0 <= observed_at < math.inf:
         return False
     revisions = bundle.get("workflow", {}).get("revisions", [])
     required = [("Seal", task["rubricHash"], "")]
@@ -488,6 +557,14 @@ def _receipt_coverage(bundle, height):
             required.append(("SubmitRevision", entry["after"], task["worker"]))
     for vote in bundle.get("quorum", {}).get("votes", []):
         required.append(("CastVerifierVote", vote["evidence"], vote["verifier"]))
+    panel, panel_digests, dispute = bundle.get("panel"), {}, None
+    if panel:
+        panel_digests = _panel_events(bundle, required)
+        if panel_digests is None:
+            return False
+        dispute = next((row for row in receipts if row["method"] == "OpenDispute"), None)
+        if task.get("disputeHash") and (not dispute or dispute["time"] // 1000 + 12 * 3600 != panel["commitUntil"]):
+            return False
     if task["holdHash"]:
         # The hold signer may differ from the subsequent reviewer.
         required.append(("RecordHold", task["holdHash"], None))
@@ -500,9 +577,10 @@ def _receipt_coverage(bundle, height):
     if task["method"] in ("expiry", "cancel"):
         required.append(("Reclaim" if task["method"] == "expiry" else "CancelBounty", "", ""))
 
-    # The threshold vote and proposal can share one transaction. Repeated
-    # revision reasons still require a distinct transaction for each request.
+    # A deciding reveal and settlement share a transaction, as can a threshold
+    # verifier vote and proposal. Repeated revision reasons need distinct events.
     seen, blocks = set(), {}
+    final_reveal = verdict_tx = None
     for row in receipts:
         tx, method, signer = row["hash"], row["method"], row["signer"]
         block = (row["height"], row["time"])
@@ -512,14 +590,31 @@ def _receipt_coverage(bundle, height):
                 or blocks.setdefault(tx, block) != block or (tx, method) in seen):
             return False
         seen.add((tx, method))
+        commitment = row["commitment"]
         if method == "RecordHold":
             _wallet(signer)
             signer = None
-        event = (method, row["commitment"], signer)
+        elif method in ("CommitPanelVote", "RevealPanelVote"):
+            if (not panel or not dispute or row["height"] < dispute["height"] or row["time"] < dispute["time"]
+                    or not re.fullmatch(r"[a-f0-9]{64}", commitment)):
+                return False
+            if method == "RevealPanelVote":
+                if not panel["commitUntil"] <= row["time"] // 1000 < panel["revealUntil"]:
+                    return False
+                if signer in panel_digests and panel_digests[signer] != commitment:
+                    return False
+                if signer == task["signer"]:
+                    final_reveal = tx
+            elif row["time"] // 1000 >= panel["commitUntil"]:
+                return False
+            commitment = None
+        elif method == "RecordVerdict":
+            verdict_tx = tx
+        event = (method, commitment, signer)
         if event not in required:
             return False
         required.remove(event)
-    return not required
+    return not required and (task["method"] != "panel" or final_reveal is not None and final_reveal == verdict_tx)
 
 
 def verify_chain_state(bundle: dict[str, Any], trusted_rpc: str, *, trusted_realm: str | None = None) -> ChainChecks:
@@ -571,6 +666,11 @@ def verify_chain_state(bundle: dict[str, Any], trusted_rpc: str, *, trusted_real
         expected, observed = bundle.get("workflow"), render("workflow/" + bounty)
         matches = (isinstance(expected, dict) and isinstance(observed, dict)
                    and _sha256(expected, sorted_keys=True) == _sha256(observed, sorted_keys=True))
+    if matches and current.get("panelSize"):
+        # observedAt is a snapshot of chain time, not part of the panel state.
+        matches = _panel_matches(bundle, render("panel/" + bounty))
+    elif "panel" in bundle or task.get("method") == "panel":
+        matches = False
     if matches and (current.get("quorumThreshold") or "quorum" in bundle):
         expected, observed = bundle.get("quorum"), render("quorum/" + bounty)
         # 'referable' can change as time passes, independently of votes.

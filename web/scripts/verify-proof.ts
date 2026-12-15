@@ -1,4 +1,5 @@
 import { readFile, stat } from "node:fs/promises";
+import { verifyPanelEvidence } from "../lib/panel-proof";
 import { parseBundle, verifyBundle, verifyQuorumEvidence, verifyReviewActivity } from "../lib/proof";
 
 async function main() {
@@ -11,6 +12,8 @@ async function main() {
   console.table(results);
   const trail = verifyReviewActivity(bundle);
   const quorum = verifyQuorumEvidence(bundle);
+  const panel = verifyPanelEvidence(bundle);
+  if (bundle.panel) console.log(panel ? "Consistent panel history." : "Panel history does not verify.");
   if (bundle.task.quorumThreshold) console.log(quorum ? "Matching quorum commitments." : "Quorum commitments do not verify.");
   if (trail.length) {
     console.table(
@@ -26,7 +29,7 @@ async function main() {
   );
   if (
     results.some((item) => item.status === "mismatch" || item.status === "missing") ||
-    trail.some((item) => !item.signature) || !quorum
+    trail.some((item) => !item.signature) || !quorum || !panel
   )
     process.exitCode = 2;
 }

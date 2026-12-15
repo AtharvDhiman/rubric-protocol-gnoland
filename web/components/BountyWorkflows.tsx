@@ -83,7 +83,7 @@ export function BountyWorkflows({ initialId }: { initialId: string }) {
     setNotice(`Review ${method} on ${state.network.chainId} in Adena.`);
     const tx = await callRealm(state.network, address, method, [task.id, ...args]);
     setNotice(`Transaction ${tx} sent. Check the updated bounty state before signing again.`);
-    if (method === "SubmitRevision" || method === "RevealPanelVote") {
+    if (method === "SubmitRevision" || method === "CommitPanelVote" || method === "RevealPanelVote") {
       try {
         await publishCircuit(circuitApi, method === "SubmitRevision"
           ? { action: "submission", id: task.id, value: evidence, tx }

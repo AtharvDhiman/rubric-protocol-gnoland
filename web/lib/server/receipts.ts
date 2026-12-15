@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
 import { addressPattern, hashPattern, idPattern, type Receipt, type Task } from "../circuit";
-import { blockHeight, getTask, getVerifierQuorum, getWorkflow, network, rpcRead, scope } from "./chain";
+import { blockHeight, getPanel, getTask, getVerifierQuorum, getWorkflow, network, rpcRead, scope } from "./chain";
 import { projectTask } from "./task-index";
 import { receiptFloor } from "./realm-context";
 import { matchSettlement, type ChainEvent } from "./settlement";
-import { checkpoint, monitorState, putReceipt } from "./storage";
-import type { Workflow } from "../workflow";
+import { checkpoint, monitorState, putReceipt, receipts } from "./storage";
+import type { Panel, Workflow } from "../workflow";
 import type { VerifierQuorum } from "../quorum";
 
 type Result = { ResponseBase?: { Error: unknown; Events?: ChainEvent[] | null } };
@@ -19,15 +19,20 @@ export function eventRecords(result: Result, realm: string) {
       e["@type"] !== "/tm.Event" ||
       e.pkg_path !== realm ||
       !e.type || !e.attrs ||
-      !["Seal", "SubmitWork", "RequestRevision", "SubmitRevision", "CastVerifierVote", "RecordHold", "ProposeVerdict", "OpenDispute", "RecordVerdict", "Reclaim", "CancelBounty"].includes(e.type)
+      !["Seal", "SubmitWork", "RequestRevision", "SubmitRevision", "CastVerifierVote", "RecordHold", "ProposeVerdict",
+        "OpenDispute", "CommitPanelVote", "RevealPanelVote", "RecordVerdict", "Reclaim", "CancelBounty"].includes(e.type)
     )
       return [];
     const attrs = Object.fromEntries(e.attrs.map(({ key, value }) => [key, value]));
-    const commitment = e.type === "RequestRevision" ? attrs.reason : attrs.rubric ?? attrs.submission ?? attrs.reason ?? attrs.reasoning ?? "";
+    const commitment = e.type === "CommitPanelVote" ? attrs.commitment
+      : e.type === "RevealPanelVote" ? attrs.evidence
+      : e.type === "RequestRevision" ? attrs.reason
+      : attrs.rubric ?? attrs.submission ?? attrs.reason ?? attrs.reasoning ?? "";
     if (
       !idPattern.test(attrs.id) ||
       (!["Reclaim", "CancelBounty"].includes(e.type) && !hashPattern.test(commitment)) ||
-      (["RecordHold", "ProposeVerdict", "OpenDispute", "RequestRevision", "SubmitRevision", "CastVerifierVote"].includes(e.type) && !addressPattern.test(attrs.signer))
+      (["RecordHold", "ProposeVerdict", "OpenDispute", "RequestRevision", "SubmitRevision", "CastVerifierVote",
+        "CommitPanelVote", "RevealPanelVote"].includes(e.type) && !addressPattern.test(attrs.signer))
     )
       return [];
     return [{ task: attrs.id, method: e.type, signer: attrs.signer ?? "", commitment }];
@@ -64,7 +69,15 @@ export function matchesEvent(t: Task, r: Receipt) {
   }
 }
 
-export function matchesProofEvent(t: Task, r: Receipt, workflow?: Workflow | null, quorum?: VerifierQuorum | null) {
+export function matchesProofEvent(t: Task, r: Receipt, workflow?: Workflow | null, quorum?: VerifierQuorum | null, panel?: Panel | null) {
+  if (r.method === "CommitPanelVote" || r.method === "RevealPanelVote") {
+    // The realm publishes participation flags here. The digest itself is
+    // authenticated when confirmReceipts re-reads the successful transaction.
+    if (r.task !== t.id || !panel || panel.status !== t.status || t.panelSize !== panel.members.length ||
+        !addressPattern.test(r.signer) || !hashPattern.test(r.commitment)) return false;
+    const member = panel.members.find(m => m.wallet === r.signer);
+    return Boolean(member?.committed && (r.method === "CommitPanelVote" || member.revealed));
+  }
   if (r.method === "CastVerifierVote")
     return r.task === t.id && Boolean(quorum?.votes.some(vote => vote.verifier === r.signer && vote.evidence === r.commitment));
   if (r.task !== t.id || !workflow?.revisions.length) return matchesEvent(t, r);
@@ -108,23 +121,57 @@ async function atHeight(height: number, check?: SettlementCheck) {
   return blockRecords(height, data.results.deliver_tx ?? [], check);
 }
 
-// Wallet hashes serve only as lookup hints. Trust successful events from the configured realm.
-export async function confirmReceipts(task: Task, hash: string, workflow?: Workflow | null, quorum?: VerifierQuorum | null, feeBps?: number) {
+async function transactionBlock(hash: string, check?: SettlementCheck) {
   if (!hashPattern.test(hash)) return [];
   const tx = await rpcRead<{ height: string }>("tx?hash=0x" + hash);
   const height = Number(tx.height);
   if (!Number.isSafeInteger(height) || height < (receiptFloor() ?? 1)) return [];
-  const records = await atHeight(height, feeBps === undefined ? undefined : { task, feeBps });
-  return records.filter((r) => r.hash === hash && matchesProofEvent(task, r, workflow, quorum));
+  return atHeight(height, check);
+}
+
+// Wallet hashes serve only as lookup hints. Trust successful events from the configured realm.
+export async function confirmReceipts(task: Task, hash: string, workflow?: Workflow | null, quorum?: VerifierQuorum | null,
+  feeBps?: number, panel?: Panel | null) {
+  const records = await transactionBlock(hash, feeBps === undefined ? undefined : { task, feeBps });
+  return records.filter(r => r.hash === hash && matchesProofEvent(task, r, workflow, quorum, panel));
+}
+
+// A client may report only the transaction that reached quorum. Reuse its
+// block and check a short range for earlier reveals without moving the indexer.
+async function recoverPanelReveals(key: string, task: Task, panel: Panel, block: Receipt[], final: Receipt) {
+  const missing = new Set(panel.members.filter(m => m.committed && m.revealed).map(m => m.wallet));
+  for (const row of await receipts(key, task.id))
+    if (row.method === "RevealPanelVote" && matchesProofEvent(task, row, null, null, panel)) missing.delete(row.signer);
+  const floor = Math.max(receiptFloor() ?? 1, final.height - 8);
+  const deadline = Date.now() + 12_000;
+  for (let height = final.height; missing.size && height >= floor && Date.now() < deadline; height--) {
+    const rows = height === final.height ? block.slice(0, block.indexOf(final)) : await atHeight(height);
+    for (const row of rows) {
+      if (row.method !== "RevealPanelVote" || !missing.has(row.signer) ||
+          !matchesProofEvent(task, row, null, null, panel)) continue;
+      await putReceipt(key, row);
+      missing.delete(row.signer);
+    }
+  }
 }
 
 export async function capture(task: Task, hash: string, workflow?: Workflow | null) {
-  const plan = workflow === undefined && (task.revisionLimit ?? 0) > 0 ? await getWorkflow(task.id) : workflow;
-  const quorum = task.quorumThreshold ? await getVerifierQuorum(task.id) : null;
-  const matching = await confirmReceipts(task, hash, plan, quorum);
+  const [plan, quorum, panel] = await Promise.all([
+    workflow === undefined && (task.revisionLimit ?? 0) > 0 ? getWorkflow(task.id) : workflow,
+    task.quorumThreshold ? getVerifierQuorum(task.id) : null,
+    task.panelSize ? getPanel(task.id) : null,
+  ]);
+  const block = await transactionBlock(hash);
+  const matching = block.filter(r => r.hash === hash && matchesProofEvent(task, r, plan, quorum, panel));
   const key = scope();
   await Promise.all(matching.map((r) => putReceipt(key, r)));
   if (matching.length) await projectTask(task, key);
+  if (panel && task.method === "panel" && matching.some(r => r.method === "RecordVerdict")) {
+    const final = matching.find(r => r.method === "RevealPanelVote" && r.signer === task.signer);
+    // A pruned or unavailable prior block must not invalidate the confirmed
+    // settlement. The normal indexer or a later explicit receipt can fill it in.
+    if (final) await recoverPanelReveals(key, task, panel, block, final).catch(() => undefined);
+  }
   return matching.length > 0;
 }
 
