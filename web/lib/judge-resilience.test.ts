@@ -4,6 +4,7 @@ import {
   DEFAULT_QUOTA_MAX_WAIT_MS,
   backoffMs,
   classifyError,
+  fitJudgeBudget,
   fallbackModelFromEnv,
   resilienceConfigFromEnv,
   retryHintMs,
@@ -364,8 +365,23 @@ describe("configuration from the environment", () => {
     expect(cfg.attemptsPerRoute).toBe(3);
   });
 
-  it("the default budget leaves room inside the verify route's 300 s cap", () => {
-    expect(DEFAULT_BUDGET_MS).toBeLessThanOrEqual(240_000);
+  it("leaves time for settlement in a 120s route even after two Gemini timeouts", () => {
+    const config = fitJudgeBudget(resilienceConfigFromEnv({}, 45_000), true, Infinity);
+    expect(config.budgetMs).toBe(65_000);
+    expect(config.attemptTimeoutMs * 2 + config.baseBackoffMs).toBeLessThan(config.budgetMs);
+  });
+
+  it.each([25_000, 39_000, 10_000])("fits the first retry into %i ms of remaining request time", remaining => {
+    const result = fitJudgeBudget(CONFIG, true, remaining);
+    expect(result.budgetMs).toBe(remaining);
+    expect(result.attemptTimeoutMs * 2 + result.baseBackoffMs).toBeLessThan(remaining);
+    expect(fitJudgeBudget({ ...CONFIG, attemptTimeoutMs: 500 }, true, remaining).attemptTimeoutMs).toBe(500);
+  });
+
+  it("respects the SDK timeout for other providers and classifies HTTP timeouts", () => {
+    expect(fitJudgeBudget(CONFIG, false, 65_000).attemptTimeoutMs).toBe(45_000);
+    expect(classifyError({ status: 408 }).cause).toBe("timeout");
+    expect(classifyError({ status: 504 }).cause).toBe("timeout");
   });
 
   it("takes valid overrides", () => {

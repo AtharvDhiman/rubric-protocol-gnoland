@@ -21,6 +21,7 @@ import {
   type Settlement,
 } from "./storage";
 import { recordProviderTelemetry } from "./storage-ops";
+import { judgeCutoff } from "../judge-resilience";
 import { capture } from "./receipts";
 import { verifierResources } from "./realm-context";
 import { dailyLimit, hashPattern, idPattern, legacyPanelCommitSeconds, matchesRubric, matchesSubmission, parseRubric, parseSubmission,
@@ -45,7 +46,7 @@ export function operator(request: Request) {
   return authorized(request, process.env.RUBRIC_OPERATOR_TOKEN);
 }
 
-export async function verify(id: string) {
+export async function verify(id: string, judgeDeadlineMs = judgeCutoff()) {
   if (!idPattern.test(id)) return "Invalid bounty identifier.";
   const key = scope();
   const initial = await getTask(id);
@@ -65,7 +66,7 @@ export async function verify(id: string) {
     }
     const timer = setInterval(() => { void renew().catch(() => undefined); }, 30_000);
     try {
-      const result = await evaluate(id, key, renew, job.tries);
+      const result = await evaluate(id, key, renew, job.tries, judgeDeadlineMs);
       const attempt = await judgeAttempt(key, id);
       if (attempt?.retry_at === 8_640_000_000_000_000) {
         await job.finish("completed", result);
@@ -142,7 +143,7 @@ async function validatePending(key: string, task: Task, rubric: Rubric, submissi
   return pending;
 }
 
-async function evaluate(id: string, key: string, renew: () => Promise<boolean>, tries: number) {
+async function evaluate(id: string, key: string, renew: () => Promise<boolean>, tries: number, judgeDeadlineMs: number) {
     const task = await getTask(id);
     if (task && task.id !== id) throw new Error("RPC returned a different bounty.");
     const attempt = await judgeAttempt(key, id);
@@ -201,6 +202,11 @@ async function evaluate(id: string, key: string, renew: () => Promise<boolean>, 
       decision = saved;
     } else {
       const needsModel = semantic && !referral;
+      if (needsModel && Date.now() >= judgeDeadlineMs) {
+        const note = "The model time limit was reached before evaluation. Verification will retry.";
+        await saveAttempt(key, id, note, Date.now() + 60_000);
+        return note;
+      }
       if (needsModel && (!judgeConfigured() || !(await consumeDailyQuota(verifierResources(key), dailyLimit)))) {
         const note = "The verifier is unavailable. The submission remains in escrow.";
         await saveAttempt(key, id, note, Date.now() + 900_000);
@@ -210,7 +216,7 @@ async function evaluate(id: string, key: string, renew: () => Promise<boolean>, 
       const result = await runVerification(
         rubric,
         { content: submission, workerAddress: task.worker },
-        { secondaryModel: judgeProvider() === "gemini" ? process.env.GEMINI_REVIEW_MODEL : undefined,
+        { judgeDeadlineMs, secondaryModel: judgeProvider() === "gemini" ? process.env.GEMINI_REVIEW_MODEL : undefined,
           reserveSecondary: () => consumeDailyQuota(verifierResources(key), dailyLimit) },
       ).catch(async error => {
         await completeVerificationRun(key, runId, {

@@ -16,6 +16,8 @@ const reply = (data: unknown, status = 200) =>
   Response.json(data, { status, headers: { "Cache-Control": "private, no-store" } });
 
 export async function POST(request: Request) {
+  // The private review UI waits 30 seconds, including authentication and transport.
+  const judgeDeadlineMs = Date.now() + 25_000;
   const invalid = sessionMutationError(request);
   if (invalid) return reply({ error: "Use a same-origin JSON request." }, invalid);
   if (throttle(request, "private-audit", 4)) return reply({ error: "Audit requests are rate limited." }, 429);
@@ -42,7 +44,7 @@ export async function POST(request: Request) {
       await consumeDailyQuota(quota + ":private-audit", 2) && await consumeDailyQuota(quota, dailyLimit);
     if (!canRun) return reply({ error: "The free review quota is used. Browser-local checks remain available." }, 429);
     const outcome = await runVerdict({ title: rubric.title, clauses: criteria.map(item => item.clause) },
-      { content: submission, workerAddress: "" }, { provider: "gemini", requireGrounding: true });
+      { content: submission, workerAddress: "" }, { provider: "gemini", requireGrounding: true, judgeDeadlineMs });
     if (outcome.holdKind === "operational") return reply({ error: "Gemini could not finish. Use the browser-local checks." }, 503);
     return reply({ model: outcome.model, criteria: outcome.clauses.map(clause => ({
       ...clause, index: criteria[clause.index]?.index ?? clause.index,

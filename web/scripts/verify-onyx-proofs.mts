@@ -207,10 +207,13 @@ async function verifyTimedPanel(v25: boolean) {
   assert.ok(bundle && panel && task && task.id === id && task.amount === 100000);
   assert.equal(panel.quorum, 2);
   assert.equal(panel.members.length, 3);
-  if (v25) {
-    assert.equal(panel.commitSeconds, 300);
+  if (v25) assert.equal(panel.commitSeconds, 300);
+  if (v25 || process.argv.includes("--require-settled") || task.status === "SETTLED") {
     assert.equal(task.status, "SETTLED");
+    assert.equal(task.method, "panel");
+    assert.equal(panel.members.filter(member => member.revealed).length, 2);
     assert.equal(bundle.receipts.length, 9);
+    assert.equal(new Set(bundle.receipts.map(receipt => receipt.hash)).size, 8);
   }
   const hashes = [...new Set(bundle.receipts.map(r => r.hash))];
   const confirmed = [];
@@ -221,9 +224,14 @@ async function verifyTimedPanel(v25: boolean) {
     assert.ok(events.every(event => event.time === time && event.height <= head.height));
     if (events.some(r => r.method === "Seal"))
       assert.deepEqual(payments, [payment(task.poster, bank, task.amount)]);
-    if (v25 && events.some(r => r.method === "RecordVerdict")) {
+    if (task.status === "SETTLED" && events.some(r => r.method === "RecordVerdict")) {
+      assert.ok(events.some(r => r.method === "RevealPanelVote"), "Payout must be in the deciding reveal");
+      // The archived V25 payout predates the change of operators.
+      const recipient = v25 ? "g18dn9ycx5jkexv578uk0hasnnm592f0hdgql5ga" : admin;
       assert.deepEqual(payments, [payment(bank, task.worker, 98000),
-        payment(bank, "g18dn9ycx5jkexv578uk0hasnnm592f0hdgql5ga", 2000)]);
+        payment(bank, recipient, 2000)]);
+    } else if (events.some(r => r.method === "RevealPanelVote")) {
+      assert.deepEqual(payments, [], "A non-deciding reveal cannot release funds");
     }
     confirmed.push(...events);
     console.log("PASS", events[0].height, events.map(r => r.method).join(" + "), hash);

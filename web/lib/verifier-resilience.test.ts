@@ -290,6 +290,28 @@ describe("the fallback from the environment", () => {
 });
 
 describe("the time budget", () => {
+  it("does not spend quota or produce a decision after the caller deadline", async () => {
+    const { ask, calls } = judge({ [PRIMARY]: [ruling()] });
+    const result = await runVerdict(RUBRIC, SUB, {
+      provider: "gemini", model: PRIMARY, ask, now: () => 1000, judgeDeadlineMs: 999,
+    });
+    expect(calls).toEqual([]);
+    expect(result.holdKind).toBe("operational");
+    expect(result.approved).toBe(false);
+  });
+
+  it("cannot start a secondary model after the overall deadline or approve without it", async () => {
+    let time = 1_000;
+    const { ask, calls } = judge({ [PRIMARY]: [ruling({ confidence: 78 })], [FALLBACK]: [ruling()] });
+    const result = await runVerdict(RUBRIC, SUB, {
+      provider: "gemini", model: PRIMARY, secondaryModel: FALLBACK, threshold: 70, ask, now: () => time,
+      judgeDeadlineMs: 2_000, reserveSecondary: async () => { time = 2_001; return true; },
+    });
+    expect(calls).toEqual([PRIMARY]);
+    expect(result.outcome).toBe("needs_manual_review");
+    expect(result.approved).toBe(false);
+  });
+
   it("stops, and holds as operational, rather than running past its allowance", async () => {
     let t = 0;
     const slow: NonNullable<RunVerdictOptions["ask"]> = async () => {

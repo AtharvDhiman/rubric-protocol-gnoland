@@ -85,6 +85,8 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  // This wallet request has a 45-second limit including the lease and evidence reads.
+  const judgeDeadlineMs = Date.now() + 39_000;
   const denied = sessionMutationError(request) ?? mutationError(request);
   if (denied) return reply({ error: "Use a same-origin JSON request." }, denied);
   if (throttle(request, "verifiers-write", 20)) return reply({ error: "Verifier actions are rate limited." }, 429);
@@ -197,7 +199,9 @@ export async function POST(request: Request) {
       if (!ok) return reply({ error: "Free-tier model quota exhausted. Prepare vote locally with verifier-runner.ts." }, 429);
     }
 
-    const result = await runVerification(rubric, { content: submission, workerAddress: task.worker }, { provider: data.provider });
+    const result = await runVerification(rubric, { content: submission, workerAddress: task.worker }, {
+      provider: data.provider, judgeDeadlineMs,
+    });
     if (result.outcome === "needs_manual_review" || result.confidence < 70) {
       return reply({
         error: result.heldReason || "Verification could not produce a decisive high-confidence verdict. Refer or leave for independent review.",

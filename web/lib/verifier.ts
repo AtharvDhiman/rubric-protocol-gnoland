@@ -30,6 +30,7 @@ import * as z from "zod/v4";
 const DEFAULT_CONFIDENCE_THRESHOLD = 70;
 import {
   fallbackModelFromEnv,
+  fitJudgeBudget,
   resilienceConfigFromEnv,
   runWithFallback,
   type FailureCause,
@@ -435,6 +436,8 @@ export interface RunVerdictOptions {
   deterministicName?: string;
   secondaryModel?: string;
   reserveSecondary?: () => Promise<boolean>;
+  /** Absolute finish time for model requests, including optional corroboration. */
+  judgeDeadlineMs?: number;
   threshold?: number;
   model?: string;
   provider?: JudgeProvider;
@@ -471,9 +474,11 @@ async function askAnthropic(
   userMessage: string,
   model: string,
   systemPrompt: string,
+  timeout: number,
+  signal: AbortSignal,
   client?: Anthropic
 ): Promise<JudgeResponse> {
-  const anthropic = client ?? new Anthropic({ timeout: JUDGE_TIMEOUT_MS, maxRetries: 0 });
+  const anthropic = client ?? new Anthropic({ timeout, maxRetries: 0 });
   const response = await anthropic.messages.parse({
     model,
     max_tokens: 8000,
@@ -484,7 +489,7 @@ async function askAnthropic(
       format: zodOutputFormat(JudgePayloadSchema),
       effort: "high",
     },
-  }, { timeout: JUDGE_TIMEOUT_MS, maxRetries: 0 });
+  }, { timeout, signal, maxRetries: 0 });
 
   // A safety refusal is a legitimate signal, not a crash.
   if (response.stop_reason === "refusal") return { kind: "refused" };
@@ -504,12 +509,12 @@ export const JUDGE_TIMEOUT_MS = Number.isSafeInteger(configuredTimeout) && confi
   ? Math.min(configuredTimeout, 60_000) : 45_000;
 
 /** Reject if `promise` has not settled within `ms`. */
-export function withDeadline<T>(promise: Promise<T>, ms: number): Promise<T> {
+export function withDeadline<T>(promise: Promise<T>, ms: number, controller?: AbortController): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(
-      () => reject(new Error(`The judge did not respond within ${ms}ms.`)),
-      ms
-    );
+    const timer = setTimeout(() => {
+      reject(new Error(`The judge did not respond within ${ms}ms.`));
+      controller?.abort();
+    }, ms);
     promise.then(
       (value) => {
         clearTimeout(timer);
@@ -530,18 +535,17 @@ export function withDeadline<T>(promise: Promise<T>, ms: number): Promise<T> {
 async function askGemini(
   userMessage: string,
   model: string,
-  systemPrompt: string
+  systemPrompt: string,
+  timeout: number,
+  abortSignal: AbortSignal
 ): Promise<JudgeResponse> {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) throw new Error("GEMINI_API_KEY is not set.");
-  // The SDK's default retry policy is 5 attempts with exponential backoff and a
-  // 60s ceiling on 429. That turns "out of quota" into a two-minute hang. This
-  // module already implements its own single retry with an explicit hold on
-  // failure, so the SDK is told to attempt once and give up.
+  // Only the outer judge loop schedules retries and accounts for their cost.
   const genai = new GoogleGenAI({
     apiKey,
     httpOptions: {
-      timeout: JUDGE_TIMEOUT_MS,
+      timeout,
       retryOptions: { attempts: 1 },
     },
   });
@@ -560,18 +564,16 @@ async function askGemini(
   // verdict failed to parse and every task was held. The guards caught it and
   // nothing was ever wrongly approved, but the judge did not work at all. This
   // endpoint actually binds the schema.
-  const response = await withDeadline(
-    genai.models.generateContent({
-      model,
-      contents: userMessage,
-      config: {
-        systemInstruction: systemPrompt,
-        responseMimeType: "application/json",
-        responseJsonSchema: schema,
-      },
-    }),
-    JUDGE_TIMEOUT_MS
-  );
+  const response = await genai.models.generateContent({
+    model,
+    contents: userMessage,
+    config: {
+      abortSignal,
+      systemInstruction: systemPrompt,
+      responseMimeType: "application/json",
+      responseJsonSchema: schema,
+    },
+  });
 
   if (geminiRefused(response)) return { kind: "refused" };
   const text = response.text;
@@ -719,12 +721,14 @@ export async function runVerdict(
       kind
     );
 
-  const systemPrompt = SYSTEM_PROMPT;
-  const defaultAsk = (p: JudgeProvider, m: string, message: string) =>
-    p === "gemini"
-      ? askGemini(message, m, systemPrompt)
-      : askAnthropic(message, m, systemPrompt, options.client);
-  const ask = options.ask ?? defaultAsk;
+  const now = options.now ?? Date.now;
+  const started = now();
+  const policy = fitJudgeBudget(
+    { ...resilienceConfigFromEnv(process.env, JUDGE_TIMEOUT_MS), ...options.resilience },
+    provider === "gemini",
+    (options.judgeDeadlineMs ?? Infinity) - started,
+  );
+  const timeLeft = () => started + policy.budgetMs - now();
 
   /** One (provider, model) the judge can be asked on. */
   const makeRoute = (p: JudgeProvider, m: string): JudgeRoute<JudgePayload> => ({
@@ -732,7 +736,13 @@ export async function runVerdict(
     ask: async (): Promise<RouteResponse<JudgePayload>> => {
       let response: JudgeResponse;
       try {
-        response = await withDeadline(ask(p, m, userMessage), options.resilience?.attemptTimeoutMs ?? JUDGE_TIMEOUT_MS);
+        const timeout = Math.min(policy.attemptTimeoutMs, timeLeft());
+        if (timeout <= 0) throw new Error("Judge deadline expired.");
+        const controller = new AbortController();
+        const request = options.ask ? options.ask(p, m, userMessage) :
+          p === "gemini" ? askGemini(userMessage, m, SYSTEM_PROMPT, timeout, controller.signal)
+            : askAnthropic(userMessage, m, SYSTEM_PROMPT, timeout, controller.signal, options.client);
+        response = await withDeadline(request, timeout, controller);
       } catch (error) {
         // Log for the operator; never surface an SDK error object to a user.
         console.error(`[verifier] ${p}:${m} request failed`);
@@ -765,10 +775,10 @@ export async function runVerdict(
 
   const result = await runWithFallback(
     routes,
-    { ...resilienceConfigFromEnv(process.env, JUDGE_TIMEOUT_MS), ...options.resilience },
+    policy,
     {
       sleep: options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
-      now: options.now ?? Date.now,
+      now,
       random: options.random ?? Math.random,
       onEvent: (message) => console.warn(`[verifier] ${message}`),
     }
@@ -815,7 +825,7 @@ export async function runVerdict(
   const resultWithMetadata = finalize(payload,decision.outcome,decision.heldReason,answeredBy,rubric);
   if (options.secondaryModel && options.secondaryModel !== answeredBy && decision.outcome !== "needs_manual_review" &&
       (payload.confidence < threshold+15 || decision.outcome === "rejected")) {
-    const reserved = options.reserveSecondary ? await options.reserveSecondary() : true;
+    const reserved = timeLeft() > 0 && (!options.reserveSecondary || await options.reserveSecondary());
     const second = reserved ? await makeRoute(provider,options.secondaryModel).ask().catch(() => null) : null;
     if (!second || second.kind !== "ok" ||
       applyVerdictGuards(second.value,rubric.clauses.length,threshold).outcome !== decision.outcome ||

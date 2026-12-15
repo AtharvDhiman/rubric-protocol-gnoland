@@ -131,6 +131,7 @@ describe("Authenticated Onyx recovery", () => {
       v24: { indexed: false, results: [{ id, result: "Checked " + secondary }] },
     });
     expect(calls).toEqual(["start " + primary, "end " + primary, "start " + secondary, "end " + secondary]);
+    expect(vi.mocked(verify).mock.calls.map(call => call[1])).toEqual([now + 75_000, now + 75_000]);
     expect(scope()).toBe(primary);
   });
 

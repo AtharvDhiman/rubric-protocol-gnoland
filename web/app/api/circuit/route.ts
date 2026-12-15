@@ -54,6 +54,7 @@ import {
   saveEvidence,
 } from "@/lib/server/storage";
 import { operator, verify } from "@/lib/server/verify";
+import { judgeCutoff } from "@/lib/judge-resilience";
 import { runMonitor } from "@/lib/server/monitor";
 import { quorumHoldReason } from "@/lib/quorum";
 import { verifierConfigured } from "@/lib/server/gnokey";
@@ -245,6 +246,7 @@ const command = z.object({
 });
 
 export async function POST(request: Request) {
+  const judgeDeadlineMs = judgeCutoff();
   if (network().chainId === "gnoland-1") return error("Mainnet is in read-only mode.", 403);
   const policy = mutationError(request);
   if (policy) return error("Use an authorized JSON request.",policy);
@@ -259,7 +261,7 @@ export async function POST(request: Request) {
   if (action !== "monitor" && !id) return error("A task ID is required.", 400);
   try {
     if (action === "monitor") return reply(await runMonitor());
-    if (action === "verify") return reply({ result: await verify(id!) });
+    if (action === "verify") return reply({ result: await verify(id!, judgeDeadlineMs) });
     if (action === "retry") {
       if (!await resetRetry(scope(),id!)) return error("No failed job is eligible for retry.",409);
       return reply({result:"Queued for the next verification cycle."});
@@ -329,7 +331,7 @@ export async function POST(request: Request) {
       if (needsVerifier && saved && process.env.VERCEL === "1" && verifierConfigured()) {
         after(bindRealm(async () => {
           try {
-            const result = await verify(task.id);
+            const result = await verify(task.id, judgeDeadlineMs);
             await heartbeat(key, true, result);
           } catch {
             await heartbeat(key, false, "Verification could not complete. The monitor will retry.").catch(

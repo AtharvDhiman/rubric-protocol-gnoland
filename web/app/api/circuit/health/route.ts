@@ -3,6 +3,7 @@ import { keyAddress, signingKey, verifierConfigured } from "@/lib/server/gnokey"
 import { checkDatabase } from "@/lib/server/storage";
 import { operator } from "@/lib/server/verify";
 import { runVerdict } from "@/lib/verifier";
+import { judgeCutoff } from "@/lib/judge-resilience";
 import { requiredFunds } from "@/lib/circuit";
 import { fundingError } from "@/lib/server/dashboard";
 
@@ -37,6 +38,7 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+  const judgeDeadlineMs = judgeCutoff();
   if (!operator(request)) {
     return Response.json({ error: "Operator authorization required." }, { status: 401 });
   }
@@ -60,7 +62,7 @@ export async function POST(request: Request) {
   const result = await runVerdict(
     { title: "Verifier health probe", clauses: ["The delivered report contains exactly the value 42."] },
     { content: "Delivered report value: 42.", workerAddress: address ?? "" },
-    { provider: "gemini" },
+    { provider: "gemini", judgeDeadlineMs },
   ).catch(() => null);
   return Response.json(
     {

@@ -3,10 +3,12 @@ import { indexBlocks } from "./receipts";
 import { acquireLease, checkpoint, dueSubmissions, heartbeat } from "./storage";
 import { backfillTasks } from "./task-index";
 import { verify } from "./verify";
+import { judgeCutoff } from "../judge-resilience";
 
 export type MonitorWork = "verify" | "index" | "both";
 export type MonitorSlot = {
   jobs: { remaining: number };
+  judgeDeadlineMs: number;
   verifyUntil: number;
   indexUntil: number;
 };
@@ -20,6 +22,7 @@ function verificationBatch() {
 // Never interrupt a started verifier or release its lock on a wall-clock timer.
 export function monitorSlots(workloads: MonitorWork[]): MonitorSlot[] {
   const jobs = { remaining: verificationBatch() };
+  const judgeDeadlineMs = judgeCutoff();
   let deadline = Date.now();
   const verifyMs = Math.floor(40_000 / Math.max(1, workloads.filter(work => work !== "index").length));
   const indexMs = Math.floor(40_000 / Math.max(1, workloads.filter(work => work !== "verify").length));
@@ -27,11 +30,12 @@ export function monitorSlots(workloads: MonitorWork[]): MonitorSlot[] {
     if (work !== "index") deadline += verifyMs;
     const verifyUntil = deadline;
     if (work !== "verify") deadline += indexMs;
-    return { jobs, verifyUntil, indexUntil: deadline };
+    return { jobs, judgeDeadlineMs, verifyUntil, indexUntil: deadline };
   });
 }
 
 export async function runMonitor(work: MonitorWork = "both", slot?: MonitorSlot) {
+  const judgeDeadlineMs = slot?.judgeDeadlineMs ?? judgeCutoff();
   if (network().chainId === "gnoland-1") {
     if (work === "verify") return { results: [], indexed: false, index: null };
     work = "index";
@@ -61,7 +65,7 @@ export async function runMonitor(work: MonitorWork = "both", slot?: MonitorSlot)
           break;
         }
         jobs.remaining--;
-        const result = await verify(task);
+        const result = await verify(task, judgeDeadlineMs);
         if (result === "A verifier run is already in progress.") break;
         results.push({ id: task, result });
       }

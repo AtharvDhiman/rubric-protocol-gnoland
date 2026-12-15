@@ -8,8 +8,8 @@
  * responses:
  *
  *   - It is RATE LIMITED for a moment ("retry in 145ms"). Wait that long, ask again.
- *   - It is OUT OF QUOTA, or unreachable, or slow. Waiting on the same route is
- *     pointless or expensive. Try the next route if there is one, otherwise stop.
+ *   - On a network error or timeout, retry only if the full next attempt fits.
+ *     Exhausted quota without a short retry hint ends attempts on that route.
  *   - It answered, but the answer is unusable (bad JSON, wrong shape). Ask again,
  *     briefly.
  *
@@ -126,7 +126,7 @@ export function classifyError(error: unknown): ErrorClass {
   ) {
     return { cause: "quota", retryAfterMs: retryHintMs(text) };
   }
-  if (/did not respond within|timed? ?out|ETIMEDOUT|AbortError|deadline/i.test(text)) {
+  if (status === 408 || status === 504 || /did not respond within|timed? ?out|ETIMEDOUT|AbortError|deadline/i.test(text)) {
     return { cause: "timeout", retryAfterMs: null };
   }
   // Deliberately NOT classified as quota: "Unexpected HTTP client error: TypeError:
@@ -246,8 +246,13 @@ export async function runWithFallback<T>(
 // --- Configuration ---------------------------------------------------------------------
 
 export const DEFAULT_ATTEMPTS_PER_ROUTE = 3;
-export const DEFAULT_BUDGET_MS = 200_000;
+export const DEFAULT_BUDGET_MS = 65_000;
+export const GEMINI_ATTEMPT_MS = 28_000;
 export const DEFAULT_QUOTA_MAX_WAIT_MS = 6_000;
+
+// Reserve time for chain reads, settlement and receipts in the 120s routes.
+// Take the timestamp once at entry, including for deferred work and batches.
+export const judgeCutoff = () => Date.now() + 75_000;
 
 function positiveNumber(value: string | undefined, fallback: number): number {
   if (value === undefined || value.trim() === "") return fallback;
@@ -259,8 +264,8 @@ function positiveNumber(value: string | undefined, fallback: number): number {
  * The configuration, from the environment. A value that is not a positive number is
  * ignored in favour of the default: a typo must not turn a limit off.
  *
- * The budget defaults to 200 s because the verify route is capped at 300 s and the
- * judge shares that with the chain reads and the settlement transaction.
+ * The 120-second circuit routes share time with chain reads and settlement.
+ * Each caller can also supply a shorter absolute deadline for the model work.
  */
 export function resilienceConfigFromEnv(
   env: Record<string, string | undefined>,
@@ -274,6 +279,20 @@ export function resilienceConfigFromEnv(
     maxBackoffMs: 8_000,
     quotaMaxWaitMs: positiveNumber(env.JUDGE_QUOTA_RETRY_MAX_WAIT_MS, DEFAULT_QUOTA_MAX_WAIT_MS),
   };
+}
+
+/** Reserve a second complete Gemini attempt after a stall, including the
+ * worst first backoff and one second of scheduling overhead. A very short
+ * request can make just one attempt. Existing smaller timeouts take precedence.
+ */
+export function fitJudgeBudget(config: ResilienceConfig, gemini: boolean, remainingMs: number): ResilienceConfig {
+  const budgetMs = Math.max(0, Math.floor(Math.min(config.budgetMs, remainingMs)));
+  const retryRoom = Math.floor((budgetMs - Math.min(config.baseBackoffMs, config.maxBackoffMs) - 1_000) / 2);
+  const cap = gemini ? Math.min(GEMINI_ATTEMPT_MS, config.attemptsPerRoute > 1 && retryRoom >= 3_000
+    ? retryRoom : budgetMs) : budgetMs;
+  // A zero budget must fail canStart() even before the clock advances.
+  const attemptTimeoutMs = Math.max(1, Math.min(config.attemptTimeoutMs, cap));
+  return { ...config, budgetMs, attemptTimeoutMs };
 }
 
 /**

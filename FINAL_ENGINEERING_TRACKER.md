@@ -1,5 +1,11 @@
 # Rubric Protocol — Final Engineering Completion & Production Upgrade Tracker
 
+## 15 December 2026 (IST) / Gemini deadlines and V24 review
+
+- [x] Cap each Gemini attempt at 28 seconds. Apply the same deadline to the SDK and the request controller. Keep retries and the optional second opinion inside the caller's time limit. Test that an unanswered job makes no payment, then settles once on a grounded retry.
+- [x] Pass all 520 web tests, including live Gemini with the default timeouts, plus 26 Python checks, three deployment checks, lint, TypeScript and a production build.
+- [x] Compare both V24 ballot commitments with their confirmed transactions and simulate both reviewer grants without reopening deposits. Require a settled panel and exact worker and fee transfers when running the payout check in strict mode. Confirm the check rejects the pending V24 panel and accepts the earlier V25 payout.
+
 ## 15 December 2026 (IST) / V25 cutover recheck
 
 - [x] Compare the deployed V25 source with the current realm and V24 with its original release. Verify the three operator and deposit transactions with `npm run verify:onyx -- --release`. Read all eight receipts for the earlier V25 panel payout, including the 98,000 ugnot worker payment and 2,000 ugnot fee.

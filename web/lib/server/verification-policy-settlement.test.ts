@@ -12,6 +12,11 @@ import { runVerification } from "./verification-policy";
 import { dbRun, indexAnalytics, jobStatus, judgeAttempt, readEvidence, saveAttempt, saveEvidence } from "./storage";
 import { authorized, verify } from "./verify";
 
+const gemini = vi.hoisted(() => vi.fn());
+vi.mock("@google/genai", () => ({
+  GoogleGenAI: class { models = { generateContent: gemini }; },
+}));
+
 vi.mock("./chain", () => ({
   scope: vi.fn(), chainTime: vi.fn(), getTask: vi.fn(), getSettings: vi.fn(), signSettlement: vi.fn(),
   network: vi.fn(), chainHead: vi.fn(), isReviewer: vi.fn(),
@@ -67,6 +72,44 @@ beforeEach(() => {
 afterAll(() => vi.unstubAllEnvs());
 
 describe("Settlement queue with an in-memory database and isolated signer", () => {
+  it("queues a timed-out verdict without signing, then settles exactly once on a grounded retry", async () => {
+    const task = await fixture(semantic, "RELEASE");
+    vi.stubEnv("GEMINI_API_KEY", "offline-test-only").stubEnv("JUDGE_PROVIDER", "gemini")
+      .stubEnv("GEMINI_REVIEW_MODEL", "").stubEnv("JUDGE_FALLBACK_MODEL", "").stubEnv("JUDGE_TOTAL_BUDGET_MS", "65000");
+    vi.useFakeTimers();
+    try {
+      gemini.mockImplementation(() => new Promise<never>(() => {}));
+      const waiting = verify(task.id);
+      await vi.advanceTimersByTimeAsync(66_000);
+      expect(await waiting).toMatch(/did not answer in time/);
+      expect(gemini).toHaveBeenCalledTimes(2);
+      expect(signSettlement).not.toHaveBeenCalled();
+      expect(await jobStatus(key, task.id)).toMatchObject({ status: "retry" });
+      expect((await judgeAttempt(key, task.id))?.pending).toBeFalsy();
+
+      await makeDue(task.id);
+      gemini.mockResolvedValue({ text: JSON.stringify({
+        approved: true, confidence: 100, summary: "Release noted.",
+        clauses: [{ index: 0, passed: true, reason: "The release is documented.", evidence: "RELEASE" }],
+      }) });
+      await verify(task.id);
+      await verify(task.id);
+      expect(gemini).toHaveBeenCalledTimes(3);
+      expect(signSettlement).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(signSettlement).mock.calls[0][1]).toMatchObject({ method: "RecordVerdict" });
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("keeps escrow queued without signing if evidence reads exhaust the model deadline", async () => {
+    const task = await fixture(semantic, "The release shipped on Friday.");
+    expect(await verify(task.id, Date.now() - 1)).toContain("Verification will retry");
+    expect(await jobStatus(key, task.id)).toMatchObject({ status: "retry" });
+    expect(signSettlement).not.toHaveBeenCalled();
+  });
+
   it.each([
     [300, 40 * 3600, "RecordVerdict"],
     [undefined, 40 * 3600, "RecordHold"],
