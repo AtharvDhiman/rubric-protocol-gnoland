@@ -126,6 +126,12 @@
 }
 [data-phase="early"] .signal, [data-phase="waiting"] .signal { color: #ff9a85; }
 [data-phase="finished"] .signal, [data-phase="go"] .signal { color: var(--lime); }
+.controls {
+  display: grid;
+  width: 100%;
+  grid-template-columns: minmax(0, 1fr) 52px;
+  gap: 8px;
+}
 .launch {
   width: 100%;
   display: flex;

@@ -1,5 +1,11 @@
 # Rubric Protocol — Final Engineering Completion & Production Upgrade Tracker
 
+## 15 December 2026 (IST) / Formula One engine audio
+
+- [x] Play a [CC0 field recording by Ears68](https://freesound.org/people/Ears68/sounds/150337/) from the 2012 Australian Grand Prix on a clean launch or an explicit Auto drive. Serve the edited 30.29-second stereo loop locally and keep the countdown silent.
+- [x] Sync the speaker buttons on the grid and track, remember mute locally and fade out on interruption, pause or parking. Reduced motion requires a manual drive. Audio failure leaves the car controls usable.
+- [x] Measure browser audio output in Chrome and a touchscreen Firefox viewport. Check all seven sectors and parking in Chrome, delayed loading, cancellation, file retry, saved mute, keyboard controls and 15 layout sizes. Pass 447 tests, lint, type checking, the production build and both browser smoke checks.
+
 ## 15 December 2026 (IST) / Launch to track
 
 - [x] Show the clean start result for 0.9 seconds, then bring the animated Formula car into view and drive through the seven sectors. Jump starts, cancellations and timeouts leave the track idle.

@@ -1,0 +1,16 @@
+formula-engine.mp3
+
+Recorded by Ears68 at turn 10 during practice 3 of the 2012 Australian
+Grand Prix in Melbourne. The original stereo field recording features
+Formula One V8 cars accelerating onto the back straight.
+
+Original work   F1practice3MelbGP2012DR066.wav
+Source          https://freesound.org/people/Ears68/sounds/150337/
+License         CC0 1.0 Universal
+                https://creativecommons.org/publicdomain/zero/1.0/
+
+Proof Circuit uses an excerpt of the high-quality MP3 preview from
+22.90 to 54.42 seconds. The edit filters rumble and high frequencies,
+balances the stereo image and levels, crossfades the ends and starts at
+the acceleration around 34.30 seconds. The resulting loop runs 30.29
+seconds. No external audio service is contacted during playback.

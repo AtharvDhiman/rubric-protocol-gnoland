@@ -6,6 +6,7 @@ import { ArrowUpRight, FileSpreadsheet, Flag, Headphones, Play, RotateCcw, Timer
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { racingTemplates } from "@/lib/templates";
+import { EngineToggle, type Engine } from "./EngineSound";
 import styles from "./StartPractice.module.css";
 
 const icons = { "pit-wall": Headphones, "lap-times": FileSpreadsheet, stewards: Flag };
@@ -41,11 +42,12 @@ function status(run: Start) {
 
 type PracticeProps = {
   circuit: string;
+  engine: Engine;
   onLaunch: () => void;
   starting: boolean;
 };
 
-export function StartPractice({ circuit, onLaunch, starting }: PracticeProps) {
+export function StartPractice({ circuit, onLaunch, starting, engine }: PracticeProps) {
   const [run, setRun] = useState<Start>({ phase: "idle" });
   const [best, setBest] = useState<number | null>(null);
   const [last, setLast] = useState<number | null>(null);
@@ -99,6 +101,7 @@ export function StartPractice({ circuit, onLaunch, starting }: PracticeProps) {
 
   function press(at: number) {
     if (!active) {
+      engine.prepare();
       setRun({ phase: "waiting", lights: 1 });
     } else if (run.phase === "waiting" || at < run.start) {
       setRun({ phase: "early" });
@@ -138,25 +141,29 @@ export function StartPractice({ circuit, onLaunch, starting }: PracticeProps) {
           <div className={styles.signal} role="status" aria-atomic="true">
             {status(run)}{starting && " · Auto drive starting"}
           </div>
-          <button type="button" className={styles.launch} aria-describedby="start-instructions"
-            onBlur={() => { if (active) setRun({ phase: "cancelled" }); }}
-            onKeyDown={e => {
-              if (e.key === "Escape" && active) setRun({ phase: "cancelled" });
-              if (e.key !== " " && e.key !== "Enter") return;
-              e.preventDefault();
-              if (!e.repeat) press(e.timeStamp);
-            }}
-            onPointerDown={e => { if (e.isPrimary) down.current = e.timeStamp; }}
-            onPointerCancel={() => { down.current = null; }}
-            onClick={e => {
-              // Measure the press, but only count it after an intentional click or tap.
-              press(e.detail && down.current !== null ? down.current : e.timeStamp);
-              down.current = null;
-            }}>
-            {active ? "Launch" : run.phase === "idle"
-              ? <><Play size={16} fill="currentColor" aria-hidden /> Start practice</>
-              : <><RotateCcw size={16} aria-hidden /> Try again</>}
-          </button>
+          <div className={styles.controls} onBlur={event => {
+            if (active && !event.currentTarget.contains(event.relatedTarget)) setRun({ phase: "cancelled" });
+          }}>
+            <button type="button" className={styles.launch} aria-describedby="start-instructions"
+              onKeyDown={e => {
+                if (e.key === "Escape" && active) setRun({ phase: "cancelled" });
+                if (e.key !== " " && e.key !== "Enter") return;
+                e.preventDefault();
+                if (!e.repeat) press(e.timeStamp);
+              }}
+              onPointerDown={e => { if (e.isPrimary) down.current = e.timeStamp; }}
+              onPointerCancel={() => { down.current = null; }}
+              onClick={e => {
+                // Measure the press, but only count it after an intentional click or tap.
+                press(e.detail && down.current !== null ? down.current : e.timeStamp);
+                down.current = null;
+              }}>
+              {active ? "Launch" : run.phase === "idle"
+                ? <><Play size={16} fill="currentColor" aria-hidden /> Start practice</>
+                : <><RotateCcw size={16} aria-hidden /> Try again</>}
+            </button>
+            <EngineToggle engine={engine} />
+          </div>
           <dl className={styles.times}>
             <div><dt>Last</dt><dd>{last === null ? "—" : last + " ms"}</dd></div>
             <div><dt>Best on device</dt><dd>{best === null ? "—" : best + " ms"}</dd></div>

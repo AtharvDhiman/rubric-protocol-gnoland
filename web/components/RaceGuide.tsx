@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowDown, ArrowUpRight, Pause, Play } from "lucide-react";
 import { StartPractice } from "./StartPractice";
+import { EngineToggle, useEngineSound, type Engine } from "./EngineSound";
 
 const stages = [
   [
@@ -144,24 +145,28 @@ const reducedMotion = "(prefers-reduced-motion: reduce)";
 
 export function RaceGuide({ circuit, prefix, payout }: GuideProps) {
   const [mode, setMode] = useState<DriveMode>("idle");
+  const engine = useEngineSound(mode !== "idle");
   function launch() {
-    if (!document.hidden && !matchMedia(reducedMotion).matches) setMode("pending");
+    if (document.hidden || matchMedia(reducedMotion).matches) return;
+    engine.play();
+    setMode("pending");
   }
 
   return (
     <>
-      <StartPractice circuit={circuit} onLaunch={launch} starting={mode === "pending"} />
-      <Track prefix={prefix} payout={payout} mode={mode} setMode={setMode} />
+      <StartPractice circuit={circuit} onLaunch={launch} starting={mode === "pending"} engine={engine} />
+      <Track prefix={prefix} payout={payout} mode={mode} setMode={setMode} engine={engine} />
     </>
   );
 }
 
 type TrackProps = Omit<GuideProps, "circuit"> & {
+  engine: Engine;
   mode: DriveMode;
   setMode: (mode: DriveMode) => void;
 };
 
-function Track({ prefix, payout, mode, setMode }: TrackProps) {
+function Track({ prefix, payout, mode, setMode, engine }: TrackProps) {
   const [lap, setLap] = useState(0);
   const drive = mode === "running";
   const control = useRef<HTMLButtonElement>(null);
@@ -271,8 +276,14 @@ function Track({ prefix, payout, mode, setMode }: TrackProps) {
     const reduced = matchMedia(reducedMotion);
     const stop = () => setMode("idle");
     const interrupt = (event: Event) => {
-      if (event.target instanceof Node && control.current?.contains(event.target) &&
-          (event.type === "pointerdown" || (event instanceof KeyboardEvent && ["Enter", " "].includes(event.key)))) return;
+      if (event.target instanceof Element && event.target.closest(".autopilot, .engine-toggle")) {
+        if (event.type === "pointerdown") return;
+        if (event instanceof KeyboardEvent) {
+          if (["Enter", " ", "Shift"].includes(event.key)) return;
+          // Allow keyboard users to move between the adjacent drive and sound buttons.
+          if (event.key === "Tab" && event.target.matches(event.shiftKey ? ".engine-toggle" : ".autopilot")) return;
+        }
+      }
       stop();
     };
     // Capture the next input, never the Space press that triggered the launch.
@@ -501,24 +512,20 @@ function Track({ prefix, payout, mode, setMode }: TrackProps) {
             </button>
           ))}
         </div>
-        <button
-          ref={control}
-          type="button"
-          className="autopilot"
-          onClick={() => setMode(drive ? "idle" : "running")}
-        >
-          {drive ? (
-            <>
-              <Pause size={14} />
-              Pause drive
-            </>
-          ) : (
-            <>
-              <Play size={14} />
-              Auto drive
-            </>
-          )}
-        </button>
+        <div className="drive-controls">
+          <button
+            ref={control}
+            type="button"
+            className="autopilot"
+            onClick={() => {
+              if (mode === "idle") engine.play();
+              setMode(drive ? "idle" : "running");
+            }}
+          >
+            {drive ? <><Pause size={14} /> Pause drive</> : <><Play size={14} /> Auto drive</>}
+          </button>
+          <EngineToggle engine={engine} />
+        </div>
         <div className="track-line">
           <span ref={bar} />
         </div>
