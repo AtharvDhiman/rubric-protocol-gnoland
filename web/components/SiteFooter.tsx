@@ -2,11 +2,11 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { publicRepository } from "@/lib/public-demo";
-import { useRealmPaths } from "@/lib/use-realm-paths";
+import { usePathname } from "next/navigation";
+import { navigationPrefix, publicRepository } from "@/lib/public-demo";
 
-export function SiteFooter() {
-  const { prefix } = useRealmPaths();
+export function SiteFooter({ defaultV24 }: { defaultV24: boolean }) {
+  const prefix = navigationPrefix(usePathname(), defaultV24);
   return (
     <footer className="site-footer">
       <div className="wrap footer">

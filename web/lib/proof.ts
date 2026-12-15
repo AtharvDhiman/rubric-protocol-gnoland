@@ -128,7 +128,7 @@ const chainReferenceSchema = z.object({
   block: z.number().int().positive(),
   feeBps: z.number().int().min(0).max(10000),
   task: taskSchema,
-  receipts: z.array(receiptSchema).max(proofReceiptLimit),
+  receipts: z.array(receiptSchema.extend({ transfersMatch: z.boolean().optional() })).max(proofReceiptLimit),
   workflow: workflowSchema.optional(),
   quorum: quorumSchema.optional(),
 });
@@ -171,6 +171,7 @@ export function verifyChainReference(bundle: ProofBundle, reference: unknown) {
   requireEvent("Seal", task.rubricHash);
   if (task.submissionHash) requireEvent("SubmitWork", revisions[0]?.before ?? task.submissionHash);
   if (task.holdHash) requireEvent("RecordHold", task.holdHash);
+  else if (revisions[0]?.after) requireEvent("RecordHold");
   if (task.proposedHash) requireEvent("ProposeVerdict", task.proposedHash, task.proposedSigner || undefined);
   if (task.disputeHash) requireEvent("OpenDispute", task.disputeHash, task.challenger || undefined);
   if (task.verdictHash) requireEvent("RecordVerdict", task.verdictHash);
@@ -182,6 +183,10 @@ export function verifyChainReference(bundle: ProofBundle, reference: unknown) {
   }
   for (const vote of chain.quorum?.votes ?? []) requireEvent("CastVerifierVote", vote.evidence, vote.verifier);
   const receiptsMatch = allMatched && !missingReceipts.length;
+  // Only the independently fetched reference can attest to bank transfers.
+  // Older references and other deployments support receipt checks alone.
+  const settlements = chain.receipts.filter(row => row.task === task.id && row.transfersMatch !== undefined);
+  const transfersMatch = settlements.length ? settlements.every(row => row.transfersMatch) : undefined;
   const invalidReview = verifyReviewActivity(bundle).some(review => !review.signature);
   const invalidQuorum = !verifyQuorumEvidence(bundle);
   return {
@@ -189,10 +194,11 @@ export function verifyChainReference(bundle: ProofBundle, reference: unknown) {
     evidence,
     stateMatches,
     receiptsMatch,
+    transfersMatch,
     missingReceipts,
     invalidReview,
     invalidQuorum,
-    verified: stateMatches && receiptsMatch && !invalidReview && !invalidQuorum &&
+    verified: stateMatches && receiptsMatch && transfersMatch !== false && !invalidReview && !invalidQuorum &&
       evidence.every(check => check.status === "matching" || check.status === "uncommitted"),
   };
 }

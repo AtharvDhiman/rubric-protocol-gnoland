@@ -21,16 +21,26 @@ export function network(): CircuitNetwork {
   return scopedNetwork.getStore() ?? configuredNetwork();
 }
 
+function hasV24Configuration(net: CircuitNetwork): boolean {
+  if (process.env.RUBRIC_CHAIN_ID !== "onyx-1" || ![legacyRealm, onyxV24Realm].includes(net.realm) ||
+      net.explorer.replace(/\/$/, "") !== "https://onyx.testnets.gno.land") return false;
+  try {
+    rpcOrigins(net.chainId, net.rpc);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The public entry points can link to V24 only when the explicit routes are enabled. */
+export function supportsOnyxV24() {
+  return hasV24Configuration(configuredNetwork());
+}
+
 /** Only the explicit V24 routes can select the second realm. No caller-supplied path or RPC. */
 export async function inOnyxV24<T>(handler: () => Promise<T>, disabled: () => T): Promise<T> {
   const net = configuredNetwork();
-  if (process.env.RUBRIC_CHAIN_ID !== "onyx-1" || ![legacyRealm, onyxV24Realm].includes(net.realm) ||
-      net.explorer.replace(/\/$/, "") !== "https://onyx.testnets.gno.land") return disabled();
-  try {
-    rpcOrigins(net.chainId, net.rpc);
-  } catch {
-    return disabled();
-  }
+  if (!hasV24Configuration(net)) return disabled();
   return scopedNetwork.run(Object.freeze({ ...net, realm: onyxV24Realm }), handler);
 }
 

@@ -22,6 +22,17 @@ Authenticated GET /api/circuit/monitor?work=index advances receipt checkpoints w
 
 The original response stays at the top level. A secondary run adds a v24 object. Look at index.remaining and deferred for each realm. HTTP 503 can indicate a partial failure. Resume from the durable checkpoints after the service recovers. A receipt checkpoint measures indexed blocks. A verifier heartbeat records queue health separately.
 
+The [GitHub recovery workflow](.github/workflows/monitor.yml) schedules receipt checks at minutes 08, 23, 38 and 53 of each hour. Each run allows up to seven index passes within four minutes. It stops once each enabled index is within 50 blocks of its sampled head. The hourly slot at minute 23 and manual runs can each request verification once. The [Vercel schedule](web/vercel.json) also requests a daily monitor cycle. All verification work uses the existing queue leases and shared quota.
+
+Read `health` in `GET /api/circuit?view=monitor` or `GET /api/v24/circuit?view=monitor`. The same fields appear with `view=stats`.
+
+| Field | Interpretation |
+| --- | --- |
+| `height`, `indexed`, `lagBlocks` | The sampled chain head, last saved receipt checkpoint and their difference. A missing checkpoint uses `indexed=0`. Missing data or a checkpoint ahead of the sampled head yields `lagBlocks=null`. Only zero lag means caught up at that head. |
+| `monitor`, `lastRun`, `lastWork` | Heartbeat state and timestamps in Unix milliseconds. Immediate verification can also record a heartbeat. A successful index scan alone leaves the heartbeat unchanged. |
+| `scheduledRetries` | `off` for a disabled policy, `unavailable` when prerequisites cannot be confirmed, or `configured` when the policy, scheduler credential, signer, fee reserve and monitor sources allow retries. Actual runs still depend on scheduler delivery, due work and any required model quota. |
+| `jobs` | Counts by queue state. Active jobs include queued, running and retry entries. A retry time indicates the earliest next attempt. |
+
 ## Searching proofs
 
 Use the search parameter on /proof or /v24/proof to share a filtered view. Bounty titles, IDs, wallets and transaction hashes are supported. At the API, use q for IDs, addresses or hashes. For a case-insensitive title match use title instead, with at most 120 characters. This searches the rubric that matches the indexed bounty commitment. The cursor is scoped to the current results.

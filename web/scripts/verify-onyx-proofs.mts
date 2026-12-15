@@ -6,6 +6,7 @@ import { onyxV24Realm } from "../lib/onyx-v24";
 import { parseBundle, transfers, verifyChainReference } from "../lib/proof";
 import { addPackageCreator } from "../lib/server/gno-evidence";
 import { onyxRPC } from "../lib/server/rpc";
+import { auditWorkflow, refreshWorkflows } from "./onyx-workflows.mjs";
 
 const origin = "https://rubric-protocol-gnoland.vercel.app";
 const realms = { V1: onyxV24Realm.replace(/\/v24$/, ""), V24: onyxV24Realm };
@@ -80,6 +81,12 @@ async function certificate(record: OnyxProof) {
   assert.equal(network.realm, realms[version]);
   assert.equal(bundle.feeBps, feeBps);
   assert.deepEqual([task.id, task.amount, task.status, task.method], [id, amount, status, method]);
+  if (record.workflow) {
+    const verified = await auditWorkflow(bundle, record.receipts, transaction, record.workflow.projectId);
+    assert.deepEqual(verified, record);
+    console.log("PASS", version, id, status, record.workflow.route, transfers(bundle), "ugnot");
+    return;
+  }
   assert.equal(task.signer, method === "human" ? reviewer : verifier);
   if (id === "c71da121c4964185aec5e8afa42cea84") {
     const { submission, assessment, hold, verdict } = bundle.evidence;
@@ -161,13 +168,21 @@ const operations = new Map<number, Check>([
   [1861128, bank(reviewer, admin, 4989907)],
 ]);
 
-assert.equal(onyxProofs.length, 5);
-assert.equal(new Set(onyxProofs.map(record => record.id)).size, onyxProofs.length);
-assert.equal(onyxOperations.length, operations.size);
-assert.deepEqual(new Set(onyxOperations.map(op => op.height)), new Set(operations.keys()));
-for (const record of onyxProofs) await certificate(record);
-for (const operation of onyxOperations) {
-  operations.get(operation.height)!(await transaction(operation));
-  console.log("PASS", operation.height, operation.method);
+if (process.argv.includes("--refresh-workflows")) {
+  await refreshWorkflows(transaction);
+} else {
+  await verifyArchive();
 }
-console.log(`Verified ${onyxProofs.length} certificates and ${operations.size} supporting transactions on onyx-1.`);
+
+async function verifyArchive() {
+  assert.equal(onyxProofs.filter(p => !p.workflow).length, 5);
+  assert.equal(new Set(onyxProofs.map(record => record.id)).size, onyxProofs.length);
+  assert.equal(onyxOperations.length, operations.size);
+  assert.deepEqual(new Set(onyxOperations.map(op => op.height)), new Set(operations.keys()));
+  for (const record of onyxProofs) await certificate(record);
+  for (const operation of onyxOperations) {
+    operations.get(operation.height)!(await transaction(operation));
+    console.log("PASS", operation.height, operation.method);
+  }
+  console.log(`Verified ${onyxProofs.length} certificates and ${operations.size} supporting transactions on onyx-1.`);
+}

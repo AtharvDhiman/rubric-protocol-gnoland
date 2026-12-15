@@ -10,7 +10,8 @@ import { ArrowUpRight, Copy, Download, ExternalLink, FileCheck2, Printer, Refres
 import { DashboardHeader } from "./DashboardHeader";
 import { RaceReplay } from "./RaceReplay";
 import { ShareQr } from "./ShareQr";
-import { TransactionLifecycleViz } from "./Visualizations";
+import { ProofValue } from "./ProofValue";
+import styles from "./ProofReceipt.module.css";
 import { gnot, parseRubric, type Task } from "@/lib/circuit";
 import {
   parseBundle,
@@ -20,6 +21,7 @@ import {
   verifyChainReference,
   verifyQuorumEvidence,
   verifyReviewActivity,
+  type EvidenceField,
   type ProofBundle,
 } from "@/lib/proof";
 import type { VerdictResult } from "@/lib/verifier";
@@ -49,6 +51,23 @@ const states = {
   SETTLED: "Paid",
   REFUNDED: "Refunded",
 };
+
+const evidenceSequence: EvidenceField[] = ["rubric", "submission", "proposal", "dispute", "hold", "assessment", "verdict"];
+
+function decisionLabel(method: Task["method"], evidence: unknown) {
+  if (method === "human") return "Independent human review";
+  if (method === "panel") return "Reviewer panel decision";
+  if (method === "quorum") return "Verifier quorum decision";
+  if (method === "expiry") return "Expired escrow";
+  if (method === "cancel") return "Canceled bounty";
+  if (method !== "ai") return "";
+  const result = evidence as Partial<VerdictResult["published"]> | undefined;
+  if (result?.metadata?.provider === "deterministic" || result?.metadata?.method === "deterministic") return "Rule-based verdict";
+  if (result?.metadata?.method === "hybrid") return "AI and rule-based verdict";
+  if (result?.metadata?.method === "model" || result?.metadata?.provider === "gemini" || result?.metadata?.provider === "anthropic")
+    return "AI verdict";
+  return "Automated verdict";
+}
 
 export function ProofExplorer({ id, v24 = false, showOnyx = false, initialQuery = "" }: { initialQuery?: string; id?: string; v24?: boolean; showOnyx?: boolean }) {
   const prefix = v24 ? "/v24" : "";
@@ -336,15 +355,18 @@ export function ProofExplorer({ id, v24 = false, showOnyx = false, initialQuery 
   );
 }
 
-function Certificate({ bundle, live }: { bundle: ProofBundle; live: boolean }) {
-  const checks = verifyBundle(bundle);
+export function Certificate({ bundle, live }: { bundle: ProofBundle; live: boolean }) {
+  const checks = verifyBundle(bundle).sort((a, b) => evidenceSequence.indexOf(a.field) - evidenceSequence.indexOf(b.field));
   const activity = verifyReviewActivity(bundle);
   const quorumValid = verifyQuorumEvidence(bundle);
-  const { task, evidence, network, receipts } = bundle;
+  const { task, evidence, network, receipts, workflow } = bundle;
   const v24 = network.chainId === "onyx-1" && network.realm === onyxV24Realm;
   const prefix = v24 ? "/v24" : "";
-  const rubric = parseRubric(evidence.rubric);
+  const rubric = checks.some(c => c.field === "rubric" && c.status === "matching") ? parseRubric(evidence.rubric) : null;
+  const decision = decisionLabel(task.method, checks.some(c => c.field === "verdict" && c.status === "matching") ? evidence.verdict : undefined);
   const amounts = transfers(bundle);
+  const released = task.status === "SETTLED" || task.status === "REFUNDED";
+  const unit = network.chainId === "onyx-1" ? "test GNOT" : "GNOT";
   const [chain, setChain] = useState<ReturnType<typeof verifyChainReference>>();
   const [chainError, setChainError] = useState("");
   const [verifying, setVerifying] = useState(false);
@@ -385,34 +407,41 @@ function Certificate({ bundle, live }: { bundle: ProofBundle; live: boolean }) {
   }
 
   return (
-    <article className="panel detail proof-certificate">
-      <p className="eyebrow">{live ? "Confirmed chain record" : "Imported data · chain provenance unchecked"}</p>
+    <article className={"panel detail proof-certificate " + styles.certificate}>
+      <div className={styles.row}>
+        <p className="eyebrow">{chain?.verified ? "Verified on chain" : live ? "Indexed proof" : "Imported data · chain provenance unchecked"}</p>
+        <span className={styles.caption}>{v24 ? "Onyx V24 · " : ""}{network.chainId} · Collected {new Date(bundle.generatedAt).toLocaleString()}</span>
+      </div>
       <h2>{rubric?.title || "Bounty proof"}</h2>
-      <code>{task.id}</code>
-      <p>
-        {states[task.status]} · {network.chainId} · Collected {new Date(bundle.generatedAt).toLocaleString()}
-      </p>
-      <code>{network.realm}</code>
-      <p>
-        Poster {live ? <Link href={prefix + "/passport/" + task.poster}><code>{task.poster}</code></Link> : <code>{task.poster}</code>}
-        {task.worker && (
-          <>
-            {" "}
-            · Worker {live ? <Link href={prefix + "/passport/" + task.worker}><code>{task.worker}</code></Link> : <code>{task.worker}</code>}
-          </>
-        )}
-      </p>
-      <p>
-        {gnot(task.amount)} GNOT escrow · {gnot(amounts.fee)} fee · {gnot(amounts.payout)} paid ·{" "}
-        {gnot(amounts.refund)} refunded
-      </p>
-      {!!task.teamShares?.length && <section className="proof-check">
-        <strong>{task.status === "SETTLED" ? "Team payouts" : "Sealed team allocations"}</strong>
-        <ul>{task.teamShares.map(share => <li key={share.wallet}>
-          {live ? <Link href={`${prefix}/passport/${share.wallet}`}><code>{share.wallet}</code></Link> : <code>{share.wallet}</code>} · {gnot(share.amount)} GNOT
-        </li>)}</ul>
-      </section>}
-      <div className="actions proof-controls">
+      <div className={styles.summary} data-refund={task.status === "REFUNDED"}>
+        <div>
+          <span>{decision || "Bounty status"}</span>
+          <strong>{states[task.status]}</strong>
+        </div>
+        <div>
+          <span>Escrow · {unit}</span>
+          <strong>{gnot(task.amount)}</strong>
+        </div>
+        <div>
+          <span>Fee charged · {unit}</span>
+          <strong>{gnot(amounts.fee)}</strong>
+        </div>
+        <div>
+          <span>{task.status === "REFUNDED" ? "Poster refund" : released ? (task.teamShares?.length ? "Team payout" : "Worker payout") : "Still locked"} · {unit}</span>
+          <strong>{gnot(released ? amounts.payout + amounts.refund : task.amount)}</strong>
+        </div>
+      </div>
+      <details className={styles.identity}>
+        <summary>Wallets, bounty ID and realm</summary>
+        <div className={styles.values}>
+          <ProofValue label="Bounty ID" value={task.id} />
+          <ProofValue label="Realm" value={network.realm} />
+          <ProofValue label="Poster" value={task.poster} passport={live ? prefix + "/passport/" + task.poster : undefined} />
+          {task.worker && <ProofValue label="Worker" value={task.worker} passport={live ? prefix + "/passport/" + task.worker : undefined} />}
+          {task.signer && <ProofValue label="Decision signer" value={task.signer} />}
+        </div>
+      </details>
+      <div className={"actions proof-controls " + styles.tools}>
         <button className="button primary" disabled={verifying} onClick={() => void verify()}>
           <FileCheck2 size={16} /> {verifying ? "Checking chain…" : "Verify proof"}
         </button>
@@ -441,6 +470,12 @@ function Certificate({ bundle, live }: { bundle: ProofBundle; live: boolean }) {
           <strong>{chain.verified ? "Proof matches confirmed chain records" : "Proof could not be fully verified"} · block {chain.block}</strong>
           {!chain.stateMatches && <p>The archived bounty differs from the latest chain state.</p>}
           {!chain.receiptsMatch && <p>A supplied receipt did not match a confirmed transaction.</p>}
+          {chain.transfersMatch === false && <p>The bank transfers did not match the expected settlement.</p>}
+          {chain.verified && chain.transfersMatch && <p>{amounts.refund
+            ? "The bank transfer matches the full refund to the poster."
+            : task.teamShares?.length
+              ? "Bank transfers match every team payout and the fee amount."
+              : "Bank transfers match the worker payout and the fee amount."}</p>}
           {chain.missingReceipts.length > 0 && <p>Awaiting confirmed references for {chain.missingReceipts.join(", ")}.</p>}
           {chain.invalidReview && <p>A signed review entry did not verify.</p>}
           {chain.invalidQuorum && <p>The verifier transcript or its vote commitments did not verify.</p>}
@@ -449,13 +484,35 @@ function Certificate({ bundle, live }: { bundle: ProofBundle; live: boolean }) {
           ))}
         </div>
       )}
-      {checks.map((check) => (
+      <RaceReplay key={bundle.network.chainId + ":" + task.id} bundle={bundle} live={live} verified={Boolean(chain?.verified)} />
+      {!!task.teamShares?.length && <section className="proof-check">
+        <h3>{task.status === "SETTLED" ? "Team payouts" : "Sealed team allocations"}</h3>
+        {workflow && <p>{task.teamShares.filter(share => workflow.teamAccepted.includes(share.wallet)).length} of {task.teamShares.length} members accepted</p>}
+        <div className={styles.values}>
+          {task.teamShares.map((share, index) => <ProofValue key={share.wallet} label={`Member ${index + 1} · ${gnot(share.amount)} ${unit}`}
+            value={share.wallet} passport={live ? prefix + "/passport/" + share.wallet : undefined} />)}
+        </div>
+      </section>}
+      {workflow && (workflow.selected || workflow.revisions.length > 0) && <section className="proof-check">
+        <h3>Work history</h3>
+        {workflow.selected && <ProofValue label={workflow.accepted ? "Assignment accepted" : "Selected worker"} value={workflow.selected} />}
+        {workflow.revisions.map((revision, index) => <details key={revision.before} className={styles.identity}>
+          <summary>Revision {index + 1} · {revision.reason === "evidence" ? "Evidence" : "Requirements"} · {revision.after ? "Resubmitted" : "No resubmission"}</summary>
+          <div className={styles.values}>
+            <ProofValue label="Requesting reviewer" value={revision.reviewer} />
+            <ProofValue label="Feedback hash" value={revision.detail} />
+            <ProofValue label="Prior work hash" value={revision.before} />
+            {revision.after && <ProofValue label="Revised work hash" value={revision.after} />}
+          </div>
+        </details>)}
+      </section>}
+      <h3 className={styles.sectionTitle}>Evidence and decisions</h3>
+      {checks.filter(check => !(check.field === "hold" && check.status === "uncommitted")).map((check) => (
         <section className="proof-check" key={check.field}>
           <strong>
             {titles[check.field]} · {labels[check.status]}
           </strong>
-          {check.digest && <code>{check.digest}</code>}
-          {check.digest && <button className="button outline proof-controls" onClick={() => void copy(check.digest)} aria-label={`Copy ${titles[check.field]} hash`}><Copy size={14} /> Copy hash</button>}
+          {check.digest && <ProofValue label="SHA-256" value={check.digest} copyLabel={`Copy ${titles[check.field]} hash`} />}
           {check.status === "matching" && check.field === "rubric" && rubric && (
             <ol>
               {rubric.clauses.map((clause, index) => (
@@ -472,16 +529,16 @@ function Certificate({ bundle, live }: { bundle: ProofBundle; live: boolean }) {
           {check.status === "matching" && check.field === "verdict" && (
             <Findings
               value={evidence.verdict}
-              heading={task.method === "quorum" ? "Verifier quorum decision" : task.method === "panel" ? "Reviewer panel decision"
-                : task.method === "human" ? "Independent human review" : "AI verdict"}
+              heading={decision || "Authorized verdict"}
+              clauses={rubric?.clauses}
               confidence={task.confidence}
             />
           )}
           {check.status === "matching" && check.field === "assessment" && (
-            <Findings value={evidence.assessment} heading="Evaluation referred for review" />
+            <Findings value={evidence.assessment} heading="Evaluation referred for review" clauses={rubric?.clauses} />
           )}
-          {check.status === "matching" && check.field === "proposal" && <Findings value={evidence.proposal}
-            heading={task.quorumThreshold ? "Proposed quorum verdict" : "Proposed AI verdict"} />}
+          {check.status === "matching" && check.field === "proposal" && <Findings value={evidence.proposal} clauses={rubric?.clauses}
+            heading={task.quorumThreshold ? "Proposed quorum verdict" : "Proposed automated verdict"} />}
           {check.status === "matching" && check.field === "dispute" && typeof evidence.dispute === "string" && <p>{evidence.dispute}</p>}
         </section>
       ))}
@@ -493,14 +550,9 @@ function Certificate({ bundle, live }: { bundle: ProofBundle; live: boolean }) {
           <summary>{assessment.approved ? "Approve" : "Reject"} · {assessment.confidence}% · {assessment.verifier.slice(0, 12)}…</summary>
           <code>{assessment.verifier}</code>
           <p>{assessment.evaluationPolicy} · <time dateTime={assessment.evaluatedAt}>{new Date(assessment.evaluatedAt).toLocaleString()}</time></p>
-          <Findings value={assessment} heading="Criterion checks" />
+          <Findings value={assessment} heading="Criterion checks" clauses={rubric?.clauses} />
         </details>)}
       </section>}
-      <TransactionLifecycleViz
-        status={task.status}
-        txHashes={receipts.map((r) => ({ label: r.method, hash: r.hash }))}
-      />
-      <RaceReplay key={bundle.network.chainId + ":" + task.id} bundle={bundle} live={live} verified={Boolean(chain?.verified)} />
       {activity.length > 0 && (
         <section className="proof-check">
           <h3>Recent signed review activity</h3>
@@ -523,13 +575,13 @@ function Certificate({ bundle, live }: { bundle: ProofBundle; live: boolean }) {
           </ul>
         </section>
       )}
-      <h3>Transaction references</h3>
+      <h3 className={styles.sectionTitle}>Transaction references</h3>
       {receipts.length ? (
-        <ul>
-          {receipts.map((receipt) => (
-            <li key={receipt.method + receipt.hash}>
+        <ul className={styles.references}>
+          {receipts.map((receipt, index) => (
+            <li key={receipt.method + receipt.hash + index}>
               {live ? (
-                <a href={receiptURL(network, receipt)} className="eyebrow">
+                <a href={receiptURL(network, receipt)} target="_blank" rel="noopener noreferrer" className="eyebrow">
                   {receipt.method} · Block {receipt.height} ↗
                 </a>
               ) : (
@@ -537,7 +589,7 @@ function Certificate({ bundle, live }: { bundle: ProofBundle; live: boolean }) {
                   {receipt.method} · Block {receipt.height}
                 </strong>
               )}
-              <code>{receipt.hash}</code>
+              <ProofValue label="Transaction hash" value={receipt.hash} copyLabel={`Copy ${receipt.method} transaction hash at block ${receipt.height}`} />
             </li>
           ))}
         </ul>
@@ -552,7 +604,12 @@ function Certificate({ bundle, live }: { bundle: ProofBundle; live: boolean }) {
   );
 }
 
-function Findings({ value, heading, confidence }: { value: unknown; heading: string; confidence?: number }) {
+function Findings({ value, heading, confidence, clauses }: {
+  value: unknown;
+  heading: string;
+  confidence?: number;
+  clauses?: string[];
+}) {
   const result = value as Partial<VerdictResult["published"]> | null;
   if (!result) return null;
   const quorum = quorumTranscriptSchema.safeParse(value);
@@ -570,13 +627,13 @@ function Findings({ value, heading, confidence }: { value: unknown; heading: str
           <code>{vote.reviewer}</code> · {vote.approved === true ? "Approve" : "Reject"} <code>{vote.evidence}</code>
         </li>)}</ul></div>;
   const confidenceScore = confidence ?? result.confidence;
-  const rows = Array.isArray(result.criteria) ? result.criteria : result.clauses;
+  const rows = Array.isArray(result.criteria) && result.criteria.length ? result.criteria : result.clauses;
   return (
     <>
-      <p>
-        {heading}
+      <p className={styles.ruling}>
+        <strong>{heading}</strong>
         {typeof result.metadata?.provider === "string" && <> · {result.metadata.provider}</>}
-        {typeof result.model === "string" && <> · {result.model}</>}
+        {typeof result.model === "string" && !result.model.startsWith("human:") && <> · {result.model}</>}
         {typeof confidenceScore === "number" && <> · {confidenceScore}% confidence</>}
       </p>
       {typeof result.metadata?.evaluatedAt === "string" && (
@@ -595,28 +652,32 @@ function Findings({ value, heading, confidence }: { value: unknown; heading: str
         {Array.isArray(result.trace.observations) && result.trace.observations.some(item => typeof item === "string") &&
           <p>Advisory indicators · {result.trace.observations.filter(item => typeof item === "string").slice(0, 8).join(" · ")}</p>}
         {Array.isArray(result.trace.findings) && <ul>{result.trace.findings.slice(0, 40).map((item, index) =>
-          item && typeof item.agent === "string" && typeof item.detail === "string" &&
+          item && typeof item.agent === "string" && typeof item.status === "string" && typeof item.detail === "string" &&
           <li key={index}>{item.agent} · {item.status} · {item.detail}</li>)}</ul>}
       </details>}
-      {Array.isArray(rows) && (
-        <ol>
-          {rows.slice(0, 8).map(
-            (row, index) =>
-              row &&
-              typeof row.reason === "string" && (
-                <li key={index}>
-                  <strong>
-                    {row.status === "uncertain" ? "Uncertain" : row.passed === true ? "Pass" : "Fail"}
-                  </strong>
-                  {typeof row.confidence === "number" && <> · {row.confidence}%</>}
-                  {"text" in row && typeof row.text === "string" && <p>{row.text}</p>}
-                  <p>{row.reason}</p>
-                  {typeof row.evidence === "string" && row.evidence && <blockquote>{row.evidence}</blockquote>}
-                  {typeof row.missing === "string" && row.missing && <p>{row.missing}</p>}
-                  {typeof row.improvement === "string" && row.improvement && <p>{row.improvement}</p>}
-                </li>
-              ),
-          )}
+      {Array.isArray(rows) && rows.length > 0 && (
+        <ol className={styles.criteria} aria-label={heading + " criteria"}>
+          {rows.slice(0, 8).map((row, index) => {
+            if (!row || typeof row.reason !== "string" || !Number.isInteger(row.index) || row.index < 0 || row.index > 7)
+              return <li key={index}>This criterion could not be read.</li>;
+            const result = row.status === "uncertain" ? "Uncertain"
+              : row.passed === true && (!row.status || row.status === "pass") ? "Pass"
+              : row.passed === false && (!row.status || row.status === "fail") ? "Fail" : "Unclear";
+            const title = clauses?.[row.index];
+            return (
+              <li key={index} data-result={result}>
+                <div className={styles.row}>
+                  <span className={styles.caption}>Criterion {row.index + 1}</span>
+                  <strong>{result}{typeof row.confidence === "number" && <> · {row.confidence}%</>}</strong>
+                </div>
+                {title && <strong>{title}</strong>}
+                <p>{row.reason}</p>
+                {typeof row.evidence === "string" && row.evidence && <blockquote>{row.evidence}</blockquote>}
+                {typeof row.missing === "string" && row.missing && <p><strong>Missing evidence</strong> · {row.missing}</p>}
+                {typeof row.improvement === "string" && row.improvement && <p><strong>Suggested change</strong> · {row.improvement}</p>}
+              </li>
+            );
+          })}
         </ol>
       )}
     </>

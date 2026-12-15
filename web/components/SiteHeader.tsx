@@ -1,6 +1,6 @@
 "use client";
 
-import { realmPaths } from "@/lib/realm-paths";
+import { navigationPrefix } from "@/lib/public-demo";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -15,19 +15,26 @@ const v24Links = [
   { href: "/v24/podium", label: "Podium" },
   { href: "/v24/telemetry", label: "Telemetry" },
 ];
-const links = [
+const entryLinks = [
   { href: "/#format", label: "Drive the circuit" },
   { href: "/demo", label: "Try demo" },
+];
+const tools = [
   { href: "/proof", label: "Proof Explorer" },
   { href: "/workbench", label: "Workbench" },
   { href: "/activity", label: "Activity" },
   { href: "/telemetry", label: "Telemetry" },
 ];
 
-export function SiteHeader() {
+export function SiteHeader({ defaultV24 }: { defaultV24: boolean }) {
   const [open, setOpen] = useState(false);
   const path = usePathname();
-  const { prefix, v24 } = realmPaths(path);
+  const prefix = navigationPrefix(path, defaultV24);
+  const v24 = prefix === "/v24";
+  const links = v24 && path.startsWith("/v24") ? v24Links : [
+    ...entryLinks,
+    ...tools.map(link => ({ ...link, href: prefix + link.href })),
+  ];
   const toggle = useRef<HTMLButtonElement>(null);
   const navigation = useRef<HTMLElement>(null);
 
@@ -53,7 +60,7 @@ export function SiteHeader() {
           RUBRIC<span>PROOF CIRCUIT</span>
         </Link>
         <nav ref={navigation} id="site-navigation" aria-label="Primary navigation" data-open={open}>
-          {(v24 ? v24Links : links).map(({ href, label }) => {
+          {links.map(({ href, label }) => {
             const selected = href === path || (href === prefix + "/proof" && path.startsWith(href + "/"));
             return (
               <Link

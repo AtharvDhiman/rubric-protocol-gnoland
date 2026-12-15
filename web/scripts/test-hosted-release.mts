@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { onyxV24Realm } from "../lib/onyx-v24";
-import { onyxOperations, onyxProofs, onyxTxURL, proofPath } from "../lib/onyx-proofs";
+import { archiveTransactions, onyxOperations, onyxProofs, onyxTxURL, proofPath } from "../lib/onyx-proofs";
 import { chromium, firefox } from "playwright";
 import { secp256k1 } from "@noble/curves/secp256k1.js";
 import { ripemd160 } from "@noble/hashes/legacy.js";
@@ -109,8 +109,16 @@ for (const [engine, width] of [[chromium, 1440], [firefox, 390]] as const) {
         const archive = page.locator("#onyx");
         await archive.getByRole("heading", { name: "Onyx testnet proofs" }).waitFor();
         const hrefs = await archive.locator("a[href]").evaluateAll(links => links.map(a => a.getAttribute("href")));
-        const receipts = [...onyxProofs.flatMap(p => p.receipts), ...onyxOperations];
+        const receipts = [...onyxProofs.flatMap(archiveTransactions), ...onyxOperations];
         assert.deepEqual(new Set(hrefs), new Set([...onyxProofs.map(proofPath), ...receipts.map(onyxTxURL)]));
+        assert.equal(await archive.locator("li").count(), receipts.length);
+        for (const record of onyxProofs.filter(p => p.workflow)) {
+          const card = archive.locator("article").filter({ has: page.locator('a[href="' + proofPath(record) + '"]') });
+          await card.getByText(record.workflow!.route, { exact: false }).waitFor();
+          for (const part of record.workflow!.shares ?? []) {
+            assert.ok((await card.textContent())?.includes(part.amount.toLocaleString("en-US") + " ugnot → " + part.wallet));
+          }
+        }
         const target = onyxProofs.find(p => p.version === (path === "/proof" ? "V24" : "V1"))!;
         const hash = target.receipts.at(-1)!.hash;
         await page.getByLabel("Bounty title, ID, wallet or hash").fill("0x" + hash);

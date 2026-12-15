@@ -4,6 +4,11 @@ import axe from "axe-core";
 
 const site = (process.env.RUBRIC_BROWSER_URL ?? "http://127.0.0.1:3100").replace(/\/$/, "");
 const state = await (await fetch(site + "/api/circuit")).json();
+const publishedRealm = "gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit";
+const useV24 = state.network?.chainId === "onyx-1" &&
+  [publishedRealm, publishedRealm + "/v24"].includes(state.network.realm);
+const prefix = useV24 ? "/v24" : "";
+const expectedPayout = useV24 ? "/v24/proof/cdc4476fd86b48d09c09cb5da9f6f635" : "/proof/c9290d29d5304349a18bd709e74a9262";
 const checkBrowser = async (browserType, options, width) => {
   const browser = await browserType.launch(options);
   try {
@@ -34,8 +39,12 @@ const checkBrowser = async (browserType, options, width) => {
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await visit("/");
     await page.getByText("AI-powered bounty escrow", { exact: false }).waitFor();
-    assert.match(await page.getByRole("link", { name: "Inspect the Onyx payout" }).getAttribute("href"), /\/proof\/[0-9a-f]{32}$/);
-    assert.match(await page.getByRole("link", { name: "Open Gnoweb" }).getAttribute("href"), /^https:\/\/onyx\.testnets\.gno\.land\//);
+    assert.equal(await page.getByRole("link", { name: "Inspect the Onyx payout" }).getAttribute("href"), expectedPayout);
+    assert.equal(await page.getByRole("link", { name: "Open Gnoweb" }).getAttribute("href"),
+      "https://onyx.testnets.gno.land/" + publishedRealm.slice("gno.land/".length) + prefix);
+    assert.equal(await page.locator("header.topbar .launch").getAttribute("href"), prefix + "/circuit");
+    assert.equal(await page.locator('header.topbar a[href$="/proof"]').getAttribute("href"), prefix + "/proof");
+    assert.equal(await page.locator('footer.site-footer a[href$="/workflows"]').getAttribute("href"), prefix + "/workflows");
     const hero = page.locator(".hero");
     assert.match(await hero.evaluate((el) => getComputedStyle(el).backgroundImage), /proof-circuit\.webp/);
     const garage = page.locator(".proof-feature-art img");
@@ -68,15 +77,21 @@ const checkBrowser = async (browserType, options, width) => {
       (initial) => document.querySelector(".race-car")?.getAttribute("transform") !== initial,
       start,
     );
-    await page.route((url) => url.pathname === "/api/circuit", (route) => route.fulfill({
+    await page.route((url) => url.pathname === "/api" + prefix + "/circuit", (route) => route.fulfill({
       status: 502, contentType: "text/html", body: "<h1>Bad Gateway</h1>",
     }), { times: 1 });
     await page.getByRole("link", { name: "Browse bounties", exact: true }).click();
     await page.getByRole("heading", { name: /Starting grid/i }).waitFor();
+    assert.equal(new URL(page.url()).pathname, prefix + "/circuit");
     const circuitError = page.getByRole("alert").filter({ hasText: "The request failed. Please try again." });
     await circuitError.waitFor();
     await circuitError.getByRole("button", { name: "Retry" }).click();
     await circuitError.waitFor({ state: "hidden" });
+    if (useV24) {
+      await page.getByRole("link", { name: "original V1 circuit" }).click();
+      await page.waitForURL(site + "/circuit");
+      assert.equal(await page.locator("header.topbar .launch").getAttribute("href"), "/circuit");
+    }
     if (!state.ready) {
       await page.getByRole("link", { name: "Verify a sample proof" }).waitFor();
     }
@@ -143,12 +158,18 @@ const checkBrowser = async (browserType, options, width) => {
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
 
     await visit("/demo");
+    const demoHealth = page.waitForRequest(req => new URL(req.url()).pathname === "/api" + prefix + "/circuit/health");
     await page.getByRole("button", { name: "Live Testnet Mode" }).click();
+    await demoHealth;
     await page.getByRole("heading", { name: /Run a live testnet bounty/i }).waitFor();
+    assert.equal(await page.getByRole("link", { name: "Verify the confirmed Onyx payout" }).getAttribute("href"), expectedPayout);
+    const liveTarget = await page.getByRole("link", { name: /Open the live circuit|Browse the circuit/ }).getAttribute("href");
+    assert.equal(new URL(liveTarget, site).pathname, prefix + "/circuit");
     await page.getByRole("button", { name: "Simulation Mode" }).click();
-    async function submitPractice(label) {
+    async function submitPractice(label, example) {
       await page.getByLabel("Practice scenario").selectOption({ label });
       await page.getByRole("button", { name: /Seal practice/ }).click();
+      if (example) await page.getByRole("button", { name: example }).click();
       await page.getByRole("button", { name: "Submit and check" }).click();
     }
     await submitPractice("Approved work");
@@ -170,6 +191,14 @@ const checkBrowser = async (browserType, options, width) => {
     await page.getByLabel("Review decision").selectOption({ label: "Approve" });
     await page.getByRole("button", { name: "Record practice decision" }).click();
     await page.getByRole("heading", { name: "Worker payout" }).waitFor();
+    await submitPractice("Uncertain evidence", "Passing example");
+    await page.getByRole("button", { name: "Accept approval" }).waitFor();
+    assert.equal(await page.getByLabel("Review decision").count(), 0);
+    assert.equal(await page.getByText(/approximate or conflicting|too uncertain/i).count(), 0);
+    await submitPractice("Approved work", "Failing example");
+    await page.getByRole("button", { name: "Accept rejection" }).waitFor();
+    await submitPractice("Uncertain evidence", "Failing example");
+    await page.getByRole("button", { name: "Accept rejection" }).waitFor();
     await submitPractice("Disputed verdict");
     await page.getByText("Rejection proposed. The worker may challenge.").waitFor();
     assert.equal(await page.getByRole("button", { name: "Settle practice bounty" }).count(), 0);
@@ -180,6 +209,7 @@ const checkBrowser = async (browserType, options, width) => {
     await page.getByRole("button", { name: "Settle practice bounty" }).click();
     await page.getByRole("button", { name: "Verify practice receipt" }).click();
     await page.getByText("Practice commitments match.").waitFor();
+    assert.equal(await page.getByRole("link", { name: "Inspect a separate Onyx payout" }).getAttribute("href"), expectedPayout);
     await checkAccessibility();
     await submitPractice("GitHub evidence walkthrough");
     await page

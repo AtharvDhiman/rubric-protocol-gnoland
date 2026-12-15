@@ -67,6 +67,22 @@ beforeEach(() => {
 afterAll(() => vi.unstubAllEnvs());
 
 describe("Settlement queue with an in-memory database and isolated signer", () => {
+  it.each(["HELD", "SETTLED", "REFUNDED"] as const)("keeps republished %s evidence out of the verifier queue", async status => {
+    const task = await fixture();
+    const replayKey = key + "/replay";
+    vi.mocked(scope).mockReturnValue(replayKey);
+    vi.mocked(network).mockReturnValue({ chainId: "onyx-1" } as ReturnType<typeof network>);
+    vi.mocked(getTask).mockResolvedValue({ ...task, status, revisionLimit: 1 });
+    const response = await POST(new Request("http://localhost/api/circuit", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action: "submission", id: task.id, value: "RELEASE" }),
+    }));
+    expect(response.status).toBe(200);
+    expect(await readEvidence(replayKey, task.id, "submission", task.submissionHash)).toBe("RELEASE");
+    expect(await jobStatus(replayKey, task.id)).toBeUndefined();
+    expect(signSettlement).not.toHaveBeenCalled();
+  });
+
   it("requires an adequately long secret after trimming", () => {
     const request = new Request("http://localhost", { headers: { authorization: "Bearer short" } });
     expect(authorized(request, "short".padEnd(32, " "))).toBe(false);

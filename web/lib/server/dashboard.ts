@@ -1,7 +1,8 @@
 import { dailyLimit, requiredFunds, type TaskView, type RealmConfig, type Receipt } from "../circuit";
 import { confidenceThreshold, judgeConfigured, judgeModel } from "../verifier";
 import { chainHead, scope, walletFunds } from "./chain";
-import { verifierResources } from "./realm-context";
+import { network, supportsOnyxV24, verifierResources } from "./realm-context";
+import { onyxV24Realm } from "../onyx-v24";
 import { keyAddress, signingKey, verifierConfigured } from "./gnokey";
 import { monitorState, quotaUsed, queueCounts, recentJobs } from "./storage";
 
@@ -91,6 +92,17 @@ export function analytics(tasks: TaskView[], feeBps: number) {
   };
 }
 
+// Report prerequisites only. A heartbeat may also come from immediate verification.
+function scheduledRetries(ready: boolean): "configured" | "off" | "unavailable" {
+  const net = network();
+  if (net.chainId !== "onyx-1") return "off";
+  if (!supportsOnyxV24()) return "unavailable";
+  if (net.realm === onyxV24Realm && process.env.RUBRIC_REALM !== onyxV24Realm &&
+      process.env.RUBRIC_MONITOR_V24 !== "both") return "off";
+  if (!ready || (process.env.CRON_SECRET?.trim().length ?? 0) < 24) return "unavailable";
+  return "configured";
+}
+
 let cached: { until: number; address: Promise<string | undefined> } | undefined;
 export async function health(config: RealmConfig) {
   const verifier = verifierConfigured();
@@ -104,28 +116,45 @@ export async function health(config: RealmConfig) {
   }
   const funds = await walletFunds(config.verifier).catch(() => null);
   const signer = verifier && cached ? await cached.address : undefined;
-  const [used, monitor, jobs, head] = await Promise.all([quotaUsed(verifierResources(scope())), monitorState(scope()), queueCounts(scope()), chainHead()]);
+  const [used, monitor, jobs, head] = await Promise.all([
+    quotaUsed(verifierResources(scope())),
+    monitorState(scope()).catch(() => null),
+    queueCounts(scope()),
+    Promise.resolve().then(chainHead).catch(() => null),
+  ]);
+  const height = head && Number.isSafeInteger(head.height) && head.height > 0 ? head.height : null;
+  const indexed = monitor && Number.isSafeInteger(monitor.height) && monitor.height > 0 ? monitor.height : 0;
+  // A newer checkpoint than the RPC sample is inconclusive, never proof of zero lag.
+  const lagBlocks = height !== null && indexed > 0 && indexed <= height ? height - indexed : null;
+  const signerMatches = Boolean(verifier && signer && signer === config.verifier);
+  const funded = !!funds && funds.balance >= requiredFunds(funds, 0) && funds.fee <= 20_000;
+  const lastRun = monitor?.lastRun ?? null;
+  const now = Date.now();
+  const heartbeatUnavailable = monitor === null || (lastRun !== null &&
+    (!Number.isSafeInteger(lastRun) || lastRun <= 0 || lastRun > now || ![0, 1].includes(monitor?.healthy ?? -1)));
   return {
     configured: judgeConfigured(),
     model: judgeModel(),
     threshold: confidenceThreshold(),
-    signerMatches: signer === config.verifier,
+    signerMatches,
     funds,
-    funded: !!funds && funds.balance >= requiredFunds(funds, 0) && funds.fee <= 20_000,
+    funded,
     used,
     limit: dailyLimit,
-    height: head.height,
-    rpcLatency: head.latency,
+    height,
+    rpcLatency: head?.latency ?? null,
     jobs,
-    indexed: monitor?.height ?? 0,
-    lastRun: monitor?.lastRun ?? null,
+    indexed,
+    lagBlocks,
+    scheduledRetries: scheduledRetries(height !== null && !heartbeatUnavailable && signerMatches && funded),
+    lastRun: heartbeatUnavailable ? null : lastRun,
     lastWork: monitor?.lastWork ?? null,
     result: monitor?.result ?? null,
-    monitor: !monitor?.lastRun
+    monitor: heartbeatUnavailable ? "Unavailable" : !lastRun
       ? "No heartbeat"
-      : Date.now() - monitor.lastRun > (process.env.VERCEL === "1" ? 2 * 3600_000 : 90_000)
+      : now - lastRun > (process.env.VERCEL === "1" ? 2 * 3600_000 : 90_000)
         ? "Stale"
-        : monitor.healthy
+        : monitor?.healthy === 1
           ? "Running"
           : "Error",
   };

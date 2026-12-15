@@ -5,6 +5,9 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Activity, ArrowRight, ArrowUpRight, Flag, LockKeyhole, Plus, Radio, RefreshCw, Wallet } from "lucide-react";
 import { templates } from "@/lib/templates";
+import { bountyQuote, evidenceRoute, walletQuote } from "@/lib/bounty-preflight";
+import { FundingPreview, ImageCheck, TaskGuidance, WalletCheck } from "./BountyPreflight";
+import preflight from "./BountyPreflight.module.css";
 import { assertRouteNetwork as assertNetwork } from "@/lib/realm-paths";
 import { onyxV24Realm } from "@/lib/onyx-v24";
 import { workbenchDraftKey } from "@/lib/workbench";
@@ -39,6 +42,7 @@ import {
   hashRubricHex,
   hashSubmissionHex,
   hashVerdictHex,
+  validateRubric,
 } from "@/lib/hash";
 import {
   buildReviewedVerdict,
@@ -92,6 +96,7 @@ const viewDescriptions: Record<string, string> = {
 };
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const short = (s: string) => (s ? s.slice(0, 9) + "…" + s.slice(-5) : "—");
+const blankDraft = { title: "", clauses: "", category: "Content", amount: "", deadline: "", challenge: false };
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(20_000), ...init });
@@ -117,6 +122,10 @@ export function Circuit({ v24 = false }: { v24?: boolean }) {
   const [notice, setNotice] = useState("");
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
+  // Connecting Adena changes the viewer query, temporarily unmounting the forms.
+  // Keep unsent details in memory only, scoped to this circuit and task.
+  const [draft, setDraft] = useState(blankDraft);
+  const [work, setWork] = useState<{id: string; text: string; owner: string} | null>(null);
   const inProgress = useRef(false);
   const [recovery, setRecovery] = useState<Evidence | null>(null);
   const filters = params.toString();
@@ -132,6 +141,7 @@ export function Circuit({ v24 = false }: { v24?: boolean }) {
   const decision = useRef<(yes: boolean) => void>(() => {});
   const [preview, setPreview] = useState<{
     funds: Funds;
+    signer: string;
     amount: number;
     method: string;
     args: string[];
@@ -216,6 +226,10 @@ export function Circuit({ v24 = false }: { v24?: boolean }) {
     };
   }, [walletChain, session]);
   const task = state?.task?.id === id ? state.task : null;
+  const submission = work && work.id === id && (!work.owner || work.owner === address) ? work.text : "";
+  const visual = task?.rubric && evidenceRoute(task.rubric.clauses) === "visual";
+  const quote = bountyQuote(draft.amount, state?.config?.maxBounty ?? 0, state?.config?.feeBps ?? 0);
+  const signingShortfall = walletQuote(state?.funds ?? null, 0)?.shortfall;
   const recoveryKey = v24 ? `rubric:pending:onyx-1:${onyxV24Realm}` :
     net ? `rubric:pending:${net.chainId}:${net.realm}` : "";
   useEffect(() => {
@@ -245,6 +259,22 @@ export function Circuit({ v24 = false }: { v24?: boolean }) {
       setBusy(false);
       await refresh();
     }
+  }
+
+  function connect() {
+    void action(async () => {
+      if (address) {
+        setAddress("");
+        setWork(null);
+        try { sessionStorage.removeItem(session); } catch { /* Optional session storage. */ }
+        return;
+      }
+      if (net) {
+        assertNetwork(net, v24);
+        setAddress(await connectWallet(net));
+        try { sessionStorage.setItem(session, "1"); } catch { /* Optional session storage. */ }
+      }
+    });
   }
 
   function remember(evidence: Evidence | null) {
@@ -320,6 +350,7 @@ export function Circuit({ v24 = false }: { v24?: boolean }) {
     const funds = await checkFunds(net, address, amount);
     setPreview({
       funds,
+      signer: address,
       amount,
       method,
       args,
@@ -377,7 +408,8 @@ export function Circuit({ v24 = false }: { v24?: boolean }) {
       const amount = toUgnot(String(data.get("amount")));
       const deadline = Math.floor(new Date(String(data.get("deadline"))).getTime() / 1000);
       const now = state?.serverTime ?? Math.floor(Date.now() / 1000);
-      if (!rubric) throw new Error("Enter a title and up to eight criteria, one per line.");
+      if (!rubric) throw new Error(validateRubric({ title: draft.title, clauses: draft.clauses.split(/\r?\n/) })[0] ??
+        "Enter a title and up to eight criteria, one per line.");
       if (!amount || amount > (state?.config?.maxBounty ?? 0))
         throw new Error("Enter a GNOT bounty within the configured cap.");
       if (!Number.isFinite(deadline) || deadline <= now || deadline > now + 30 * 86400)
@@ -389,6 +421,7 @@ export function Circuit({ v24 = false }: { v24?: boolean }) {
         id: newId,
         value: rubric,
       });
+      setDraft(blankDraft);
       router.push(`${circuitPath}?id=${newId}`);
     });
   };
@@ -404,6 +437,7 @@ export function Circuit({ v24 = false }: { v24?: boolean }) {
         id: task.id,
         value: body,
       });
+      setWork(null);
     });
   }
 
@@ -498,7 +532,13 @@ export function Circuit({ v24 = false }: { v24?: boolean }) {
               {net?.chainId}{v24 && " · V24"} / {preview.method}
             </div>
             <h2>Review transaction</h2>
+            <p>Signing wallet <code>{preview.signer}</code></p>
             <code>{net?.realm}</code>
+            {preview.method === "RecordVerdict" && (
+              <p className={preflight.hint}>{preview.args[3] === "true"
+                ? "Approval releases the worker payout and protocol fee."
+                : "Rejection refunds the full bounty to the creator."}</p>
+            )}
             {preview.rubric && (
               <>
                 <h3>Sealed criteria</h3>
@@ -517,7 +557,7 @@ export function Circuit({ v24 = false }: { v24?: boolean }) {
               </button>
               <button
                 className="button primary"
-                disabled={v24 && (!state?.ready || net?.chainId !== "onyx-1" || net.realm !== onyxV24Realm)}
+                disabled={preview.signer !== address || (v24 && (!state?.ready || net?.chainId !== "onyx-1" || net.realm !== onyxV24Realm))}
                 onClick={() => {
                   decision.current(true);
                   dialog.current?.close();
@@ -537,20 +577,7 @@ export function Circuit({ v24 = false }: { v24?: boolean }) {
         <button
           className="button outline"
           disabled={busy || !net}
-          onClick={() =>
-            void action(async () => {
-              if (address) {
-                setAddress("");
-                try { sessionStorage.removeItem(session); } catch { /* Optional session storage. */ }
-                return;
-              }
-              if (net) {
-                assertNetwork(net, v24);
-                setAddress(await connectWallet(net));
-                try { sessionStorage.setItem(session, "1"); } catch { /* Optional session storage. */ }
-              }
-            })
-          }
+          onClick={connect}
         >
           <Wallet size={17} />
           {address ? short(address) + " · Disconnect" : "Connect Adena"}
@@ -600,7 +627,7 @@ export function Circuit({ v24 = false }: { v24?: boolean }) {
         <p className="message">
           {state?.funds
             ? `${gnot(state.funds.balance)} GNOT available · ${gnot(state.funds.fee)} GNOT gas reserve · up to ${gnot(maxDeposit)} GNOT for storage`
-            : "Checking wallet balance and gas…"}
+            : "Wallet balance unavailable. The circuit will retry automatically."}
         </p>
       )}
       {loadError && (
@@ -664,23 +691,18 @@ export function Circuit({ v24 = false }: { v24?: boolean }) {
           </div>
         </section>
       )}
-      {state?.ready && !readOnly && view === "create" && (
-        <form className="panel form" onSubmit={create}>
+      {state?.ready && state.config && !readOnly && view === "create" && (
+        <form className={preflight.layout} onSubmit={create}>
+          <div className="panel form">
           <h2>Fund a new task</h2>
           <div className="actions">
             <Link className="button outline" href={prefix + "/workbench"}>Circuit Builder</Link>
-            <button type="button" className="button outline" onClick={event => {
+            <button type="button" className="button outline" onClick={() => {
               try {
                 const saved = sessionStorage.getItem(workbenchDraftKey + prefix);
                 const rubric = saved ? parseRubric(JSON.parse(saved)) : null;
                 if (!rubric) { setNotice("No Circuit Builder draft is available in this tab."); return; }
-                const fields = event.currentTarget.form?.elements;
-                const title = fields?.namedItem("title");
-                const clauses = fields?.namedItem("clauses");
-                const category = fields?.namedItem("category");
-                if (title instanceof HTMLInputElement) title.value = rubric.title;
-                if (clauses instanceof HTMLTextAreaElement) clauses.value = rubric.clauses.join("\n");
-                if (category instanceof HTMLSelectElement && rubric.category) category.value = rubric.category;
+                setDraft({ ...draft, title: rubric.title, clauses: rubric.clauses.join("\n"), category: rubric.category ?? draft.category });
                 setNotice("Draft loaded. Review the criteria and choose the funding details before signing.");
               } catch { setNotice("Unable to read the draft in this tab."); }
             }}>Load workbench draft</button>
@@ -688,25 +710,29 @@ export function Circuit({ v24 = false }: { v24?: boolean }) {
           <label>Start from a template<select defaultValue="" onChange={event=>{
             if (!event.currentTarget.value) return;
             const template = templates[Number(event.currentTarget.value)];
-            const form = event.currentTarget.form;
-            const title = form?.elements.namedItem("title");
-            const clauses = form?.elements.namedItem("clauses");
-            if (title instanceof HTMLInputElement && !title.value) title.value = template.title;
-            if (clauses instanceof HTMLTextAreaElement && !clauses.value) clauses.value = template.clauses.join("\n");
+            setDraft({ ...draft, title: draft.title || template.title, clauses: draft.clauses || template.clauses.join("\n") });
           }}>
             <option value="">Blank rubric</option>
             {templates.map((template,index)=><option key={template.name} value={index}>{template.name}</option>)}
           </select></label>
-          <Category />
+          <label>
+            Category
+            <select name="category" value={draft.category} onChange={e => setDraft({ ...draft, category: e.target.value })}>
+              {categories.map(c => <option key={c}>{c}</option>)}
+            </select>
+          </label>
           <label>
             Task title
-            <input name="title" required maxLength={120} placeholder="e.g. Write a Gno.land quickstart" />
+            <input name="title" required maxLength={120} placeholder="e.g. Write a Gno.land quickstart"
+              value={draft.title} onChange={e => setDraft({ ...draft, title: e.target.value })} />
           </label>
           <label>
             Acceptance criteria{" "}
-            <small>One criterion per line. Use Contains exact text: followed by a literal for a deterministic check. Criteria and evidence are public. Keep private information out.</small>
+            <small>Up to eight lines of 280 characters each. Start with “Contains exact text:” for a literal check. Criteria and evidence are public.</small>
             <textarea
               name="clauses"
+              value={draft.clauses}
+              onChange={e => setDraft({ ...draft, clauses: e.target.value })}
               rows={6}
               required
               maxLength={2300}
@@ -716,24 +742,40 @@ export function Circuit({ v24 = false }: { v24?: boolean }) {
           <div className="form-row">
             <label>
               Bounty (GNOT)
-              <input name="amount" required inputMode="decimal" placeholder="1.5" />
-              <small>Maximum {gnot(state.config!.maxBounty)} GNOT</small>
+              <input name="amount" required inputMode="decimal" placeholder={quote.placeholder}
+                value={draft.amount} onChange={e => setDraft({ ...draft, amount: e.target.value })}
+                aria-describedby="bounty-amount-hint" aria-invalid={!!quote.error} />
+              <small id="bounty-amount-hint" className={quote.error ? preflight.warning : undefined}>
+                {quote.error || `Maximum ${gnot(state.config.maxBounty)} GNOT`}
+              </small>
             </label>
             <label>
               Work deadline
-              <input name="deadline" type="datetime-local" required />
+              <input name="deadline" type="datetime-local" required value={draft.deadline}
+                onChange={e => setDraft({ ...draft, deadline: e.target.value })} />
+              <small>Local time · within 30 days</small>
             </label>
           </div>
           {state.config?.challengeWindow && (
-            <label>
-              <input type="checkbox" name="challenge" /> Allow one challenge to an automated verdict
+            <label className={preflight.challenge}>
+              <input type="checkbox" name="challenge" checked={draft.challenge}
+                onChange={e => setDraft({ ...draft, challenge: e.target.checked })} /> Allow one challenge to an automated verdict
               <small>Escrow stays locked for {state.config.challengeWindow / 3600} hours after the proposal.</small>
             </label>
           )}
-          <button className="button primary" disabled={busy || !address || state.config?.paused}>
-            <LockKeyhole size={16} /> Seal and fund
-          </button>
-          {state.config?.paused && <p>New bounties are paused.</p>}
+          </div>
+          <div className={preflight.aside}>
+            <FundingPreview quote={quote} config={state.config} criteria={draft.clauses.split(/\r?\n/)}
+              address={address} funds={state.funds} challenge={draft.challenge} />
+            {state.config.paused ? <p className={preflight.warning}>New bounties are paused.</p> : !address &&
+              <button type="button" className="button outline" disabled={busy} onClick={connect}>
+                <Wallet size={16} /> Connect creator wallet
+              </button>}
+            <button className="button primary" disabled={busy || !address || state.config.paused || !quote.payment ||
+              !!walletQuote(state.funds, quote.payment.amount)?.shortfall}>
+              <LockKeyhole size={16} /> Seal and fund
+            </button>
+          </div>
         </form>
       )}
       {state?.ready &&
@@ -830,13 +872,14 @@ export function Circuit({ v24 = false }: { v24?: boolean }) {
           </div>
           {view === "review" && <p className="message">{state.reviewer
             ? "Independent reviewers can sign findings for held tasks during the review window."
-            : "Connect an authorized reviewer wallet to open the independent review queue."}</p>}
+            : address ? "This wallet has no reviewer permission. Switch to an authorized independent reviewer in Adena."
+              : "Connect an authorized reviewer wallet to open the independent review queue."}</p>}
           {view === "grid" && state.onChainTotal !== undefined && state.total !== state.onChainTotal &&
             !["category", "status", "q", "minimum", "due"].some(key => params.get(key)) &&
             <p className="message">Showing {state.total} indexed bounties of {state.onChainTotal} confirmed on chain.</p>}
           {view === "mine" && !address ? (
             <p className="panel empty">Connect Adena to find tasks you posted or worked on.</p>
-          ) : tasks.length ? (
+          ) : view === "review" && !state.reviewer ? null : tasks.length ? (
             <div className="task-grid">
               {tasks.map((t) => (
                 <Link className="panel task-card" key={t.id} href={`${circuitPath}?id=${t.id}`}>
@@ -869,8 +912,8 @@ export function Circuit({ v24 = false }: { v24?: boolean }) {
           ) : (
             <div className="panel empty">
               <Flag size={28} />
-              <h2>No bounties in this view</h2>
-              <p>New funded tasks appear here after confirmation.</p>
+              <h2>{view === "review" ? "No matching reviews" : "No bounties in this view"}</h2>
+              <p>{view === "review" ? "Held bounties appear here when they need a decision." : "New funded tasks appear here after confirmation."}</p>
             </div>
           )}
           <div className="actions pagination">
@@ -895,7 +938,9 @@ export function Circuit({ v24 = false }: { v24?: boolean }) {
               {statusLabels[task.status]} · {task.rubric?.category ?? "Uncategorized"} · {gnot(task.amount)} GNOT
             </div>
             <h2>{task.rubric?.title ?? "Sealed bounty"}</h2>
-        <Link className="eyebrow" href={proofPath+"/"+task.id}>Open public proof ↗</Link>
+            <Link className="eyebrow" href={proofPath+"/"+task.id}>Open public proof ↗</Link>
+            {!readOnly && state.config && <TaskGuidance task={task} address={address} now={now} config={state.config}
+              reviewable={!!reviewable} sealedVerifier={isSealedVerifier} />}
             <div className="facts">
               <span>
                 Poster <code>{short(task.poster)}</code>
@@ -956,7 +1001,8 @@ export function Circuit({ v24 = false }: { v24?: boolean }) {
               <>
                 <h3>
                   {task.method === "panel" ? "Reviewer panel" : task.method === "quorum" ? "Verifier quorum" :
-                    task.method === "human" ? "Human" : "AI"} verdict ·{" "}
+                    task.method === "human" ? "Human" : task.verdict?.metadata?.method === "deterministic" ? "Rule-based" :
+                      task.verdict?.metadata?.method === "hybrid" ? "Hybrid" : task.verdict?.metadata?.method === "model" ? "AI" : "Automated"} verdict ·{" "}
                   {task.status === "SETTLED" ? "Approved" : "Rejected"}
                 </h3>
                 {task.method === "panel" || task.method === "quorum"
@@ -1033,7 +1079,7 @@ export function Circuit({ v24 = false }: { v24?: boolean }) {
             )}
           </section>
           {!readOnly && task.status === "OPEN" && now < task.deadline && address !== task.poster && !isSealedVerifier && (
-            <form className="panel form" onSubmit={submit}>
+            <form className="panel form" onSubmit={submit} key={task.id}>
               <h2>Submit work</h2>
               {task.participation && task.participation !== "open" && <p>
                 {task.participation === "team" ? "Confirm the payout shares with your team" : "Check your assigned wallet and reservation"}{" "}
@@ -1042,9 +1088,15 @@ export function Circuit({ v24 = false }: { v24?: boolean }) {
               <label>
                 Deliverable and evidence
                 <small>This text is public. Include the actual evidence the verifier needs.</small>
-                <textarea rows={6} name="submission" maxLength={maxSubmission} required />
+                <textarea rows={6} name="submission" maxLength={maxSubmission} required value={submission}
+                  onChange={e => setWork({ id: task.id, text: e.target.value, owner: address })} />
               </label>
-              <button className="button primary" disabled={!address || busy}>
+              {visual && <ImageCheck text={submission} add={text => setWork({ id: task.id, text, owner: address })} />}
+              <WalletCheck address={address} funds={state.funds} />
+              {!address && <button type="button" className="button outline" disabled={busy} onClick={connect}>
+                <Wallet size={16} /> Connect worker wallet
+              </button>}
+              <button className="button primary" disabled={!address || busy || !!signingShortfall}>
                 Sign and submit
               </button>
             </form>
@@ -1157,6 +1209,7 @@ export function Circuit({ v24 = false }: { v24?: boolean }) {
           {reviewable && (
             <form className="panel form" onSubmit={human} key={task.status}>
               <h2>Independent review</h2>
+              {visual && task.submission && <ImageCheck text={task.submission} />}
               {task.status === "SUBMITTED" ? (
                 <label>
                   Reason for referral
@@ -1189,9 +1242,10 @@ export function Circuit({ v24 = false }: { v24?: boolean }) {
                   </label>
                 </>
               )}
+              <WalletCheck address={address} funds={state.funds} />
               <button
                 className="button primary"
-                disabled={busy || (task.status !== "SUBMITTED" && (!task.rubric || !task.submission))}
+                disabled={busy || !!signingShortfall || (task.status !== "SUBMITTED" && (!task.rubric || !task.submission))}
               >
                 {task.status === "SUBMITTED" ? "Sign hold" : "Sign verdict"}
               </button>

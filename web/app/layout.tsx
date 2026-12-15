@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { SiteFooter } from "@/components/SiteFooter";
 import { SiteHeader } from "@/components/SiteHeader";
+import { supportsOnyxV24 } from "@/lib/server/realm-context";
 import "@fontsource/barlow-condensed/700.css";
 import "@fontsource/barlow-condensed/800-italic.css";
 import "@fontsource/space-grotesk/400.css";
@@ -16,15 +17,16 @@ export const metadata: Metadata = {
 };
 
 export default function Layout({ children }: { children: React.ReactNode }) {
+  const defaultV24 = supportsOnyxV24();
   return (
     <html lang="en">
       <body>
         <a href="#content" className="skip">
           Skip to content
         </a>
-        <SiteHeader />
+        <SiteHeader defaultV24={defaultV24} />
         <main id="content">{children}</main>
-        <SiteFooter />
+        <SiteFooter defaultV24={defaultV24} />
       </body>
     </html>
   );

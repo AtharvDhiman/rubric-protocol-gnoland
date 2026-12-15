@@ -38,26 +38,42 @@ export function Telemetry({
   circuitPath?: "/circuit" | "/v24/circuit";
 }) {
   const { health: h, analytics: a, queue } = report;
+  const lag = h.lagBlocks == null ? "Unknown" : h.lagBlocks === 0 ? "Caught up"
+    : `${h.lagBlocks} block${h.lagBlocks === 1 ? "" : "s"} behind`;
+  const heartbeat = h.monitor === "Running" ? "Recent" : h.monitor;
+  const retries = h.scheduledRetries === "configured" ? "Configured" :
+    h.scheduledRetries === "off" ? "Off" : "Unavailable";
+  const activeJobs = h.jobs.reduce((count, job) =>
+    ["queued", "running", "retry"].includes(job.status) ? count + job.count : count, 0);
   return (
     <div className="report">
       {monitor ? (
         <>
           <Metrics
             rows={[
-              ["Background monitor", h.monitor],
-              ["In queue", stats.submitted],
+              ["Receipt index", lag],
+              ["Verifier heartbeat", heartbeat],
+              ["Automatic retries", retries],
+              ["Active verifier jobs", activeJobs],
               ["In review", stats.held],
               ...(stats.disputed === undefined ? [] : [["Disputed", stats.disputed] as [string, number]]),
             ]}
           />
           <section className="panel detail">
-            <h2>Monitor activity</h2>
+            <h2>Verification activity</h2>
             <p>
               Latest heartbeat · {date(h.lastRun)}
               <br />
-              Last processed · {date(h.lastWork)}
+              Last recorded result · {date(h.lastWork)}
             </p>
-            <p>Receipt index · {h.indexed ? `block ${h.indexed} / ${h.height}` : "Awaiting first scan"}</p>
+            <p>
+              {h.scheduledRetries === "configured"
+                ? "The scheduled verifier can retry eligible jobs within its shared budget."
+                : h.scheduledRetries === "off"
+                  ? "Scheduled retries are off for this realm."
+                  : "Scheduled retry readiness could not be confirmed."}
+              {" "}An immediate check can also produce a heartbeat.
+            </p>
             {h.result && <p>{h.result}</p>}
           </section>
           <section className="panel detail">
@@ -67,11 +83,11 @@ export function Telemetry({
               <Link className="queue-row" href={`${circuitPath}?id=${row.id}`} key={row.id}>
                 <strong>{row.title} ↗</strong>
                 <span>
-                  {row.status === "dead" ? "Needs operator attention" : row.pending ? "In progress" : row.status === "retry" ? "Retry scheduled" : "Verifier queue"}
+                  {row.status === "dead" ? "Needs operator attention" : row.pending ? "In progress" : row.status === "retry" ? "Waiting for retry" : "Verifier queue"}
                 </span>
                 {row.note && <p>{row.note}</p>}
-          <small>{row.attempts} attempts · queued {new Date(row.queuedAt).toLocaleString()}</small>
-                {row.retry && <small>Retry after {date(row.retry)}</small>}
+                <small>{row.attempts} attempts · queued {new Date(row.queuedAt).toLocaleString()}</small>
+                {row.retry && <small>Eligible for retry after {date(row.retry)}</small>}
               </Link>
             ))}
           </section>
@@ -126,9 +142,15 @@ export function Telemetry({
         </>
       )}
       <section className="panel detail">
+        <h2>Receipt coverage</h2>
+        <p>Chain head · {h.height ?? "Unavailable"}<br />Indexed through · {h.indexed || "Unavailable"}</p>
+        <p>{h.lagBlocks == null ? "Receipt lag is unknown." : lag}</p>
+        <small>Indexed marketplace counts reflect the latest saved checkpoint. The verifier heartbeat tracks separate work.</small>
+      </section>
+      <section className="panel detail">
         <h2>Verifier health</h2>
-        <p>RPC status latency {h.rpcLatency} ms · {h.indexed ? Math.max(0,h.height-h.indexed) + " blocks behind" : "Awaiting receipt index"}</p>
-        <small>Chain head {h.height} · Indexed marketplace counts reflect the last successful scan.</small>
+        <p>RPC status latency · {h.rpcLatency == null ? "Unavailable" : h.rpcLatency + " ms"}</p>
+        {!monitor && <p>Verifier heartbeat · {heartbeat}<br />Automatic retries · {retries}</p>}
         {h.jobs.length > 0 && <p>{h.jobs.map(job=>job.count + " " + job.status).join(" · ")}</p>}
         <p>
           {h.model} · {h.configured ? "API key configured" : "Missing API key"} · {h.threshold}% confidence
@@ -145,7 +167,7 @@ export function Telemetry({
             : "Balance unavailable"}
         </p>
         <Link className="eyebrow" href={`${circuitPath}?view=${monitor ? "stats" : "monitor"}`}>
-          {monitor ? "Telemetry" : "Monitor · " + h.monitor} ↗
+          {monitor ? "Telemetry" : "Open monitor"} ↗
         </Link>
       </section>
     </div>

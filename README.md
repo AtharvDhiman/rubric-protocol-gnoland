@@ -6,11 +6,23 @@ Rubric seals the acceptance criteria for a bounty and locks its GNOT in a Gno.la
 
 ## Verified Onyx testnet transactions
 
-**15 December 2026 · `onyx-1`** — The four V24 test bounties ended in three payouts and one full refund. Each locked 0.100 test GNOT. For each payout, the worker received **0.098** and the protocol received **0.002**. The rejected submission returned **0.100** to the creator. Gas and storage were separate. The archive also includes the original V1 payout.
+The V24 tests below used separate project-controlled accounts on `onyx-1`. The agent jobs prepared the CSV and JSON evidence, and worker wallets signed the matching submissions. Both milestones share one funding transaction. The dispute used two verifier keys and a separate reviewer key. The cancelled panel never voted.
+
+| V24 workflow | Settlement block | Test GNOT |
+| --- | --- | --- |
+| [CSV milestone](https://rubric-protocol-gnoland.vercel.app/v24/proof/711488dde877f374c25153cfd8847fed) | [1869535](https://rpc.onyx.testnets.gno.land/tx?hash=0xa5a6870464a577b10c12f3838087e4052eef75c587263c7320b3fb158e5b5ed4) | 0.049 to worker |
+| [JSON milestone](https://rubric-protocol-gnoland.vercel.app/v24/proof/890410673833c35ecf8c85d3b2ac458c) | [1869541](https://rpc.onyx.testnets.gno.land/tx?hash=0x5486413453197128df7f7aa249c44c3b7c4b292e56062ef079b5859c2293f0e1) | 0.049 to worker |
+| [Team acceptance and split](https://rubric-protocol-gnoland.vercel.app/v24/proof/a17bb7a16eea6dea8870aadbb9c7f2b6) | [1869549](https://rpc.onyx.testnets.gno.land/tx?hash=0xb16e2b75801dcc6541806774f98c9a9ebac19f83d2238335a91c341458b14e90) | 0.0588 + 0.0392 to contributors |
+| [Application, assignment, hold, revision and review](https://rubric-protocol-gnoland.vercel.app/v24/proof/11726d524ac1e87ee4584a82267c95e6) | [1869616](https://rpc.onyx.testnets.gno.land/tx?hash=0x7e4cb692935c096834ebd68bb2e8ea121b9cae1e056218c266629c1e9574c869) | 0.098 to worker |
+| [Two verifier votes, dispute and reviewer decision](https://rubric-protocol-gnoland.vercel.app/v24/proof/df41c76106b4f4d2e5a696b36e192240) | [1869661](https://rpc.onyx.testnets.gno.land/tx?hash=0xa1666d7f18167093ac16fd294edc081ba0365d380184355a1568bd4dbcf302b0) | 0.098 to worker |
+| [Direct invitation and Gemini verification](https://rubric-protocol-gnoland.vercel.app/v24/proof/d553e95870981208e5684278b81b21a1) | [1869674](https://rpc.onyx.testnets.gno.land/tx?hash=0x38b608dd126294f3382bdf0d01a637c34e0a0d0a5b343a13b7fada8b907216ae) | 0.098 to worker |
+| [Panel escrow cancelled before submission](https://rubric-protocol-gnoland.vercel.app/v24/proof/413fe9e31c5d86d48aa48dce3219bf57) | [1869754](https://rpc.onyx.testnets.gno.land/tx?hash=0x440e6238deae3b9f48f7efb539bdd6da556ae7b228ec0a16a7cbcf61177f2bda) | 0.05 returned to poster |
+
+The original four V24 runs below each locked 0.100 test GNOT. Each approval paid 0.098 to the worker and 0.002 to the protocol. Rejection returned 0.100 to the creator. Gas and storage were separate. V1 proofs retain their original realm.
 
 Open a proof to read the criteria, submission and decision. Select **Verify proof** to compare it with the chain. Each block number below opens the corresponding transaction on the official Onyx RPC.
 
-Both [Proof Explorer](https://rubric-protocol-gnoland.vercel.app/proof#onyx) and [V24 Proof Explorer](https://rubric-protocol-gnoland.vercel.app/v24/proof#onyx) accept the bounty IDs and transaction hashes below. Expand a record to see the full hashes. Run `npm run verify:onyx` from `web/` to check all 17 bounty receipts and 14 supporting transactions against the public app and the Onyx RPC. This check needs no wallet.
+Both [Proof Explorer](https://rubric-protocol-gnoland.vercel.app/proof#onyx) and [V24 Proof Explorer](https://rubric-protocol-gnoland.vercel.app/v24/proof#onyx) accept bounty IDs and transaction hashes. Expand a record for full hashes. Run `npm run verify:onyx` from `web/` to check the certificates, transfers and supporting transactions against the public app and the Onyx RPC without a wallet.
 
 | Public proof | Seal | SubmitWork | RecordHold | RecordVerdict |
 | --- | ---: | ---: | ---: | ---: |

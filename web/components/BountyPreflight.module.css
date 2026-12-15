@@ -1,0 +1,114 @@
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(305px, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.layout > :global(.form) {
+  max-width: none;
+  min-width: 0;
+}
+
+.aside {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+}
+
+.preview, .check {
+  min-width: 0;
+  display: grid;
+  gap: 12px;
+  padding: clamp(16px, 2vw, 24px);
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: #111713;
+  overflow-wrap: anywhere;
+}
+
+.preview {
+  gap: 20px;
+  background: linear-gradient(145deg, #252f1f 0%, var(--panel) 42%);
+}
+
+.preview .check {
+  border: none;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  padding: 18px 0 0;
+  background: none;
+}
+
+.check strong, .success {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.check strong svg, .check .success, .payout b {
+  color: var(--lime);
+}
+
+.check code {
+  font-size: .8rem;
+  display: block;
+  margin-bottom: 10px;
+}
+
+.check p, .preview p, .hint {
+  color: var(--muted);
+  font-size: .89rem;
+  line-height: 1.5;
+}
+
+.hint {
+  padding: 12px 15px;
+  color: var(--paper);
+  border-left: 2px solid var(--lime);
+  background: #d5ff380c;
+}
+
+.preview .warning, .check .warning, .layout .warning {
+  color: #ffbe90;
+}
+
+.payout {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 15px;
+}
+
+.payout b {
+  font: italic 800 clamp(2.35rem, 4vw, 3.5rem) / 1 var(--display);
+}
+
+.payout b span {
+  font-size: .47em;
+}
+
+.figures {
+  display: grid;
+  gap: 8px;
+  font-size: .88rem;
+  margin: 0;
+}
+
+.figures div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.figures dt { color: var(--muted); }
+.figures dd { margin: 0; font-variant-numeric: tabular-nums; font-weight: 600; }
+.figures + p { margin-top: 10px; }
+.layout input[aria-invalid="true"] { border-color: #ffbe90; }
+.layout label.challenge { grid-template-columns: auto 1fr; gap: 10px; align-items: center; }
+.challenge input { width: 18px; height: 18px; margin: 0; accent-color: var(--lime); }
+.challenge small { grid-column: 2; }
+
+@media (max-width: 900px) {
+  .layout { grid-template-columns: minmax(0, 1fr); }
+}

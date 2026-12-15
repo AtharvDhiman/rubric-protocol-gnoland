@@ -2,7 +2,8 @@ import Image from "next/image";
 import Link from "next/link";
 import { ArrowDown, ArrowRight, ArrowUpRight, Fingerprint, Flag, LockKeyhole, ScanLine } from "lucide-react";
 import { RaceGuide } from "@/components/RaceGuide";
-import { onyxGnoweb, onyxPayoutPath } from "@/lib/public-demo";
+import { demoLinks } from "@/lib/public-demo";
+import { supportsOnyxV24 } from "@/lib/server/realm-context";
 
 const capabilities = [
   { icon: LockKeyhole, title: "Seal the criteria", description: "Commit to the rules and lock the bounty." },
@@ -11,20 +12,22 @@ const capabilities = [
 ];
 
 export default function Home() {
+  const v24 = supportsOnyxV24();
+  const links = demoLinks(v24);
   return (
     <>
       <section className="hero" aria-labelledby="hero-title">
         <div className="wrap hero-inner">
           <div className="hero-copy">
             <div className="eyebrow hero-label">
-              <span className="signal" /> Bounty escrow on Gno.land
+              <span className="signal" /> {v24 ? "Gno.land · Onyx V24 testnet" : "Bounty escrow on Gno.land"}
             </div>
             <h1 id="hero-title">
               <span>BUILT FOR</span> <em>PROOF.</em>
             </h1>
             <p>AI-powered bounty escrow with verifiable work and on-chain GNOT payments.</p>
             <div className="actions">
-              <Link className="button primary" href="/circuit">
+              <Link className="button primary" href={links.circuit}>
                 Browse bounties <ArrowRight size={19} />
               </Link>
               <a className="button outline hero-secondary" href="#format">
@@ -62,14 +65,14 @@ export default function Home() {
             <em>THE RECEIPT.</em>
           </h2>
           <p>
-            See how two Adena wallets settled a real Onyx bounty. Follow the sealed criteria, Gemini verdict and
-            GNOT payout in the public proof.
+            See how two Adena wallets settled {v24 ? "an Onyx V24" : "an Onyx"} bounty. Follow the sealed criteria,
+            Gemini verdict and test GNOT payout in the public proof.
           </p>
           <div className="actions">
-            <Link className="button outline" href={onyxPayoutPath}>
+            <Link className="button outline" href={links.payout}>
               Inspect the Onyx payout <ArrowUpRight size={17} />
             </Link>
-            <a className="button outline" href={onyxGnoweb}>
+            <a className="button outline" href={links.gnoweb}>
               Open Gnoweb <ArrowUpRight size={17} />
             </a>
           </div>

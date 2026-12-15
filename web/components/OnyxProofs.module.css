@@ -88,7 +88,7 @@
 .ops { background: #121815; padding-block: 9px; }
 .ops summary { font-weight: 600; }
 .ops summary span { margin-left: 10px; }
-.board details p { padding-block: 6px; }
+.board details p { padding-block: 6px; overflow-wrap: anywhere; }
 
 .receipts { margin: 8px 0; padding: 0; list-style: none; }
 .receipts li { border-top: 1px solid var(--line); }

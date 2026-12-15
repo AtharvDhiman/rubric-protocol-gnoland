@@ -3,21 +3,22 @@ import { addressPattern, hashPattern, idPattern, type Receipt, type Task } from 
 import { blockHeight, getTask, getVerifierQuorum, getWorkflow, network, rpcRead, scope } from "./chain";
 import { projectTask } from "./task-index";
 import { receiptFloor } from "./realm-context";
+import { matchSettlement, type ChainEvent } from "./settlement";
 import { checkpoint, monitorState, putReceipt } from "./storage";
 import type { Workflow } from "../workflow";
 import type { VerifierQuorum } from "../quorum";
 
-type ChainEvent = { "@type": string; type: string; pkg_path: string; attrs: { key: string; value: string }[] };
 type Result = { ResponseBase?: { Error: unknown; Events?: ChainEvent[] | null } };
 type Block = { block: { header: { chain_id: string; height: string; time: string }; data: { txs: string[] } } };
 
 export function eventRecords(result: Result, realm: string) {
   const base = result.ResponseBase;
   if (!base || base.Error) return [];
-  return (base.Events ?? []).flatMap((e) => {
+  const records = (base.Events ?? []).flatMap((e) => {
     if (
       e["@type"] !== "/tm.Event" ||
       e.pkg_path !== realm ||
+      !e.type || !e.attrs ||
       !["Seal", "SubmitWork", "RequestRevision", "SubmitRevision", "CastVerifierVote", "RecordHold", "ProposeVerdict", "OpenDispute", "RecordVerdict", "Reclaim", "CancelBounty"].includes(e.type)
     )
       return [];
@@ -31,6 +32,10 @@ export function eventRecords(result: Result, realm: string) {
       return [];
     return [{ task: attrs.id, method: e.type, signer: attrs.signer ?? "", commitment }];
   });
+  // SubmitRevision also emits a compatibility SubmitWork. Preserve the original
+  // submission slot when a catch-up batch contains both versions of the work.
+  const revisions = new Set(records.filter(r => r.method === "SubmitRevision").map(r => r.task + r.commitment));
+  return records.filter(r => r.method !== "SubmitWork" || !revisions.has(r.task + r.commitment));
 }
 
 export function matchesEvent(t: Task, r: Receipt) {
@@ -63,6 +68,10 @@ export function matchesProofEvent(t: Task, r: Receipt, workflow?: Workflow | nul
   if (r.method === "CastVerifierVote")
     return r.task === t.id && Boolean(quorum?.votes.some(vote => vote.verifier === r.signer && vote.evidence === r.commitment));
   if (r.task !== t.id || !workflow?.revisions.length) return matchesEvent(t, r);
+  // A completed revision clears the live hold hash, but its original
+  // RecordHold is still part of the task history and can be re-read by hash.
+  if (r.method === "RecordHold" && !t.holdHash && workflow.revisions[0].after)
+    return hashPattern.test(r.commitment) && addressPattern.test(r.signer);
   if (r.method === "RequestRevision")
     return workflow.revisions.some(entry => entry.detail === r.commitment && entry.reviewer === r.signer);
   if (r.method === "SubmitRevision")
@@ -71,7 +80,8 @@ export function matchesProofEvent(t: Task, r: Receipt, workflow?: Workflow | nul
   return matchesEvent(t, r);
 }
 
-async function blockRecords(height: number, results: Result[]) {
+type SettlementCheck = { task: Task; feeBps: number };
+async function blockRecords(height: number, results: Result[], check?: SettlementCheck) {
   const net = network();
   const found = results.flatMap((result, index) =>
     eventRecords(result, net.realm).map((record) => ({ record, index })),
@@ -83,25 +93,28 @@ async function blockRecords(height: number, results: Result[]) {
     throw new Error("Block identity mismatch.");
   return found.map(({ record, index }) => {
     const hash = createHash("sha256").update(Buffer.from(block.data.txs[index], "base64")).digest("hex");
-    return { ...record, hash, height, time };
+    const transfersMatch = check && check.task.id === record.task
+      ? matchSettlement(net, check.task, check.feeBps, record.method, results[index].ResponseBase?.Events ?? [])
+      : undefined;
+    return { ...record, hash, height, time, ...(transfersMatch === undefined ? {} : { transfersMatch }) };
   });
 }
 
-async function atHeight(height: number) {
+async function atHeight(height: number, check?: SettlementCheck) {
   const data = await rpcRead<{ height: string; results: { deliver_tx: Result[] | null } }>(
     "block_results?height=" + height,
   );
   if (Number(data.height) !== height) throw new Error("Result height mismatch.");
-  return blockRecords(height, data.results.deliver_tx ?? []);
+  return blockRecords(height, data.results.deliver_tx ?? [], check);
 }
 
 // Wallet hashes serve only as lookup hints. Trust successful events from the configured realm.
-export async function confirmReceipts(task: Task, hash: string, workflow?: Workflow | null, quorum?: VerifierQuorum | null) {
+export async function confirmReceipts(task: Task, hash: string, workflow?: Workflow | null, quorum?: VerifierQuorum | null, feeBps?: number) {
   if (!hashPattern.test(hash)) return [];
   const tx = await rpcRead<{ height: string }>("tx?hash=0x" + hash);
   const height = Number(tx.height);
   if (!Number.isSafeInteger(height) || height < (receiptFloor() ?? 1)) return [];
-  const records = await atHeight(height);
+  const records = await atHeight(height, feeBps === undefined ? undefined : { task, feeBps });
   return records.filter((r) => r.hash === hash && matchesProofEvent(task, r, workflow, quorum));
 }
 

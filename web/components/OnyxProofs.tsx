@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ArrowUpRight, ChevronDown, ExternalLink, Flag } from "lucide-react";
 import { gnot } from "@/lib/circuit";
-import { onyxTxURL, proofPath, type OnyxProof, type OnyxReceipt } from "@/lib/onyx-proofs";
+import { archiveTransactions, onyxTxURL, proofPath, type OnyxProof, type OnyxReceipt } from "@/lib/onyx-proofs";
 import { transfers } from "@/lib/proof";
 import styles from "./OnyxProofs.module.css";
 
@@ -24,8 +24,11 @@ function Receipts({ rows, match }: { rows: OnyxReceipt[]; match?: string }) {
 function Settlement({ record, match }: { record: OnyxProof; match?: string }) {
   const { payout, fee, refund } = transfers({ task: record, feeBps: record.feeBps });
   const result = refund ? "Refunded" : "Paid";
-  const verdict = record.receipts[record.receipts.length - 1];
-  const route = record.method === "human" ? "Hold → Reviewer approval" : refund ? "Gemini rejection" : "Gemini approval";
+  const transactions = archiveTransactions(record);
+  const settlement = transactions[transactions.length - 1];
+  const transactionLabel = record.method === "cancel" ? "Cancellation" : "Verdict";
+  const route = record.workflow?.route ??
+    (record.method === "human" ? "Hold → Reviewer approval" : refund ? "Gemini rejection" : "Gemini approval");
   return (
     <article className={styles.entry} data-result={record.status}>
       <div className={styles.summary}>
@@ -36,10 +39,11 @@ function Settlement({ record, match }: { record: OnyxProof; match?: string }) {
         <div className={styles.amount}>
           <strong>{gnot(payout || refund)} GNOT {result.toLowerCase()}</strong>
           <span>{refund ? "Full refund to creator" : gnot(fee) + " GNOT protocol fee"}</span>
+          {record.workflow?.shares && <span>{record.workflow.shares.map(share => gnot(share.amount)).join(" + ")} GNOT</span>}
         </div>
-        <a className={styles.verdict} href={onyxTxURL(verdict)} target="_blank" rel="noopener noreferrer"
-          aria-label={record.title + " · Verdict transaction at block " + verdict.height}>
-          Block {verdict.height.toLocaleString("en-US")} <ExternalLink size={13} aria-hidden="true" />
+        <a className={styles.verdict} href={onyxTxURL(settlement)} target="_blank" rel="noopener noreferrer"
+          aria-label={record.title + " · " + transactionLabel + " transaction at block " + settlement.height}>
+          Block {settlement.height.toLocaleString("en-US")} <ExternalLink size={13} aria-hidden="true" />
         </a>
         <Link className={styles.openProof} href={proofPath(record)} prefetch={false}
           aria-label={"Open proof for " + record.title}>
@@ -48,11 +52,16 @@ function Settlement({ record, match }: { record: OnyxProof; match?: string }) {
       </div>
       <details className={styles.trail} open={match ? true : undefined}>
         <summary>
-          <ChevronDown size={14} aria-hidden="true" /> {record.receipts.length} receipts
+          <ChevronDown size={14} aria-hidden="true" /> {transactions.length} receipts
           <code>{record.id}</code>
         </summary>
         {record.reviewNote && <p>{record.reviewNote}</p>}
-        <Receipts rows={record.receipts} match={match} />
+        {record.workflow?.projectId && <p>Both stages share one funding transaction. Each has its own payout.
+          {" "}Project <code>{record.workflow.projectId}</code></p>}
+        {record.workflow?.shares?.map(({ wallet, amount }) =>
+          <p key={wallet}>{amount.toLocaleString("en-US")} ugnot → <code>{wallet}</code></p>)}
+        {record.workflow?.shares && <p>{fee.toLocaleString("en-US")} ugnot → Protocol fee</p>}
+        <Receipts rows={transactions} match={match} />
       </details>
     </article>
   );

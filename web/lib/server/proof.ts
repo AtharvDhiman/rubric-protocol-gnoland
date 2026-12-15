@@ -61,7 +61,7 @@ export async function proofReference(id: string) {
   const hints = Array.from(new Set(cached.filter(receipt => matchesProofEvent(task, receipt, workflow, quorum)).map(receipt => receipt.hash)));
   const events = [];
   for (let offset = 0; offset < Math.min(hints.length, proofReceiptLimit); offset += 5)
-    events.push(...(await Promise.all(hints.slice(offset, offset + 5).map(hash => confirmReceipts(task, hash, workflow, quorum)))).flat());
+    events.push(...(await Promise.all(hints.slice(offset, offset + 5).map(hash => confirmReceipts(task, hash, workflow, quorum, config.feeBps)))).flat());
   const { realm, chainId } = network();
   return { realm, chainId, block: head.height, feeBps: config.feeBps, task, receipts: events.slice(0, proofReceiptLimit),
     ...(workflow ? { workflow } : {}), ...(quorum ? { quorum } : {}) };

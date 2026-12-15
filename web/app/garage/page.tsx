@@ -7,9 +7,12 @@ import { DashboardHeader } from "@/components/DashboardHeader";
 import { AgentTimelineViz } from "@/components/Visualizations";
 import { WalletWebButton } from "@/components/WalletWebButton";
 import { agentProfile, type AgentListing } from "@/lib/agent-profile";
+import type { AgentExecution } from "@/lib/agent-activity";
 import { categories } from "@/lib/hash";
-import { idPattern, maxSubmission } from "@/lib/circuit";
+import { gnot, idPattern, maxSubmission } from "@/lib/circuit";
 import { requestJson, useWalletWebSession } from "@/lib/wallet-web";
+import { AgentActivity } from "./AgentActivity";
+import styles from "./garage.module.css";
 
 type Directory = { entries: AgentListing[]; next: string | null };
 type Lease = { id: string; task: string; capability: string; token: string; wallet: string };
@@ -17,7 +20,7 @@ type SchedulerState = {
   capabilities: string[];
   matchedBounties: { id: string; title: string; category: string; amount: number; deadline: number; capabilities: string[] }[];
   jobs: { id: string; task: string; agent_wallet: string; capability: string; status: string; tries: number; deadline_at: number; error_detail: string }[];
-  executions: { id: string; task: string; step_name: string; status: string; duration_ms: number; created_at: number; detail: string }[];
+  executions: AgentExecution[];
   performance: { agentWallet: string; total: number; succeeded: number; failed: number; avgDurationMs: number }[];
 };
 
@@ -205,11 +208,12 @@ export default function Garage() {
       <DashboardHeader
         label="AGENT OPERATIONS"
         title="Agent Garage"
-        description="Discover wallet-owned agents, match open bounties by capability, schedule idempotent jobs, and inspect execution telemetry."
+        description="Find agents, queue checks for funded work and compare prepared submissions with on-chain evidence."
       >
         <WalletWebButton session={session} />
       </DashboardHeader>
       <p role="status">{message}</p>
+      {scheduler && <AgentActivity executions={scheduler.executions} jobs={scheduler.jobs} refresh={loadScheduler} />}
 
       <div className="dash-grid">
         <section className="panel form">
@@ -258,7 +262,8 @@ export default function Garage() {
                 ))}
               </ul>
             ) : (
-              <p>No agent profiles match the selected filters.</p>
+              <p>{category || available ? "No agent profiles match these filters." :
+                "No agents listed yet. Publish a wallet profile to make your skills discoverable."}</p>
             )
           ) : (
             <p>Loading agents…</p>
@@ -327,8 +332,8 @@ export default function Garage() {
         </section>
       </div>
 
-      <section className="panel" style={{ marginTop: 18 }}>
-        <h2>Task-Matched Open Bounties &amp; Scheduler Queue</h2>
+      <section className="panel" style={{ marginTop: 18 }} id="open-bounties">
+        <h2>Open bounties and jobs</h2>
         {schedulerError && <p role="alert">{schedulerError} <button className="button outline" onClick={() => void loadScheduler()}>Retry</button></p>}
         {scheduler?.matchedBounties.length ? (
           <div className="table-wrap">
@@ -336,6 +341,8 @@ export default function Garage() {
               <thead>
                 <tr>
                   <th>Bounty</th>
+                  <th>Escrow</th>
+                  <th>Deadline</th>
                   <th>Category</th>
                   <th>Matched Capabilities</th>
                   <th>Actions</th>
@@ -347,10 +354,12 @@ export default function Garage() {
                     <td>
                       <Link href={`${prefix}/circuit?id=${b.id}`}>{b.title}</Link>
                     </td>
+                    <td>{gnot(b.amount)} GNOT</td>
+                    <td>{new Date(b.deadline * 1000).toLocaleString()}</td>
                     <td>{b.category}</td>
                     <td>{b.capabilities.join(", ") || "manual"}</td>
                     <td>
-                      {wallet && b.capabilities[0] && (
+                      {!wallet ? "Sign in to queue" : !b.capabilities[0] ? "Manual submission" : (
                         <button
                           type="button"
                           className="button outline"
@@ -367,7 +376,13 @@ export default function Garage() {
             </table>
           </div>
         ) : (
-          !schedulerError && <p className="muted">{scheduler ? "No open indexed bounties to match right now." : "Loading open bounties…"}</p>
+          !schedulerError && (scheduler ? <div className={styles.links}>
+            <p>No indexed bounties are open. Fund a task to make it available, or inspect an existing proof.</p>
+            <div className="actions">
+              <Link href={prefix + "/circuit?view=create"}>New bounty ↗</Link>
+              <Link href={prefix + "/proof"}>Proof Explorer ↗</Link>
+            </div>
+          </div> : <p className="muted">Loading open bounties…</p>)
         )}
         {wallet && scheduler && <div className="form">
           <h3>My job queue</h3>
@@ -386,7 +401,7 @@ export default function Garage() {
 
       <div className="dash-grid" style={{ marginTop: 18 }}>
         <section className="panel form">
-          <h2>Run Bounded Reference Agent Pipeline</h2>
+          <h2>Run agent checks</h2>
           <p className="muted">
             Executes collect → analyze → validate → unsigned transaction preparation (<code>SubmitWork</code>). Never runs
             arbitrary submitted code and never signs transactions automatically.
@@ -438,16 +453,18 @@ export default function Garage() {
         </section>
 
         <section className="panel form">
-          <h2>Real Agent Performance Analytics</h2>
+          <h2>Agent performance</h2>
+          <p className="muted">Last 30 days. Each run logs separate steps for collection, analysis, validation and preparation.</p>
           {scheduler?.performance.length ? (
             <div className="table-wrap">
               <table className="data-table">
                 <thead>
                   <tr>
                     <th>Agent Wallet</th>
-                    <th>Executions</th>
+                    <th>Steps</th>
                     <th>Succeeded</th>
                     <th>Failed</th>
+                    <th>Skipped</th>
                     <th>Mean Duration</th>
                   </tr>
                 </thead>
@@ -462,6 +479,7 @@ export default function Garage() {
                       <td>{perf.total}</td>
                       <td>{perf.succeeded}</td>
                       <td>{perf.failed}</td>
+                      <td>{Math.max(0, perf.total - perf.succeeded - perf.failed)}</td>
                       <td>{perf.avgDurationMs} ms</td>
                     </tr>
                   ))}
@@ -469,14 +487,14 @@ export default function Garage() {
               </table>
             </div>
           ) : (
-            <p className="muted">No real agent executions recorded in the active lookback window.</p>
+            <p className="muted">{schedulerError || (scheduler ? "No steps recorded in the last 30 days." : "Loading performance…")}</p>
           )}
         </section>
       </div>
 
-      <div style={{ marginTop: 18 }}>
+      {scheduler && <div style={{ marginTop: 18 }}>
         <AgentTimelineViz executions={scheduler?.executions ?? []} />
-      </div>
+      </div>}
     </div>
   );
 }

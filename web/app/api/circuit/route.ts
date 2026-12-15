@@ -24,6 +24,7 @@ import {
   getStats,
   getTask,
   getVerifierQuorum,
+  getWorkflow,
   isReviewer,
   network,
   scope,
@@ -182,10 +183,12 @@ export async function GET(request: Request) {
       page, cursor: cursor ?? undefined,
     });
     const records = await Promise.all(indexed.tasks.map(expand));
-    const quorum = detail?.quorumThreshold ? await getVerifierQuorum(detail.id) : null;
-    const events = detail
-      ? (await receipts(scope(), detail.id)).filter(r => matchesProofEvent(detail, r, null, quorum))
-      : isMine ? await receiptsForTasks(scope(),records.map(t => t.id)) : [];
+    const [quorum, workflow, history] = await Promise.all([
+      detail?.quorumThreshold ? getVerifierQuorum(detail.id) : null,
+      detail?.revisionLimit ? getWorkflow(detail.id) : null,
+      detail ? receipts(scope(), detail.id) : isMine ? receiptsForTasks(scope(), records.map(t => t.id)) : [],
+    ]);
+    const events = detail ? history.filter(r => matchesProofEvent(detail, r, workflow, quorum)) : history;
     const activity = isMine && viewer ? selectTasks(records, new URLSearchParams("view=mine"), viewer, events,
       await reviewActivity(scope(),viewer)).activity : {};
     const head = await chainHead();
@@ -307,9 +310,12 @@ export async function POST(request: Request) {
       const submission = parseSubmission(value);
       if (!matchesSubmission(task, submission)) return error("Work does not match the committed hash.", 409);
       const saved = await saveEvidence(key, task.id, "submission", task.submissionHash, submission);
-      if (!task.quorumThreshold) await enqueue(key, task.id);
+      // Revisions remain with the reviewer. Replaying evidence after settlement
+      // must not create a new verifier job or consume a provider request.
+      const needsVerifier = task.status === "SUBMITTED" && !task.quorumThreshold;
+      if (needsVerifier) await enqueue(key, task.id);
       // The verifier handles visual referrals and deterministic checks without model credentials.
-      if (!task.quorumThreshold && saved && process.env.VERCEL === "1" && verifierConfigured()) {
+      if (needsVerifier && saved && process.env.VERCEL === "1" && verifierConfigured()) {
         after(bindRealm(async () => {
           try {
             const result = await verify(task.id);

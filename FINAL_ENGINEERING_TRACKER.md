@@ -1,5 +1,16 @@
 # Rubric Protocol — Final Engineering Completion & Production Upgrade Tracker
 
+## 15 December 2026 (IST) / V24 workflow and proof checks
+
+- [x] Route landing and practice links to the configured realm, preserve V1 deep links and distinguish local practice from a signed transaction.
+- [x] Display the realm cap, fee, storage reserve and inspection requirements. Preserve drafts and hash images locally.
+- [x] Keep revision history in task and certificate APIs and avoid new automatic jobs for held or final work.
+- [x] Check transfers, quorum events, reviewer decisions, revisions and team shares in portable proofs and replay.
+- [x] Run two signed QA agent jobs. Compare content and wallet identity separately.
+- [x] Test two milestones, team acceptance, selection, revision, invitation, verifier votes, dispute and reviewer settlement on Onyx. [Receipts](README.md#verified-onyx-testnet-transactions).
+- [x] Confirm a full pre-submission panel cancellation refund on Onyx and remove temporary QA privileges. Timed panel voting was exercised in the local Gno tests only.
+- [x] Separate receipt lag from verifier heartbeat and bound scheduled recovery on both realms.
+
 ## 15 December 2026 (IST) / Dual-realm engineering audit
 
 - [x] Connect V24 workflows, milestones, revisions, quorum, evidence recovery, teams, agent jobs, the developer tools and wallet-bound activity to the deployed realm.

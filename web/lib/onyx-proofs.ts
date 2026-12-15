@@ -1,5 +1,6 @@
 import { transactionHash, type CircuitNetwork, type Receipt } from "./circuit";
 import { onyxV24Realm } from "./onyx-v24";
+import { onyxWorkflows } from "./onyx-workflows";
 import { onyxRPC } from "./server/rpc";
 
 // Both local proof routes must resolve to the published realms.
@@ -13,7 +14,12 @@ export type OnyxProof = {
   version: "V1" | "V24";
   title: string;
   reviewNote?: string;
-  method: "human" | "ai";
+  method: "human" | "ai" | "quorum" | "panel" | "cancel";
+  workflow?: {
+    route: string;
+    projectId?: string;
+    shares?: { wallet: string; amount: number }[];
+  };
   status: "SETTLED" | "REFUNDED";
   amount: number;
   feeBps: number;
@@ -97,6 +103,7 @@ export const onyxProofs: OnyxProof[] = [
       { method: "RecordVerdict", height: 1845283, hash: "0bb84b1ae092782c9b31e653ca724eac6a8033287ac26c50919cc3510dcf7727" },
     ],
   },
+  ...onyxWorkflows,
 ];
 
 // Funding and role changes are separate from the bounty's escrow transfers.
@@ -125,11 +132,24 @@ export function onyxTxURL(receipt: OnyxReceipt) {
   return onyxRPC + "/tx?hash=0x" + receipt.hash;
 }
 
+// A quorum vote and proposal can share a transaction. Each milestone has
+// its own Seal event, but the funding transaction is shared across stages.
+export function archiveTransactions(record: OnyxProof) {
+  const byHash = new Map<string, OnyxReceipt>();
+  for (const row of record.receipts) {
+    const previous = byHash.get(row.hash);
+    if (previous) previous.method += " + " + row.method;
+    else byHash.set(row.hash, { ...row });
+  }
+  return [...byHash.values()];
+}
+
 export function matchOnyxRecords(query: string) {
   const value = query.trim();
   const hash = transactionHash(value);
   return {
-    proofs: onyxProofs.filter(p => !value || p.id === value.toLowerCase() || p.receipts.some(r => r.hash === hash)),
+    proofs: onyxProofs.filter(p => !value || p.id === value.toLowerCase() ||
+      p.workflow?.projectId === value.toLowerCase() || p.receipts.some(r => r.hash === hash)),
     operations: onyxOperations.filter(r => !value || r.hash === hash),
     hash,
   };

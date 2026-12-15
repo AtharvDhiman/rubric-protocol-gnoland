@@ -1,6 +1,8 @@
 name: Onyx queue and index recovery
 on:
   schedule:
+    # Only the original hourly slot can run the verifier. Other slots update receipts.
+    - cron: "8,38,53 * * * *"
     - cron: "23 * * * *"
   workflow_dispatch:
 permissions: {}
@@ -9,33 +11,19 @@ concurrency:
   cancel-in-progress: false
 jobs:
   check:
+    if: github.repository == 'AtharvDhiman/rubric-protocol-gnoland' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 3
-    env:
-      WORKER_TOKEN: ${{ secrets.RUBRIC_CRON_SECRET }}
+    permissions:
+      contents: read
+    timeout-minutes: 5
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: web/scripts/onyx-recovery.mjs
+          sparse-checkout-cone-mode: false
       - name: Check the production realm and recover queued work
-        shell: bash
-        run: |
-          set -euo pipefail
-          origin=https://rubric-protocol-gnoland.vercel.app
-          state=$(curl -fsS --max-time 12 "$origin/api/circuit/health")
-          if [ "$(jq -r .callable <<< "$state")" != true ]; then
-            echo "Production realm is unavailable or awaiting approval."
-            exit 0
-          fi
-          test -n "$WORKER_TOKEN"
-          curl -fsS --max-time 100 -H "Authorization: Bearer $WORKER_TOKEN" "$origin/api/circuit/monitor?work=verify" > /dev/null &
-          verify_pid=$!
-          (
-            index=$(curl -fsS --max-time 55 -H "Authorization: Bearer $WORKER_TOKEN" "$origin/api/circuit/monitor?work=index")
-            remaining=$(jq -r '[(.index.remaining // 0), (.v24.index.remaining // 0)] | max' <<< "$index")
-            deferred=$(jq -r '.deferred or .v24.deferred' <<< "$index")
-            if [ "$remaining" -gt 120 ] || [ "$deferred" = true ]; then
-              echo "Continuing the confirmed block index from its saved checkpoint."
-              curl -fsS --max-time 54 -H "Authorization: Bearer $WORKER_TOKEN" "$origin/api/circuit/monitor?work=index" > /dev/null
-            fi
-          ) &
-          index_pid=$!
-          wait "$verify_pid"
-          wait "$index_pid"
+        env:
+          WORKER_TOKEN: ${{ secrets.RUBRIC_CRON_SECRET }}
+          RUN_VERIFIER: ${{ github.event_name == 'workflow_dispatch' || github.event.schedule == '23 * * * *' }}
+        run: node web/scripts/onyx-recovery.mjs
