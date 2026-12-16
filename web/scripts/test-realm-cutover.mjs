@@ -149,6 +149,17 @@ try {
   await page.waitForURL(site + "/v25/proof");
   await byRole("region", "Five-minute vote timeline").waitFor();
   await page.getByText("Archived proof · chain check available", { exact: true }).waitFor();
+  const mainnet = byRole("region", "Mainnet deployment");
+  await mainnet.getByText(legacy, { exact: true }).waitFor();
+  const report = await readWhile("/api/mainnet/deployment", () => button("Verify mainnet").click());
+  assert.equal(report.chain, "gnoland-1");
+  assert.equal(report.realm, legacy);
+  assert.equal(report.upload.height, 2331374);
+  assert.equal(report.upload.verified, true);
+  assert.ok(["pending", "live"].includes(report.activation));
+  assert.equal(report.callable, report.activation === "live");
+  await mainnet.getByText(report.callable ? /Realm live\./ : /Activation pending\./).waitFor();
+  console.log("PASS", "Mainnet receipt", report.activation, "observed at", report.observedHeight);
   const explorer = page.locator(".proof-explorer").getByRole("link", { name: "Proof Explorer", exact: true });
   assert.equal(await explorer.getAttribute("href"), "/v25/proof?search=");
   await readWhile("/api/v25/proof", () => explorer.click());

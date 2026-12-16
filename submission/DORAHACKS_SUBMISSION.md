@@ -1,6 +1,34 @@
 # DoraHacks field copy
 
-This draft describes the working Onyx release. The [requirements and verification guide](../HACKATHON_SUBMISSION.md) keeps the organizer's mandatory fields separate from the suggested presentation below. The [submission portal](https://dorahacks.io/hackathon/gnome-tavern/build) was not used to file this draft. A final video and verified mainnet details remain outstanding.
+This is a draft for the [submission portal](https://dorahacks.io/hackathon/gnome-tavern/build). Check the [deployment evidence](DEPLOYMENT_PROOFS.md) and [final checklist](FINAL_SUBMISSION_CHECKLIST.md) before filing. Copy the text in the Details block with both mainnet lines first.
+
+## Details
+
+```text
+Mainnet deployment link: https://gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit
+Mainnet realm or package path: gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit
+
+Rubric Protocol — Proof Circuit
+
+Rubric locks a bounty and commits its acceptance criteria before work begins. A contributor signs a record of the work. The verifier checks each criterion and can refer uncertain results to a reviewer. The Gno realm enforces settlement. Anyone can compare the original agreement with the evidence, ruling and payment in Proof Explorer.
+
+The Onyx deployer uploaded the mainnet package at block 2,331,374. It passed GPAS and is configured to start with deposits paused. The hosted application and the demonstrated payout use Onyx V25 testnet GNOT.
+
+Mainnet upload receipt
+https://rpc.gno.land/tx?hash=0x936D22128574E1DC6E95E8753E7F51FC8CD30B7BF8EFD946983ACC515ED8B6C9
+
+Onyx V25 realm
+https://onyx.testnets.gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit/v25
+
+Open the showcase bounty and choose Verify proof to compare the receipts with Onyx.
+https://rubric-protocol-gnoland.vercel.app/v25/proof/6d8f3be8458c463e87a318e2d11e3d96
+
+Try the guided simulation without a wallet.
+https://rubric-protocol-gnoland.vercel.app/demo
+
+Source and verification instructions
+https://github.com/AtharvDhiman/rubric-protocol-gnoland
+```
 
 ## Suggested fields
 
@@ -14,10 +42,10 @@ This draft describes the working Onyx release. The [requirements and verificatio
 | Source | [GitHub](https://github.com/AtharvDhiman/rubric-protocol-gnoland) |
 | Application | [Proof Circuit](https://rubric-protocol-gnoland.vercel.app/) |
 | Interactive demo | [Practice without a wallet](https://rubric-protocol-gnoland.vercel.app/demo) |
-| Testnet deployment | [Onyx Gnoweb](https://onyx.testnets.gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit) |
-| Testnet proof | [Confirmed payout](https://rubric-protocol-gnoland.vercel.app/proof/c9290d29d5304349a18bd709e74a9262) |
+| Testnet deployment | [Onyx V25 Gnoweb](https://onyx.testnets.gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit/v25) |
+| Testnet proof | [Showcase bounty](https://rubric-protocol-gnoland.vercel.app/v25/proof/6d8f3be8458c463e87a318e2d11e3d96) |
 
-## Details for screening
+## Optional supporting material
 
 ### Rubric Protocol — Proof Circuit
 
@@ -27,7 +55,7 @@ Rubric gives both parties a record they can check. The client funds a bounty and
 
 ### Try a real settlement
 
-Open the [Onyx payout](https://rubric-protocol-gnoland.vercel.app/proof/c9290d29d5304349a18bd709e74a9262) and choose **Verify proof**. This bounty asked the contributor to explain what evidence is required before releasing escrow. Read the submitted report and the Gemini ruling, then inspect the funding, submission and settlement receipts. The realm paid the contributor 0.098 test GNOT and charged a fee of 0.002 from a 0.100 test GNOT bounty.
+Open the [original Onyx payout](https://rubric-protocol-gnoland.vercel.app/proof/c9290d29d5304349a18bd709e74a9262) and choose **Verify proof**. This earlier bounty asked the contributor to explain what evidence is required before releasing escrow. Read the submitted report and the Gemini ruling, then inspect the funding, submission and settlement receipts. The realm paid the contributor 0.098 test GNOT and charged a fee of 0.002 from a 0.100 test GNOT bounty.
 
 To try a different outcome, use the [wallet-free simulation](https://rubric-protocol-gnoland.vercel.app/demo). It demonstrates approval, rejection and manual review without moving funds.
 
@@ -43,7 +71,7 @@ To try a different outcome, use the [wallet-free simulation](https://rubric-prot
 
 The [Gno realm](https://onyx.testnets.gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit) controls the funds, recognizes authorized callers and records each transition. A client cannot change the funded criteria by editing a database entry. A worker can inspect the same commitments and payment state through the public chain even when the application is unavailable.
 
-The portable proof connects the original promise to the reason for payment. It also gives other developers a way to build on a verified result. Our local candidate includes a native Gno integration that checks the worker and settled verdict together before crediting that worker.
+The portable proof connects the original promise to the reason for payment. It also gives other developers a way to build on a verified result. Our local integration example checks the worker and settled verdict together before crediting that worker.
 
 ### Architecture and safeguards
 
@@ -53,6 +81,6 @@ Evidence can be public and may be sent to the configured evaluation provider. Pa
 
 ### Release status and next steps
 
-The [public Onyx deployment](https://onyx.testnets.gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit) supports the recorded escrow flow. A separate candidate tested on a local validator adds milestones, team allocations, challenges and independent verifier voting. The next engineering goals are to validate those flows on a separately versioned public testnet realm, compare reviewer decisions across more evidence formats and improve evidence recovery across independent archives.
+The [V25 panel settlement](https://rpc.onyx.testnets.gno.land/tx?hash=0x68c167d8b1a666f0a4c9ab9cc70ae3a20bdde00ba5115a2afac3ac38f04c3aee) shows how two reviewers resolved a challenge on Onyx. The project controlled both test wallets. The next engineering goals are to compare decisions from independently operated reviewers and improve evidence recovery across archives.
 
 [Live application](https://rubric-protocol-gnoland.vercel.app/) · [Proof Explorer](https://rubric-protocol-gnoland.vercel.app/proof) · [Repository and setup](https://github.com/AtharvDhiman/rubric-protocol-gnoland)

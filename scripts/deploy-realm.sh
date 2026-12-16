@@ -36,10 +36,15 @@ case "$chain" in
   gnoland-1)
     [[ $remote == https://rpc.gno.land:443 ]] && remote=https://rpc.gno.land
     [[ $remote == https://rpc.gno.land ]] || fail "Use the official mainnet RPC."
+    # The local paused build used 81.15M gas. Allow the recommended 5% margin.
+    gas_wanted=86000000
     gas_fee=${RUBRIC_MAINNET_GAS_FEE_UGNOT:-100000}
-    max_deposit=${RUBRIC_MAINNET_MAX_DEPOSIT_UGNOT:-10000000}
+    # Reserve for activation as well as upload. The V25 Onyx storage charge
+    # alone was 10,219,800 ugnot. Never raise this ceiling automatically.
+    mainnet_storage_ceiling=10500000
+    max_deposit=${RUBRIC_MAINNET_MAX_DEPOSIT_UGNOT:-$mainnet_storage_ceiling}
     [[ $gas_fee =~ ^[1-9][0-9]{0,5}$ ]] && (( gas_fee <= 200000 )) || fail "Gas fee must be 1 to 200000 ugnot."
-    [[ $max_deposit =~ ^[1-9][0-9]{0,7}$ ]] && (( max_deposit <= 10000000 )) || fail "Storage cap must be 1 to 10000000 ugnot."
+    [[ $max_deposit =~ ^[1-9][0-9]{0,7}$ ]] && (( max_deposit <= mainnet_storage_ceiling )) || fail "Storage cap must be 1 to $mainnet_storage_ceiling ugnot."
     ;;
   *) fail "Unsupported Gno.land chain." ;;
 esac

@@ -2,6 +2,12 @@
 
 The active deployment uses Onyx. Public bounty reads require no wallet. Private activity and writes to a wallet profile require an authenticated web session. Evidence publishing checks commitments on-chain. A web session cannot authorize an escrow transfer.
 
+## Mainnet deployment proof
+
+`GET /api/mainnet/deployment` checks the [pinned package upload](MAINNET_READINESS.md) against the official `gnoland-1` RPC. The endpoint accepts no parameters. It never connects a wallet or changes the active Onyx scope.
+
+The response includes `chain`, `realm`, `observedHeight`, `upload`, `activation`, `callable` and `paused`. The upload has its own verification flag. While activation is `pending` or `rejected`, `callable` is false and `paused` is null. Only a `live` package with a valid configuration returns a boolean pause state. HTTP 400 rejects parameters, 429 limits repeated requests and 503 means verification was inconclusive. The CLI uses the same checks.
+
 ## Selecting an Onyx realm
 
 Unversioned routes serve the original deployment. The hosted V24 and V25 endpoints each use a fixed Onyx realm and reject unsupported configurations with HTTP 503. No URL parameter selects an RPC or changes the configured realm.

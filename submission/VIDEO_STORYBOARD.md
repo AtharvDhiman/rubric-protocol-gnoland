@@ -1,4 +1,6 @@
-# Video storyboard
+# Archival walkthrough storyboard
+
+These timings follow the [four-minute walkthrough](demo-video.mp4). The local V7 showcase runs 3:58.
 
 | Time | Picture | What to show |
 | --- | --- | --- |

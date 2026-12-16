@@ -4,6 +4,16 @@ Rubric seals the acceptance criteria for a bounty and locks its GNOT in a Gno.la
 
 [Live website](https://rubric-protocol-gnoland.vercel.app/) · [Onyx V25 circuit](https://rubric-protocol-gnoland.vercel.app/v25/circuit) · [V25 Proof Explorer](https://rubric-protocol-gnoland.vercel.app/v25/proof?search=) · [Interactive simulation](https://rubric-protocol-gnoland.vercel.app/demo)
 
+## Gno.land mainnet
+
+Mainnet deployment link: https://gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit
+
+Mainnet realm or package path: `gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit`
+
+The same address deployed Rubric on both networks. [Mainnet block 2,331,374](https://rpc.gno.land/block?height=2331374) contains the [package upload](https://rpc.gno.land/tx?hash=0x936D22128574E1DC6E95E8753E7F51FC8CD30B7BF8EFD946983ACC515ED8B6C9). [GPAS](https://gpas.gno.land/?path=gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit) passed the package on 16 December 2026 at 18:37:25 UTC. The mainnet build starts with new deposits paused and a twelve-hour vote commitment period. The hosted site uses Onyx V25 for new test bounties.
+
+Select **Verify mainnet** in [Proof Explorer](https://rubric-protocol-gnoland.vercel.app/proof#mainnet) or run `node scripts/verify-mainnet.mjs` from the repository root. This read-only check compares the transaction bytes with the block, hashes them, checks the result and reads the current activation and pause state. See the [release record](MAINNET_READINESS.md) for verification details.
+
 ## Verified Onyx testnet transactions
 
 **15 December 2026 · V25 now accepts new bounties**
@@ -186,7 +196,7 @@ RUBRIC_EXPLORER=https://onyx.testnets.gno.land
 
 Start with [read-only Onyx preflight](DEPLOYMENT.md#onyx-approval). Both public networks default to check mode and public packages bootstrap paused. To use a local validator, use chain ID `dev` and its local RPC. The script inserts the wallet address in the realm path and bootstrap admin. The address in the source realm is Gno's known development fixture.
 
-For the hackathon's mainnet deployment, use the [mainnet preflight, simulation and approval checklist](DEPLOYMENT.md#mainnet-deployment-checklist).
+The mainnet namespace is occupied. Use the [read-only verification steps](DEPLOYMENT.md#mainnet-deployment-checklist). Do not repeat the upload.
 
 ## Verification
 

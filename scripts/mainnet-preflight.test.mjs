@@ -27,7 +27,7 @@ test("V25 keeps the historic Onyx scope and requires receipt and verifier monito
 });
 
 function check(options = {}) {
-  const { path = realm, chain = "gnoland-1", fee = "100000", mode = "--check" } = options;
+  const { path = realm, chain = "gnoland-1", fee = "100000", deposit = "10500000", mode = "--check" } = options;
   // Run the actual CLI against in-process fixtures. No external RPC or signing tool.
   const source = `
     const fixture = ${JSON.stringify(options)};
@@ -36,7 +36,8 @@ function check(options = {}) {
       const endpoint = new URL(url);
       const q = JSON.parse(endpoint.searchParams.get("path"));
       const payload = q === "vm/qpkgmeta_json" ? {path: process.argv[3], status: fixture.occupied ? "live" : "absent"} :
-        q === "auth/gasprice" ? {gas:"1000",price:"1ugnot"} : fixture.coins ?? "10100000ugnot";
+        q === "auth/gasprice" ? {gas:"1000",price:"1ugnot"} :
+        q === "params/vm:p:storage_price" ? fixture.storagePrice ?? "100ugnot" : fixture.coins ?? "10600000ugnot";
       const result = endpoint.pathname === "/status" ?
         { node_info:{network:fixture.network ?? process.argv[8]},sync_info:{catching_up:false,latest_block_height:"77"} } :
         { response: { ResponseBase: { Data:Buffer.from(JSON.stringify(payload)).toString("base64") } } };
@@ -44,7 +45,7 @@ function check(options = {}) {
     };
     await import("./scripts/mainnet-preflight.mjs");`;
   const result = spawnSync(process.execPath, ["--input-type=module", "-e", source, "check", wallet, path,
-    "85000000", fee, "10000000", mode, chain], { cwd: new URL("../", import.meta.url), encoding: "utf8" });
+    chain === "gnoland-1" ? "86000000" : "85000000", fee, deposit, mode, chain], { cwd: new URL("../", import.meta.url), encoding: "utf8" });
   return result.status;
 }
 
@@ -57,4 +58,50 @@ test("read-only CLI returns a distinct exit code for insufficient funding, occup
   assert.equal(check({ path: realm + "/v24" }), 1);
   assert.equal(check({ path: realm + "/v24", chain: "onyx-1" }), 0);
   assert.equal(check({ path: realm + "/v24/more", chain: "onyx-1" }), 1);
+});
+
+test("mainnet checks both the full budget and the storage price before signing", () => {
+  assert.equal(check({ coins: "10599999ugnot" }), 2);
+  assert.equal(check({ coins: "10600000ugnot" }), 0);
+  assert.equal(check({ coins: "12000000ugnot", deposit: "10000000" }), 2);
+  assert.equal(check({ storagePrice: "103ugnot", mode: "--simulate" }), 2);
+  assert.equal(check({ storagePrice: "103ugnot", mode: "--broadcast" }), 2);
+  for (const storagePrice of ["", "0ugnot", "100atom", ["100ugnot"]]) {
+    assert.equal(check({ storagePrice }), 1);
+  }
+  assert.equal(check({ chain: "onyx-1", deposit: "10000000", storagePrice: "" }), 0);
+});
+
+test("the mainnet wrapper forwards its bounded cap to preflight without signing", () => {
+  // Exercise the real staging and argument handling using shell functions in
+  // a child process. No RPC, real keyring or validator is needed.
+  const script = `
+    unset RUBRIC_MAINNET_GAS_FEE_UGNOT
+    gno() { [[ $1 == lint ]]; }
+    gnokey() {
+      [[ $1 == list ]] || exit 99
+      echo "0. budget-test addr: ${wallet}"
+    }
+    node() {
+      [[ $4 == 86000000 && $5 == 100000 && $7 == --check && $8 == gnoland-1 ]] || exit 98
+      echo "cap=$6"
+    }
+    export -f gno gnokey node
+    bash scripts/deploy-realm.sh gnoland-1 https://rpc.gno.land budget-test ${wallet} --check
+  `;
+  const [cmd, ...args] = process.platform === "win32" ? ["wsl.exe", "--", "bash", "-s"] : ["bash", "-s"];
+  const run = (cap) => spawnSync(cmd, args, {
+    input: `export RUBRIC_MAINNET_MAX_DEPOSIT_UGNOT='${cap}'\n${script}`,
+    cwd: new URL("../", import.meta.url), encoding: "utf8",
+  });
+  for (const cap of ["", "10400000"]) {
+    const result = run(cap);
+    assert.equal(result.status, 0, result.stderr || result.error?.message);
+    assert.match(result.stdout, new RegExp(`cap=${cap || "10500000"}\\b`));
+  }
+  for (const cap of ["10500001", "0", "-1", "1e7"]) {
+    const blocked = run(cap);
+    assert.equal(blocked.status, 2);
+    assert.match(blocked.stderr, /Storage cap/);
+  }
 });

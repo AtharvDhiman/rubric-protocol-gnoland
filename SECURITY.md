@@ -2,7 +2,7 @@
 
 Rubric is testnet software. The Gno realm holds escrow, validates callers and authorizes changes to balances. A digest can establish that supplied evidence matches a commitment. It cannot establish whether a report is truthful, whether the model is correct or whether the people behind different wallet addresses are independent.
 
-The controls below describe repository code. The original Onyx deployment retains its own contract and historical proofs. Confirm the package path, network and capabilities before relying on a candidate feature. No external security audit or mainnet deployment is implied.
+The controls below describe repository code. The original Onyx deployment retains its own contract and historical proofs. Confirm the package path, network and capabilities before relying on a feature. Consult the [mainnet release record](MAINNET_READINESS.md) for deployment evidence. No independent security audit is claimed.
 
 ## Roles and custody
 

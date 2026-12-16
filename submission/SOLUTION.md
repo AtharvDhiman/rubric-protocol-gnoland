@@ -6,4 +6,4 @@
 4. The realm enforces role restrictions and deadlines. An approved result pays the worker less the published fee. A rejected result or eligible expiry refunds the creator.
 5. Proof Explorer combines fresh chain data with the public evidence and offers a portable archive.
 
-The next realm candidate also gives the losing party a limited challenge window before an automatic verdict can settle. See the [contract states](../SMART_CONTRACTS.md).
+For challenge-enabled bounties, V25 gives the losing party a limited window to contest the proposal before settlement. See the [Onyx panel receipts](../README.md#verified-onyx-testnet-transactions).

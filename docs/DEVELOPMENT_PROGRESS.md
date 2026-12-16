@@ -1,3 +1,9 @@
+# Mainnet deployment · 17 December 2026 IST
+
+The original Onyx deployer uploaded the paused Proof Circuit package to mainnet at [block 2,331,374](https://rpc.gno.land/block?height=2331374). GPAS passed the package. The [deployment record](../MAINNET_READINESS.md) tracks activation and the controls for accepting funds separately.
+
+Proof Explorer and the CLI verify the pinned upload against the official RPC without a wallet. The hosted bounty flow stays on Onyx V25. Local checks passed for the web build, lint, type checks, 520 offline tests, five opt-in Gemini tests and ten deployment checks.
+
 # Release review · 14 December 2026
 
 Baseline `ac909cb` on `main`. Existing user edits in AUDIT_REPORT.md and HACKATHON.md and the untracked HACKATHON_EXECUTION_STATUS.md were preserved. No remote push, public transaction, submission, production configuration change or production database migration occurred in this review.

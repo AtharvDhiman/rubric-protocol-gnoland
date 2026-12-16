@@ -2,6 +2,7 @@ import { FileCheck2, ArrowUpRight } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { DashboardHeader } from "@/components/DashboardHeader";
+import { MainnetReceipt } from "@/components/MainnetReceipt";
 import { OnyxPanelArchive } from "@/components/OnyxPanelArchive";
 import { ProofExplorer } from "@/components/ProofExplorer";
 import { proofSearchValue } from "@/lib/proof-search";
@@ -32,5 +33,6 @@ export default async function Page({ searchParams }: { searchParams: Promise<Sea
       <Link className="button outline" href={enabled ? "/v25/proof?search=" : "/v24/proof"}>Proof Explorer <ArrowUpRight size={15} aria-hidden /></Link>
     </DashboardHeader>
     <OnyxPanelArchive record={record} />
+    <MainnetReceipt />
   </div>;
 }

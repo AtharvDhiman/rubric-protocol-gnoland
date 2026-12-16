@@ -6,4 +6,4 @@
 
 **Can a judge check a payout independently?** Yes. Open the public proof, verify the latest chain reference and follow its transaction links. Download the bundle to rehash the evidence offline.
 
-**Which experience includes challenges?** The newer local candidate includes the 24-hour challenge flow. Public Onyx supports signed review requests while held.
+**Which experience includes challenges?** The [Onyx V25 panel test](../README.md#verified-onyx-testnet-transactions) shows a challenged verdict, two votes and a payout. Its five-minute commit period applies to panel voting after a dispute opens. The original Onyx realm supports signed review requests while held.

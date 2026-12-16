@@ -1,0 +1,71 @@
+"use client";
+
+import { useState } from "react";
+import { ExternalLink, ShieldCheck } from "lucide-react";
+import { chain, height, realm, uploadHash } from "@/lib/mainnet-deployment.mjs";
+import { ProofValue } from "./ProofValue";
+import styles from "./MainnetReceipt.module.css";
+
+const links = [
+  ["Open realm", `https://${realm}`],
+  ["Upload transaction", `https://rpc.gno.land/tx?hash=0x${uploadHash}`],
+  ["Check GPAS", `https://gpas.gno.land/?path=${encodeURIComponent(realm)}`],
+] as const;
+
+export function MainnetReceipt() {
+  const [checking, setChecking] = useState(false);
+  const [status, setStatus] = useState("");
+
+  async function check() {
+    setChecking(true);
+    setStatus("Checking the upload and current realm status…");
+    try {
+      const response = await fetch("/api/mainnet/deployment", { cache: "no-store", signal: AbortSignal.timeout(33_000) });
+      if (response.status === 429) {
+        setStatus("Please wait a minute before checking again.");
+        return;
+      }
+      if (!response.ok) throw new Error();
+      const report = await response.json();
+      if (report.chain !== chain || report.realm !== realm || report.upload?.verified !== true ||
+          report.upload.hash !== uploadHash || report.upload.height !== height ||
+          !Number.isSafeInteger(report.observedHeight) || report.observedHeight < height) throw new Error();
+      const at = report.observedHeight.toLocaleString("en-US");
+      if (report.activation === "live" && report.callable === true && typeof report.paused === "boolean") {
+        setStatus(`Upload verified at block ${at}. Realm live. New deposits ${report.paused ? "paused" : "enabled"}.`);
+      } else if (!report.callable && (report.activation === "pending" || report.activation === "rejected")) {
+        setStatus(`Upload verified at block ${at}. Activation ${report.activation}.`);
+      } else throw new Error();
+    } catch {
+      setStatus("Could not confirm the current status. Retry or check the transaction link.");
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  return (
+    <section className={styles.receipt} id="mainnet" aria-labelledby="mainnet-title">
+      <div className={styles.heading}>
+        <h2 id="mainnet-title">Mainnet deployment</h2>
+        <span>{chain} · Block {height.toLocaleString("en-US")}</span>
+      </div>
+      <div className={styles.links}>
+        {links.map(([title, href]) => (
+          <a key={href} href={href} target="_blank" rel="noopener noreferrer">
+            {title} <ExternalLink size={14} aria-hidden />
+          </a>
+        ))}
+      </div>
+      <ProofValue label="Realm" copyLabel="Copy mainnet realm path" value={realm} />
+      <div className={styles.controls}>
+        <button type="button" disabled={checking} onClick={() => void check()}>
+          <ShieldCheck aria-hidden size={16} /> {checking ? "Checking…" : "Verify mainnet"}
+        </button>
+        <div>
+          <p role="status">{status}</p>
+          <p>Bounty payouts shown here use Onyx test GNOT.</p>
+        </div>
+      </div>
+    </section>
+  );
+}

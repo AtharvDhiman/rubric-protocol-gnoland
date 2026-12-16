@@ -1,5 +1,8 @@
 const chain = process.argv[8] ?? "gnoland-1";
 const rpc = chain === "onyx-1" ? "https://rpc.onyx.testnets.gno.land" : "https://rpc.gno.land";
+// Size billed at Onyx V25 activation (block 1,871,967), including persisted
+// state. This is a reference for the staged package, not a live simulation.
+const referenceStorageBytes = 102_198n;
 
 async function rpcResult(endpoint) {
   const response = await fetch(`${rpc}/${endpoint}`, {
@@ -40,10 +43,11 @@ async function main() {
   if (head.node_info?.network !== chain || !/^[1-9]\d*$/.test(head.sync_info?.latest_block_height ?? "") || head.sync_info?.catching_up !== false) {
     throw new Error("The RPC did not verify a synced Gno.land public node.");
   }
-  const [metadata, coins, gasPrice] = await Promise.all([
+  const [metadata, coins, gasPrice, storagePrice] = await Promise.all([
     query("vm/qpkgmeta_json", realm),
     query(`bank/balances/${address}`),
     query("auth/gasprice"),
+    chain === "gnoland-1" ? query("params/vm:p:storage_price") : undefined,
   ]);
   if (metadata?.path !== realm || typeof metadata.status !== "string" || typeof coins !== "string" ||
       !/^[1-9]\d*$/.test(gasPrice?.gas ?? "") || !/^\d+ugnot$/.test(gasPrice?.price ?? "")) {
@@ -55,9 +59,19 @@ async function main() {
   const minimumFee = (BigInt(wanted) * BigInt(gasPrice.price.slice(0, -5)) + gasUnits - 1n) / gasUnits;
   const requiredFunds = BigInt(fee) + BigInt(deposit);
   const blockers = [];
+  if (chain === "gnoland-1") {
+    if (typeof storagePrice !== "string" || !/^[1-9]\d*ugnot$/.test(storagePrice)) {
+      throw new Error("Invalid mainnet storage price. Cannot estimate activation cost.");
+    }
+    const referenceDeposit = referenceStorageBytes * BigInt(storagePrice.slice(0, -5));
+    console.log(`V25 storage estimate: ${referenceStorageBytes} bytes at ${storagePrice}/byte = ${referenceDeposit} ugnot.`);
+    if (BigInt(deposit) < referenceDeposit) {
+      blockers.push("Storage cap is below the estimated activation deposit. Review package size and price before signing.");
+    }
+  }
   if (metadata.status !== "absent") blockers.push("A package already occupies this path. Review its status before retrying.");
   if (BigInt(fee) < minimumFee) blockers.push(`The live gas floor exceeds the configured fee. Minimum: ${minimumFee} ugnot.`);
-  if (balance < requiredFunds) blockers.push(`Available funds are below the deployment budget of ${requiredFunds} ugnot.`);
+  if (balance < requiredFunds) blockers.push(`Deployment budget: ${requiredFunds} ugnot. Shortfall: ${requiredFunds - balance} ugnot.`);
 
   console.log(`${chain} block: ${head.sync_info.latest_block_height}`);
   console.log(`Realm: ${realm} (${metadata.status})`);

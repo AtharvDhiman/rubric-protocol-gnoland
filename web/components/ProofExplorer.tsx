@@ -7,6 +7,7 @@ import { onyxV24PanelId, onyxV24Realm } from "@/lib/onyx-v24";
 import { onyxV25PanelId } from "@/lib/onyx-v25-panel";
 import { matchOnyxRecords, onyxTxURL } from "@/lib/onyx-proofs";
 import { OnyxProofs } from "./OnyxProofs";
+import { MainnetReceipt } from "./MainnetReceipt";
 import { ArrowUpRight, Copy, Download, ExternalLink, FileCheck2, Printer, RefreshCw, ScanLine, Search } from "lucide-react";
 import { DashboardHeader } from "./DashboardHeader";
 import { RaceReplay } from "./RaceReplay";
@@ -267,6 +268,7 @@ export function ProofExplorer({ id, v24 = false, v25 = false, showOnyx = false, 
           )}
         </form>
       )}
+      {(showOnyx || v25) && !id && !cursor && !query && <MainnetReceipt />}
       {v24 && !id && !cursor && !query &&
         <Link className={panelStyles.feature} href={"/v24/proof/" + onyxV24PanelId} prefetch={false}>
           <span>Onyx reviewer panel</span>

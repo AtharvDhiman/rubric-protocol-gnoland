@@ -4,6 +4,8 @@ import { GET } from "@/app/api/v25/proof/route";
 import { GET as badge } from "@/app/api/v25/proof-badge/route";
 import { GET as oldBadge } from "@/app/api/v24/proof-badge/route";
 import Explorer from "@/app/v25/proof/page";
+import OriginalExplorer from "@/app/proof/page";
+import V24Explorer from "@/app/v24/proof/page";
 import Detail from "@/app/v25/proof/[id]/page";
 import { onyxV25PanelId } from "./onyx-v25-panel";
 import { onyxLegacyRealm, onyxV25Realm } from "./realm-release";
@@ -38,6 +40,33 @@ describe("V25 proof explorer cutover", () => {
     await expect(page({ search: "" })).rejects.toThrow(/404/);
     expect((await get("id=" + taskId)).ok).toBe(false);
     expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it("keeps the mainnet upload receipt separate from Onyx payouts, search results and bounty details", async () => {
+    vi.stubEnv("NEXT_PUBLIC_RUBRIC_ONYX_RELEASE", "v25");
+    const realm = "gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit";
+    const hash = "936D22128574E1DC6E95E8753E7F51FC8CD30B7BF8EFD946983ACC515ED8B6C9";
+    const pages = [
+      await OriginalExplorer({ searchParams: Promise.resolve({}) }),
+      await V24Explorer({ searchParams: Promise.resolve({}) }),
+      await page({ search: "" }),
+      await page({}),
+    ];
+    for (const element of pages) {
+      const html = renderToStaticMarkup(element);
+      const receipt = html.match(/<section [^>]*id="mainnet"[^>]*>.*?<\/section>/s)?.[0] ?? "";
+      expect(receipt).toContain("gnoland-1 · Block 2,331,374");
+      expect(receipt).toContain("Onyx test GNOT");
+      expect(receipt).toContain("Verify mainnet");
+      expect(receipt).toContain('aria-label="Copy mainnet realm path"');
+      expect(receipt).toContain(`<code>${realm}</code>`);
+      expect(receipt).toContain(`href="https://${realm}"`);
+      expect(receipt).toContain(`href="https://rpc.gno.land/tx?hash=0x${hash}"`);
+      expect(receipt).toContain(`href="https://gpas.gno.land/?path=${encodeURIComponent(realm)}"`);
+      expect(receipt).not.toMatch(/<form|\/api\/|\/v25\/|\/v24\//);
+    }
+    expect(renderToStaticMarkup(await page({ search: "task" }))).not.toContain(hash);
+    expect(renderToStaticMarkup(await detail(taskId))).not.toContain(hash);
   });
 
   it.each(["paused", "v25"])("links the listing, search and details only to V25 in %s mode", async release => {

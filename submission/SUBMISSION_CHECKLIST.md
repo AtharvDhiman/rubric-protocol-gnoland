@@ -2,15 +2,15 @@
 
 - [x] Public repository and project introduction.
 - [x] Active Onyx package, funded payout evidence and public Gnoweb URL.
-- [x] Tested Gno candidate with native pages and a reproducible dispute.
+- [x] Tested native views and a reproducible dispute with [Onyx panel receipts](../README.md#verified-onyx-testnet-transactions).
 - [x] Public app, proof explorer and wallet-free demo.
 - [x] Organizer rules, screening cutoff and judging criteria verified.
-- [x] Captioned and narrated MP4, matching SRT, thumbnail and copy-ready BUIDL packet prepared.
+- [x] Prepared the [BUIDL packet](DORAHACKS_SUBMISSION.md#details) and local V7 showcase. The repository recording is archival.
+- [x] Confirmed the mainnet upload and GPAS verdict. See [deployment evidence](DEPLOYMENT_PROOFS.md).
+- [x] Confirmed event registration.
 - [ ] Owner reviews the Organizer Disclaimer in the signed-in portal.
 - [ ] Hosted video URL accepted by the submission form.
 - [ ] Initial BUIDL saved and submitted under the owner’s account.
-- [ ] Organizer-sponsored GNOT credited to the original Onyx deployer.
-- [ ] Mainnet simulation, explicit signed upload, approval and a live Gnoweb page.
-- [ ] Mainnet URL and exact realm path added to the BUIDL and verified after saving.
+- [ ] Mainnet URL and exact realm path added to the BUIDL and verified after saving. Follow the [final checklist](FINAL_SUBMISSION_CHECKLIST.md) for activation checks and the deadline.
 
 [Current execution status](../HACKATHON_EXECUTION_STATUS.md)

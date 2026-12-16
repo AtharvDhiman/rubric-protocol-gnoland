@@ -1,5 +1,12 @@
 # Gnome Tavern execution status
 
+## Release update · 17 December 2026 IST
+
+- **Mainnet.** The original Onyx deployer uploaded the realm at block 2,331,374. GPAS passed at 00:07:25 IST. See [deployment evidence](submission/DEPLOYMENT_PROOFS.md) for activation and deposit status.
+- **Application.** New bounties use Onyx V25. The [showcase proof](https://rubric-protocol-gnoland.vercel.app/v25/proof/6d8f3be8458c463e87a318e2d11e3d96) uses testnet GNOT.
+- **Portal.** Registration was confirmed at 00:10 IST. The portal showed **No Builds** and the Organizer Disclaimer still awaited owner acceptance. Submission and organizer selection remain unconfirmed.
+- **Video.** The 3:58 V7 showcase is local only (1080p, 60 fps). The tracked MP4 is an earlier walkthrough. See the [remaining steps](submission/FINAL_SUBMISSION_CHECKLIST.md) and [portal copy](submission/DORAHACKS_SUBMISSION.md).
+
 ## Baseline on 14 December 2026
 
 The public repository started this execution at `e3dcb18`. Production Vercel already served a working Onyx application with Neon, Gemini and a confirmed Adena payout. The candidate realm, with native Gnoweb and a challenge window, had passed an isolated validator run. The mainnet path was absent and the deployment wallet was unfunded.

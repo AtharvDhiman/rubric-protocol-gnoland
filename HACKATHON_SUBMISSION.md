@@ -6,9 +6,9 @@ Rubric lets a client fund a bounty on Gno.land and agree on the acceptance crite
 
 [Live application](https://rubric-protocol-gnoland.vercel.app/) · [Onyx settlement](https://rubric-protocol-gnoland.vercel.app/proof/c9290d29d5304349a18bd709e74a9262) · [Guided simulation](https://rubric-protocol-gnoland.vercel.app/demo) · [Source](https://github.com/AtharvDhiman/rubric-protocol-gnoland) · [DoraHacks field copy](submission/DORAHACKS_SUBMISSION.md)
 
-## Submission status on 14 December 2026
+## Submission status on 17 December 2026
 
-The public Onyx realm has a confirmed payout. The newer contract in this repository is a local candidate. No mainnet deployment, final video URL or organizer selection is confirmed here. This packet is a draft for the owner. It does not establish eligibility or submission.
+The [mainnet upload](submission/DEPLOYMENT_PROOFS.md) passed GPAS. The hosted app uses Onyx V25. As of 00:10 IST, DoraHacks registration was confirmed, the portal showed **No Builds**, and the Organizer Disclaimer awaited owner acceptance. This packet is a draft. Organizer selection remains unconfirmed.
 
 ### Official requirements
 
@@ -16,24 +16,24 @@ The [Gnome Tavern event page and terms](https://dorahacks.io/hackathon/gnome-tav
 
 | Requirement | Evidence or remaining work |
 | --- | --- |
-| A functional Gno component and working testnet deployment, with a link | [Public Onyx realm](https://onyx.testnets.gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit) on `onyx-1` holds escrow and enforces settlement. |
+| A functional Gno component and working testnet deployment, with a link | [Onyx V25](https://onyx.testnets.gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit/v25) holds escrow and enforces settlement. See the [showcase proof](https://rubric-protocol-gnoland.vercel.app/v25/proof/6d8f3be8458c463e87a318e2d11e3d96). |
 | Public repository with a README explaining how to use the project | [GitHub source and instructions](https://github.com/AtharvDhiman/rubric-protocol-gnoland/blob/main/README.md) |
-| Short description and video of the working project | [Submission copy](submission/DORAHACKS_SUBMISSION.md) and [three-minute recording script](DEMO_SCRIPT.md) are available. The final recording is outstanding. |
-| Working mainnet deployment using the same testnet deployer key, with link and path at the top of Details | Outstanding. The Onyx deployer address is `g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda`. No mainnet URL is claimed. |
+| Short description and video of the working project | [Submission copy](submission/DORAHACKS_SUBMISSION.md) is ready. The V7 film (3:58, 1080p, 60 fps) remains local. A hosted video URL is outstanding. |
+| Working mainnet deployment using the same testnet deployer key, with link and path at the top of Details | The same deployer uploaded the realm at [block 2,331,374](https://rpc.gno.land/tx?hash=0x936D22128574E1DC6E95E8753E7F51FC8CD30B7BF8EFD946983ACC515ED8B6C9). See [activation status](submission/DEPLOYMENT_PROOFS.md). |
 | Original project with independent branding | Rubric Protocol is an independent application. The [README](README.md) credits its earlier Rubric codebase and design references. |
 
 The [published timeline](https://dorahacks.io/hackathon/gnome-tavern/detail) sets **16 December 2026 at 01:00 UTC (06:30 IST)** as the cutoff for both package approval and initial screening for the second GNOT batch. The final submission deadline is **18 December 2026 at 01:00 UTC (06:30 IST)**. A testnet package verdict alone cannot establish organizer selection.
 
-When a mainnet release has been independently verified, the [event update](https://dorahacks.io/hackathon/gnome-tavern/detail) calls for these two lines first in the build's Details. Replace both bracketed fields with confirmed mainnet values before use.
+The [event update](https://dorahacks.io/hackathon/gnome-tavern/detail) requires these two lines first in the build's Details. The [ready-to-copy draft](submission/DORAHACKS_SUBMISSION.md#details) also includes the upload receipt and testnet proof.
 
 ```text
-Mainnet deployment link: [gnoweb URL]
-Mainnet realm or package path: [gno.land/r/yourname/project]
+Mainnet deployment link: https://gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit
+Mainnet realm or package path: gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit
 ```
 
 ## Suggested judge walkthrough
 
-These steps are optional and require no wallet, funds or transaction signing.
+These steps reproduce the original Onyx payout from the [14 December baseline](HACKATHON_EXECUTION_STATUS.md#baseline-on-14-december-2026). They require no wallet, funds or transaction signing.
 
 1. Open the [settled Onyx bounty](https://rubric-protocol-gnoland.vercel.app/proof/c9290d29d5304349a18bd709e74a9262). The worker was asked to explain what makes an escrow payment verifiable. Compare the sealed criterion, report and AI decision.
 2. Choose **Verify proof** to request fresh chain checks. Inspect the three receipts below. A successful result should show a settled bounty with separate poster and worker addresses, 0.100 test GNOT locked, 0.098 paid and 0.002 in fees. Network errors or missing receipts leave verification incomplete.

@@ -1,6 +1,6 @@
 # Deployment and recovery
 
-The [hosted app](https://rubric-protocol-gnoland.vercel.app/) serves the original Onyx realm. Public deployments are immutable. Keep its RPC, evidence database scope, first block and proof URLs available. Run the commands below in Bash from the checkout root. Each code block has a separate gate. No public simulation, upload or role change was performed during this review.
+The [hosted app](https://rubric-protocol-gnoland.vercel.app/) accepts new bounties on Onyx V25 and retains the original Onyx and V24 proof routes. Keep the historical RPC, evidence database scope, first block and proof URLs available. The [mainnet release record](MAINNET_READINESS.md) covers the separate upload on `gnoland-1`. Run the commands below in Bash from the checkout root.
 
 ## Configuration
 
@@ -12,7 +12,7 @@ export PATH="$HOME/rubric-circuit-tools:$HOME/node-v22.19.0-linux-x64/bin:$PATH"
 gnokey version
 node --version
 (cd web && npm ci && npm run lint && npm run typecheck && npm run test:coverage && npm run build)
-node --test scripts/mainnet-preflight.test.mjs
+node --test scripts/mainnet-preflight.test.mjs scripts/verify-mainnet.test.mjs
 (cd realm && gno lint . && gno test -v .)
 bash scripts/test-native-consumer.sh
 bash scripts/test-quorum-stack.sh
@@ -21,6 +21,8 @@ bash scripts/test-quorum-stack.sh
 The last command creates a temporary local dev chain, disposable accounts and an isolated SQLite database, simulates and signs a versioned upload, tests the paused bootstrap, roles and settlement workflows, then removes the validator data. Keep public secrets out of that shell. Check [the release checklist](docs/FINAL_RELEASE_CHECKLIST.md) before handling a public key.
 
 ## Mainnet deployment checklist
+
+**Existing deployment at block 2,331,374.** Run `node scripts/verify-mainnet.mjs` with Node 22.19 or later. It uses the public RPC without keys or a configured web environment. Exit 0 confirms the package is callable, including when deposits are paused. Exit 2 reports an uploaded package still pending or rejected. Exit 1 means the pinned proof or network could not be verified. Do not rebroadcast this upload. Steps 1 and 2 below document the original release procedure. The upload preflight now correctly blocks this occupied path.
 
 ### 1. Check the existing encrypted key and balance
 
@@ -37,9 +39,11 @@ upload=(bash scripts/deploy-realm.sh "$chain" "$rpc" "$key" "$deployer")
 "${upload[@]}" --check
 ```
 
-This is read-only. It lints the exact staged package, matches the local public key to the namespace, checks the synced chain, queries `vm/qpkgmeta_json`, `bank/balances` and `auth/gasprice`. Both public networks default to this mode. Exit 2 means a gate blocked deployment. A tool, transport or unexpected RPC response can produce exit 1. Stop on any nonzero exit.
+This is read-only. It lints the exact staged package, matches the local public key to the namespace, checks the synced chain and queries `vm/qpkgmeta_json`, `bank/balances` and `auth/gasprice`. On mainnet it also reads `params/vm:p:storage_price`. Both public networks default to this mode. Exit 2 means a gate blocked deployment. A tool, transport or unexpected RPC response can produce exit 1. Stop on any nonzero exit.
 
-The default upload reserves 85,000,000 gas, a 100,000 ugnot fee and up to 10,000,000 ugnot of storage. That is a **10.1 GNOT upload budget** before separate role calls, operation and verification. An isolated v24 upload measured 9,879,000 ugnot of storage. Prices, addresses, package length and network limits may change the estimate. The live floor at one check was 85,000 ugnot. The script bounds `RUBRIC_MAINNET_GAS_FEE_UGNOT` to 200,000 and `RUBRIC_MAINNET_MAX_DEPOSIT_UGNOT` to 10,000,000. Never reduce a cap below the simulated requirement. Maintain a separate reserve for activation calls. Stop if sponsored funds cannot cover the total.
+Mainnet defaults to 86,000,000 gas, a 100,000 ugnot fee and a 10,500,000 ugnot storage ceiling. Keep **10.6 GNOT** available through package activation, plus separate funds for role calls and operation. An upload receipt can precede the storage charge. The wrapper limits `RUBRIC_MAINNET_GAS_FEE_UGNOT` to 200,000 and `RUBRIC_MAINNET_MAX_DEPOSIT_UGNOT` to 10,500,000. It never raises these limits automatically.
+
+The mainnet preflight multiplies the [Onyx V25 activation size](https://rpc.onyx.testnets.gno.land/block_results?height=1871967) of 102,198 bytes by the live mainnet price. It blocks a smaller cap. A local v1.8.1 validator billed 101,135 bytes for the paused, unversioned build. Recheck the estimate after source or network changes and simulate the exact target before any broadcast.
 
 ### 2. Simulate and authorize the upload
 
