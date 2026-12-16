@@ -62,6 +62,7 @@ describe("V25 proof explorer cutover", () => {
       expect(receipt).toContain(`<code>${realm}</code>`);
       expect(receipt).toContain(`href="https://${realm}"`);
       expect(receipt).toContain(`href="https://rpc.gno.land/tx?hash=0x${hash}"`);
+        expect(receipt).toContain('href="https://rpc.gno.land/tx?hash=0x6782B31D6D974E563F959BF530B090F6A742B9E37F1BB897E78DC1D3F361378D"');
       expect(receipt).toContain(`href="https://gpas.gno.land/?path=${encodeURIComponent(realm)}"`);
       expect(receipt).not.toMatch(/<form|\/api\/|\/v25\/|\/v24\//);
     }

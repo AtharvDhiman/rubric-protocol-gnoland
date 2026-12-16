@@ -12,10 +12,13 @@ Rubric Protocol — Proof Circuit
 
 Rubric locks a bounty and commits its acceptance criteria before work begins. A contributor signs a record of the work. The verifier checks each criterion and can refer uncertain results to a reviewer. The Gno realm enforces settlement. Anyone can compare the original agreement with the evidence, ruling and payment in Proof Explorer.
 
-The Onyx deployer uploaded the mainnet package at block 2,331,374. It passed GPAS and is configured to start with deposits paused. The hosted application and the demonstrated payout use Onyx V25 testnet GNOT.
+The Onyx deployer uploaded the mainnet package at block 2,331,374. It passed GPAS and went live at block 2,332,292. The realm is available for inspection on Gnoweb with new deposits paused. The hosted application and the demonstrated payout use Onyx V25 testnet GNOT.
 
 Mainnet upload receipt
 https://rpc.gno.land/tx?hash=0x936D22128574E1DC6E95E8753E7F51FC8CD30B7BF8EFD946983ACC515ED8B6C9
+
+Mainnet activation receipt
+https://rpc.gno.land/tx?hash=0x6782B31D6D974E563F959BF530B090F6A742B9E37F1BB897E78DC1D3F361378D
 
 Onyx V25 realm
 https://onyx.testnets.gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit/v25
@@ -42,6 +45,7 @@ https://github.com/AtharvDhiman/rubric-protocol-gnoland
 | Source | [GitHub](https://github.com/AtharvDhiman/rubric-protocol-gnoland) |
 | Application | [Proof Circuit](https://rubric-protocol-gnoland.vercel.app/) |
 | Interactive demo | [Practice without a wallet](https://rubric-protocol-gnoland.vercel.app/demo) |
+| Mainnet deployment | [Gnoweb](https://gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit) · New deposits paused |
 | Testnet deployment | [Onyx V25 Gnoweb](https://onyx.testnets.gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit/v25) |
 | Testnet proof | [Showcase bounty](https://rubric-protocol-gnoland.vercel.app/v25/proof/6d8f3be8458c463e87a318e2d11e3d96) |
 

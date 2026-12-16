@@ -4,7 +4,9 @@
 
 The [upload transaction](https://rpc.gno.land/tx?hash=0x936D22128574E1DC6E95E8753E7F51FC8CD30B7BF8EFD946983ACC515ED8B6C9) succeeded at [block 2,331,374](https://rpc.gno.land/block?height=2331374) on 16 December 2026 at 18:37:20 UTC. The original Onyx deployer uploaded the unversioned [Proof Circuit realm](https://gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit).
 
-[Mainnet GPAS](https://gpas.gno.land/?path=gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit) returned `passed` at 18:37:25 UTC and scheduled enablement for 19:37:25 UTC on 16 December (17 December at 01:07:25 IST). **Activation remains unverified.** Check the [bootstrap configuration](../DEPLOYMENT.md#3-confirm-activation-and-the-initial-pause) and public Gnoweb page after enablement. New deposits start paused.
+[Mainnet GPAS](https://gpas.gno.land/?path=gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit) returned `passed` at 18:37:25 UTC. The [activation receipt](https://rpc.gno.land/tx?hash=0x6782B31D6D974E563F959BF530B090F6A742B9E37F1BB897E78DC1D3F361378D) matches transaction 0 in [block 2,332,292](https://rpc.gno.land/block?height=2332292), dated 16 December 2026 at 19:37:26.707217373 UTC (17 December at 01:07:26 IST). The storage deposit covered 101,135 bytes and totaled 10.1135 GNOT (10,113,500 ugnot).
+
+**The mainnet realm is live with new deposits paused.** At block 2,332,311 the [bootstrap check](../DEPLOYMENT.md#3-confirm-activation-and-the-initial-pause) confirmed the pause, zero activity and a 12-hour panel commitment period. The Gnoweb [overview](https://gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit), [bounties](https://gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit:bounties) and [actions](https://gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit$help) pages each returned HTTP 200 with the expected content.
 
 ## Onyx · onyx-1
 

@@ -1,8 +1,8 @@
 # Mainnet deployment · 17 December 2026 IST
 
-The original Onyx deployer uploaded the paused Proof Circuit package to mainnet at [block 2,331,374](https://rpc.gno.land/block?height=2331374). GPAS passed the package. The [deployment record](../MAINNET_READINESS.md) tracks activation and the controls for accepting funds separately.
+The original Onyx deployer uploaded the paused Proof Circuit package to mainnet at [block 2,331,374](https://rpc.gno.land/block?height=2331374). GPAS passed the package and the [activation transaction](https://rpc.gno.land/tx?hash=0x6782B31D6D974E563F959BF530B090F6A742B9E37F1BB897E78DC1D3F361378D) succeeded at block 2,332,292. The [deployment record](../MAINNET_READINESS.md) documents the initial pause, storage and remaining controls for accepting funds.
 
-Proof Explorer and the CLI verify the pinned upload against the official RPC without a wallet. The hosted bounty flow stays on Onyx V25. Local checks passed for the web build, lint, type checks, 520 offline tests, five opt-in Gemini tests and ten deployment checks.
+Proof Explorer and the CLI verify both receipts and the storage event against the official RPC without a wallet. The hosted bounty flow stays on Onyx V25. Release checks included 520 offline web tests, five opt-in Gemini tests and eleven deployment checks. The [first production release](https://github.com/AtharvDhiman/rubric-protocol-gnoland/actions/runs/49876953156) passed hosted CI, Chrome and Firefox smoke checks and a read-only proof search across all three Onyx releases.
 
 # Release review · 14 December 2026
 

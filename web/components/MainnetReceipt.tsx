@@ -2,13 +2,14 @@
 
 import { useState } from "react";
 import { ExternalLink, ShieldCheck } from "lucide-react";
-import { chain, height, realm, uploadHash } from "@/lib/mainnet-deployment.mjs";
+import { chain, height, realm, uploadHash, enablement } from "@/lib/mainnet-deployment.mjs";
 import { ProofValue } from "./ProofValue";
 import styles from "./MainnetReceipt.module.css";
 
 const links = [
   ["Open realm", `https://${realm}`],
   ["Upload transaction", `https://rpc.gno.land/tx?hash=0x${uploadHash}`],
+  ["Activation transaction", `https://rpc.gno.land/tx?hash=0x${enablement.hash}`],
   ["Check GPAS", `https://gpas.gno.land/?path=${encodeURIComponent(realm)}`],
 ] as const;
 
@@ -18,7 +19,7 @@ export function MainnetReceipt() {
 
   async function check() {
     setChecking(true);
-    setStatus("Checking the upload and current realm status…");
+    setStatus("Checking both transactions and the current realm status…");
     try {
       const response = await fetch("/api/mainnet/deployment", { cache: "no-store", signal: AbortSignal.timeout(33_000) });
       if (response.status === 429) {
@@ -32,9 +33,12 @@ export function MainnetReceipt() {
           !Number.isSafeInteger(report.observedHeight) || report.observedHeight < height) throw new Error();
       const at = report.observedHeight.toLocaleString("en-US");
       if (report.activation === "live" && report.callable === true && typeof report.paused === "boolean") {
-        setStatus(`Upload verified at block ${at}. Realm live. New deposits ${report.paused ? "paused" : "enabled"}.`);
+        if (report.enablement?.verified !== true || report.enablement.hash !== enablement.hash ||
+            report.enablement.height !== enablement.height || report.observedHeight < enablement.height ||
+            report.enablement.storageDeposit !== enablement.storageDeposit) throw new Error();
+        setStatus(`Upload and activation verified. Realm live. New deposits ${report.paused ? "paused" : "enabled"}. Checked at block ${at}.`);
       } else if (!report.callable && (report.activation === "pending" || report.activation === "rejected")) {
-        setStatus(`Upload verified at block ${at}. Activation ${report.activation}.`);
+        setStatus(`Upload verified. Activation ${report.activation}. Checked at block ${at}.`);
       } else throw new Error();
     } catch {
       setStatus("Could not confirm the current status. Retry or check the transaction link.");

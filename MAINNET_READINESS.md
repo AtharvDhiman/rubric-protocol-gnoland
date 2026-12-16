@@ -2,7 +2,7 @@
 
 The [mainnet realm](https://gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit) uses the same deployer and unversioned path as the original Onyx package. The [hosted application](https://rubric-protocol-gnoland.vercel.app/v25/circuit) continues to fund **Onyx V25** bounties only. The [runbook](DEPLOYMENT.md) explains how to check activation, roles and limits separately.
 
-## Verified mainnet upload
+## Verified mainnet deployment
 
 | Check | Observation |
 | --- | --- |
@@ -11,7 +11,11 @@ The [mainnet realm](https://gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/
 | Signed simulation | 69,013,642 gas at height zero, with no broadcast hash |
 | [Upload receipt](https://rpc.gno.land/tx?hash=0x936D22128574E1DC6E95E8753E7F51FC8CD30B7BF8EFD946983ACC515ED8B6C9) | [Block 2,331,374](https://rpc.gno.land/block?height=2331374), transaction index 1, 16 Dec 18:37:20 UTC (17 Dec 00:07:20 IST) |
 | [Execution](https://rpc.gno.land/block_results?height=2331374) | Success, 69,013,632 of 86,000,000 gas, 0.1 GNOT fee, 10.5 GNOT storage cap |
-| [GPAS verdict](https://gpas.gno.land/?path=gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit) | Passed at 18:37:25 UTC. Enablement scheduled for 19:37:25 UTC, 16 December. |
+| [GPAS verdict](https://gpas.gno.land/?path=gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit) | Passed on 16 December at 18:37:25 UTC. |
+| [Activation receipt](https://rpc.gno.land/tx?hash=0x6782B31D6D974E563F959BF530B090F6A742B9E37F1BB897E78DC1D3F361378D) | [Block 2,332,292](https://rpc.gno.land/block?height=2332292), transaction index 0, 16 Dec 19:37:26 UTC (17 Dec 01:07:26 IST). The approver referenced the exact path and upload height. |
+| [Storage deposit](https://rpc.gno.land/block_results?height=2332292) | 101,135 bytes at 100 ugnot per byte. The event and `vm/qstorage` both reported 10.1135 GNOT. The separate upload fee was 0.1 GNOT. |
+| Initial contract state | At height 2,332,311 the realm was callable with new deposits paused. All task counters and escrow totals were zero. The admin, verifier and fee recipient were still the deployer. The workflow and quorum versions were `rubric-workflow-v1` and `rubric-quorum-v1`. |
+| Public views | [Overview](https://gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit), [bounties](https://gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit:bounties) and [actions](https://gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit$help) all returned HTTP 200 and displayed the expected content. |
 
 The bytes of both staged files matched the upload. These SHA-256 digests identify the files.
 
@@ -35,7 +39,7 @@ Run `node scripts/verify-mainnet.mjs` or select **Verify mainnet** in [Proof Exp
 
 - [ ] Verify the handling and revocation of the historical credential-like item documented in [security notes](SECURITY.md). Rehearse operator recovery and review the final exact diff.
 - [x] Verified funded preflight, mainnet simulation, transaction inclusion and GPAS approval. See the [Onyx V25 payout](https://rubric-protocol-gnoland.vercel.app/v25/proof/6d8f3be8458c463e87a318e2d11e3d96) for the separate Adena demo.
-- [ ] Confirm activation, callable package and paused bootstrap.
+- [x] Confirmed activation, callable package and paused bootstrap. The hosted app keeps real-fund writes disabled.
 - [ ] Confirm distinct operators, reviewer custody, fee recipient, incident response and verifier availability before accepting escrow.
 - [ ] Keep hosted mainnet writes off. Confirm any separately approved web deployment, database backup and first-block indexing. Verify the old proof and all new receipts on their respective networks.
 - [ ] Before relying on real funds, obtain independent review. The internal review cannot certify unrestricted production use.

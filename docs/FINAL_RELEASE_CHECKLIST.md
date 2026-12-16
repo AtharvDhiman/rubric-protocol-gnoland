@@ -1,4 +1,6 @@
-# Release checklist · 14 December 2026
+# Historical release checklist · 14 December 2026
+
+For the 17 December mainnet deployment and current deposit controls, see the [release record](../MAINNET_READINESS.md). The following checklist records the earlier local review.
 
 **Local candidate reviewed. Public rollout blocked.** The previous Onyx contract remains active at its original path. A successful local v24 test does not upgrade that contract. Keep the production proof URL and its database scope intact.
 

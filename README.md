@@ -10,9 +10,9 @@ Mainnet deployment link: https://gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj
 
 Mainnet realm or package path: `gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit`
 
-The same address deployed Rubric on both networks. [Mainnet block 2,331,374](https://rpc.gno.land/block?height=2331374) contains the [package upload](https://rpc.gno.land/tx?hash=0x936D22128574E1DC6E95E8753E7F51FC8CD30B7BF8EFD946983ACC515ED8B6C9). [GPAS](https://gpas.gno.land/?path=gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit) passed the package on 16 December 2026 at 18:37:25 UTC. The mainnet build starts with new deposits paused and a twelve-hour vote commitment period. The hosted site uses Onyx V25 for new test bounties.
+**The mainnet realm is live with new deposits paused.** The original Onyx deployer [uploaded the package](https://rpc.gno.land/tx?hash=0x936D22128574E1DC6E95E8753E7F51FC8CD30B7BF8EFD946983ACC515ED8B6C9) at block 2,331,374. After it passed [GPAS](https://gpas.gno.land/?path=gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit), the approver [activated the realm](https://rpc.gno.land/tx?hash=0x6782B31D6D974E563F959BF530B090F6A742B9E37F1BB897E78DC1D3F361378D) at block 2,332,292 on 16 December 2026 at 19:37:26 UTC. Mainnet uses a twelve-hour vote commitment period. The hosted site uses Onyx V25 for new test bounties and its five-minute panel.
 
-Select **Verify mainnet** in [Proof Explorer](https://rubric-protocol-gnoland.vercel.app/proof#mainnet) or run `node scripts/verify-mainnet.mjs` from the repository root. This read-only check compares the transaction bytes with the block, hashes them, checks the result and reads the current activation and pause state. See the [release record](MAINNET_READINESS.md) for verification details.
+Select **Verify mainnet** in [Proof Explorer](https://rubric-protocol-gnoland.vercel.app/proof#mainnet) or run `node scripts/verify-mainnet.mjs` from the repository root. This read-only check compares both transactions with their blocks, verifies their hashes and results, checks the storage deposit and reads the current pause state. See the [release record](MAINNET_READINESS.md) for verification details.
 
 ## Verified Onyx testnet transactions
 

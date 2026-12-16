@@ -156,9 +156,13 @@ try {
   assert.equal(report.realm, legacy);
   assert.equal(report.upload.height, 2331374);
   assert.equal(report.upload.verified, true);
-  assert.ok(["pending", "live"].includes(report.activation));
-  assert.equal(report.callable, report.activation === "live");
-  await mainnet.getByText(report.callable ? /Realm live\./ : /Activation pending\./).waitFor();
+  assert.equal(report.activation, "live");
+  assert.equal(report.callable, true);
+  assert.equal(report.enablement.verified, true);
+  assert.equal(report.enablement.height, 2332292);
+  assert.equal(report.enablement.storageDeposit, "10113500ugnot");
+  assert.equal(await link("Activation transaction").getAttribute("href"), "https://rpc.gno.land/tx?hash=0x" + report.enablement.hash);
+  await mainnet.getByText(/Upload and activation verified\. Realm live\./).waitFor();
   console.log("PASS", "Mainnet receipt", report.activation, "observed at", report.observedHeight);
   const explorer = page.locator(".proof-explorer").getByRole("link", { name: "Proof Explorer", exact: true });
   assert.equal(await explorer.getAttribute("href"), "/v25/proof?search=");

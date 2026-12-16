@@ -4,7 +4,7 @@ import { throttle } from "@/lib/server/request-policy";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-// This endpoint only reads the pinned upload. Never use the Onyx signer,
+// This endpoint only reads the pinned deployment. Never use the Onyx signer,
 // user-provided RPCs or the hosted bounty database to answer it.
 let pending: ReturnType<typeof verifyMainnet> | undefined;
 
@@ -15,8 +15,10 @@ export async function GET(request: Request) {
   if (throttle(request, "mainnet-deployment", 10)) return reply({ error: "Please wait before checking again." }, 429);
   try {
     pending ??= verifyMainnet().finally(() => { pending = undefined; });
-    const { chain, realm, upload, activation, observedHeight, paused, callable } = await pending;
-    return reply({ chain, realm, upload, activation, observedHeight, paused, callable });
+    const report = await pending;
+    const { chain, realm, upload, activation, observedHeight, paused, callable } = report;
+    const enablement = "enablement" in report ? report.enablement : undefined;
+    return reply({ chain, realm, upload, activation, enablement, observedHeight, paused, callable });
   } catch {
     return reply({ error: "Unable to verify the mainnet deployment." }, 503);
   }

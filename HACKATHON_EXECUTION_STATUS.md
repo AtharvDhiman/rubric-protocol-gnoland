@@ -2,7 +2,7 @@
 
 ## Release update · 17 December 2026 IST
 
-- **Mainnet.** The original Onyx deployer uploaded the realm at block 2,331,374. GPAS passed at 00:07:25 IST. See [deployment evidence](submission/DEPLOYMENT_PROOFS.md) for activation and deposit status.
+- **Mainnet.** The original Onyx deployer uploaded the realm at block 2,331,374. GPAS passed at 00:07:25 IST. The [activation transaction](https://rpc.gno.land/tx?hash=0x6782B31D6D974E563F959BF530B090F6A742B9E37F1BB897E78DC1D3F361378D) landed at block 2,332,292 at 01:07:26 IST. [Bootstrap and Gnoweb checks](submission/DEPLOYMENT_PROOFS.md) confirmed a live realm with new deposits paused.
 - **Application.** New bounties use Onyx V25. The [showcase proof](https://rubric-protocol-gnoland.vercel.app/v25/proof/6d8f3be8458c463e87a318e2d11e3d96) uses testnet GNOT.
 - **Portal.** Registration was confirmed at 00:10 IST. The portal showed **No Builds** and the Organizer Disclaimer still awaited owner acceptance. Submission and organizer selection remain unconfirmed.
 - **Video.** The 3:58 V7 showcase is local only (1080p, 60 fps). The tracked MP4 is an earlier walkthrough. See the [remaining steps](submission/FINAL_SUBMISSION_CHECKLIST.md) and [portal copy](submission/DORAHACKS_SUBMISSION.md).

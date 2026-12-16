@@ -9,16 +9,27 @@ const height = "2331374";
 const receipt = { ResponseBase: { Error: null, Log: "msg:0,success:true,log:,events:[]" } };
 const bytes = Buffer.from("fixture /vm.m_addpkg " + realm);
 const hash = createHash("sha256").update(bytes).digest("hex").toUpperCase();
+const enableBytes = Buffer.from("fixture /vm.m_enable_pkg " + realm);
+const enableHash = createHash("sha256").update(enableBytes).digest("hex").toUpperCase();
+const enableHeight = "2332292";
+const enableResult = { ResponseBase: { ...receipt.ResponseBase, Events: [
+  { "@type": "/tm.StorageDepositEvent", pkg_path: realm, bytes_delta: "101135", fee_delta: "10113500ugnot" },
+] } };
 
 // In-memory transport. Never sign, load local wallet state or reach the network.
 function fixture() {
   const calls = [];
   const responses = {
-    status: { node_info: { network: "gnoland-1" }, sync_info: { latest_block_height: "2331409", catching_up: false } },
+    status: { node_info: { network: "gnoland-1" }, sync_info: { latest_block_height: "2332311", catching_up: false } },
     tx: { tx: bytes.toString("base64"), hash: Buffer.from(hash, "hex").toString("base64"), height,
       index: 1, tx_result: receipt },
     block: { block: { header: { chain_id: "gnoland-1", height }, data: { txs: ["", bytes.toString("base64")] } } },
     block_results: { height, results: { deliver_tx: [null, receipt] } },
+    enable_tx: { tx: enableBytes.toString("base64"), hash: Buffer.from(enableHash, "hex").toString("base64"),
+      height: enableHeight, index: 0, tx_result: structuredClone(enableResult) },
+    enable_block: { block: { header: { chain_id: "gnoland-1", height: enableHeight },
+      data: { txs: [enableBytes.toString("base64")] } } },
+    enable_block_results: { height: enableHeight, results: { deliver_tx: [structuredClone(enableResult)] } },
     "vm/qpkgmeta_json": { path: realm, status: "live", creator, height: Number(height), max_deposit: "10500000ugnot" },
     "vm/qrender": { admin: creator, verifier: creator, feeRecipient: creator, feeBps: 200,
       grace: 604800, challengeWindow: 86400, panelCommitSeconds: 43200, paused: true, maxBounty: 50_000_000 },
@@ -29,7 +40,9 @@ function fixture() {
     assert.equal(options.redirect, "error");
     assert.equal(options.method ?? "GET", "GET");
     let key = pathname.slice(1);
+    if (key === "tx" && searchParams.get("hash") === "0x" + enableHash) key = "enable_tx";
     if (key === "tx") assert.equal(searchParams.get("hash"), "0x" + hash);
+    if (key.startsWith("block") && searchParams.get("height") === enableHeight) key = "enable_" + key;
     if (key.startsWith("block")) assert.equal(searchParams.get("height"), height);
     if (key === "abci_query") {
       key = JSON.parse(searchParams.get("path"));
@@ -43,7 +56,7 @@ function fixture() {
       Error: null, Data: Buffer.from(JSON.stringify(data)).toString("base64"),
     } } } : data });
   }
-  return { responses, calls, verify: () => verifyMainnet(read, hash) };
+  return { responses, calls, verify: () => verifyMainnet(read, hash, enableHash) };
 }
 
 test("the CLI defaults to the confirmed mainnet hash", async () => {
@@ -65,6 +78,8 @@ test("pending and rejected uploads never report a callable realm or query config
     assert.equal(report.callable, false);
     assert.equal(report.paused, null);
     assert.ok(!calls.includes("vm/qrender"));
+    assert.ok(!calls.includes("enable_tx"));
+    assert.equal(report.enablement, undefined);
   }
 });
 
@@ -76,6 +91,25 @@ test("a live realm reports the actual pause independently of activation", async 
     assert.equal(report.callable, true);
     assert.equal(report.activation, "live");
     assert.equal(report.paused, paused);
+    assert.equal(report.enablement.verified, true);
+    assert.equal(report.enablement.hash, enableHash);
+    assert.equal(report.enablement.storageDeposit, "10113500ugnot");
+  }
+});
+
+test("requires activation inclusion and matching storage events in both mainnet receipts", async () => {
+  for (const change of [
+    r => { r.status.sync_info.latest_block_height = "2332291"; },
+    r => { r.enable_tx.tx = r.tx.tx; },
+    r => { r.enable_block.block.header.height = height; },
+    r => { r.enable_tx.tx_result.ResponseBase.Events[0].pkg_path = realm + "/v25"; },
+    r => { r.enable_tx.tx_result.ResponseBase.Events = []; },
+    r => { r.enable_block_results.results.deliver_tx[0].ResponseBase.Events[0].fee_delta = "10500000ugnot"; },
+    r => { r.enable_block_results.results.deliver_tx[0].ResponseBase.Events[0].bytes_delta = "1"; },
+  ]) {
+    const { responses, verify } = fixture();
+    change(responses);
+    await assert.rejects(verify(), /activation|transaction/);
   }
 });
 

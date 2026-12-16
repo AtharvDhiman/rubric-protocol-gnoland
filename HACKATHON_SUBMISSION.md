@@ -8,7 +8,7 @@ Rubric lets a client fund a bounty on Gno.land and agree on the acceptance crite
 
 ## Submission status on 17 December 2026
 
-The [mainnet upload](submission/DEPLOYMENT_PROOFS.md) passed GPAS. The hosted app uses Onyx V25. As of 00:10 IST, DoraHacks registration was confirmed, the portal showed **No Builds**, and the Organizer Disclaimer awaited owner acceptance. This packet is a draft. Organizer selection remains unconfirmed.
+The [mainnet realm](https://gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit) went live at 01:07:26 IST with new deposits paused. The hosted app uses Onyx V25. As of 00:10 IST, DoraHacks registration was confirmed, the portal showed **No Builds**, and the Organizer Disclaimer awaited owner acceptance. This packet is a draft. Organizer selection remains unconfirmed.
 
 ### Official requirements
 
@@ -19,7 +19,7 @@ The [Gnome Tavern event page and terms](https://dorahacks.io/hackathon/gnome-tav
 | A functional Gno component and working testnet deployment, with a link | [Onyx V25](https://onyx.testnets.gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit/v25) holds escrow and enforces settlement. See the [showcase proof](https://rubric-protocol-gnoland.vercel.app/v25/proof/6d8f3be8458c463e87a318e2d11e3d96). |
 | Public repository with a README explaining how to use the project | [GitHub source and instructions](https://github.com/AtharvDhiman/rubric-protocol-gnoland/blob/main/README.md) |
 | Short description and video of the working project | [Submission copy](submission/DORAHACKS_SUBMISSION.md) is ready. The V7 film (3:58, 1080p, 60 fps) remains local. A hosted video URL is outstanding. |
-| Working mainnet deployment using the same testnet deployer key, with link and path at the top of Details | The same deployer uploaded the realm at [block 2,331,374](https://rpc.gno.land/tx?hash=0x936D22128574E1DC6E95E8753E7F51FC8CD30B7BF8EFD946983ACC515ED8B6C9). See [activation status](submission/DEPLOYMENT_PROOFS.md). |
+| Working mainnet deployment using the same testnet deployer key, with link and path at the top of Details | The same deployer uploaded the realm at [block 2,331,374](https://rpc.gno.land/tx?hash=0x936D22128574E1DC6E95E8753E7F51FC8CD30B7BF8EFD946983ACC515ED8B6C9). [Activation at block 2,332,292](https://rpc.gno.land/tx?hash=0x6782B31D6D974E563F959BF530B090F6A742B9E37F1BB897E78DC1D3F361378D) and [Gnoweb content](submission/DEPLOYMENT_PROOFS.md) were verified. The portal update is pending. |
 | Original project with independent branding | Rubric Protocol is an independent application. The [README](README.md) credits its earlier Rubric codebase and design references. |
 
 The [published timeline](https://dorahacks.io/hackathon/gnome-tavern/detail) sets **16 December 2026 at 01:00 UTC (06:30 IST)** as the cutoff for both package approval and initial screening for the second GNOT batch. The final submission deadline is **18 December 2026 at 01:00 UTC (06:30 IST)**. A testnet package verdict alone cannot establish organizer selection.

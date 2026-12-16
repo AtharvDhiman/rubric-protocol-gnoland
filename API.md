@@ -6,7 +6,7 @@ The active deployment uses Onyx. Public bounty reads require no wallet. Private 
 
 `GET /api/mainnet/deployment` checks the [pinned package upload](MAINNET_READINESS.md) against the official `gnoland-1` RPC. The endpoint accepts no parameters. It never connects a wallet or changes the active Onyx scope.
 
-The response includes `chain`, `realm`, `observedHeight`, `upload`, `activation`, `callable` and `paused`. The upload has its own verification flag. While activation is `pending` or `rejected`, `callable` is false and `paused` is null. Only a `live` package with a valid configuration returns a boolean pause state. HTTP 400 rejects parameters, 429 limits repeated requests and 503 means verification was inconclusive. The CLI uses the same checks.
+The response includes `chain`, `realm`, `observedHeight`, `upload`, `activation`, `callable` and `paused`. While activation is `pending` or `rejected`, `callable` is false and `paused` is null. A `live` response adds `enablement` with the activation transaction hash, block height, index, time, verification flag, storage bytes and deposit in ugnot. The endpoint checks the storage event against both the transaction receipt and block results. Only a callable realm with a valid configuration returns a boolean pause state. HTTP 400 rejects parameters, 429 limits repeated requests and 503 means verification was inconclusive. The CLI uses the same checks.
 
 ## Selecting an Onyx realm
 
