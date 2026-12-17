@@ -6,7 +6,7 @@
 - [Verifier funding](https://rpc.gno.land/tx?hash=0x66C09250EC981DFFC4AC37EB3D769613C237594B03725B80D24DAC799ABC5513) added 1.9 GNOT with a 0.0035 GNOT gas fee. The updated ledger preserves all earlier reservations.
 - [Workflow and review controls](docs/mainnet-workflows.md) require authorized mainnet wallets. The recorded manual and panel payouts are on Onyx.
 - [Current film](https://rubric-protocol-gnoland.vercel.app/showcase) runs 203.5 seconds at 1080p60, with a separate mainnet example, historical Onyx captures and English and Hindi captions.
-- [Submission record](submission/FINAL_SUBMISSION_CHECKLIST.md) tracks the portal separately from deployment.
+- DoraHacks confirmed submission of [Build 55093](https://dorahacks.io/build/55093) to Gnome Tavern. The portal showed **Under Review** on 17 December. The [submission checklist](submission/FINAL_SUBMISSION_CHECKLIST.md) records the video and mainnet links verified before filing.
 
 ## Baseline on 14 December 2026
 

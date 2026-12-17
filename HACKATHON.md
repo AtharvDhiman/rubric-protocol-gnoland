@@ -13,4 +13,4 @@ Rubric gives work bounties sealed acceptance criteria, GNOT escrow and a public 
 
 The [event rules](https://dorahacks.io/hackathon/gnome-tavern/detail) list **18 December 2026 at 06:30 IST** as the final deadline. The organizer funding cutoff passed on 16 December.
 
-The same deployer uploaded the realm on both networks. The [deployment record](MAINNET_READINESS.md) documents mainnet checks. The hosted application demonstrates settlement using Onyx V25 test tokens. See the [submission draft](submission/DORAHACKS_SUBMISSION.md) and [remaining portal steps](submission/FINAL_SUBMISSION_CHECKLIST.md) for the two required mainnet fields and video status. Deployment alone does not establish organizer selection.
+DoraHacks confirmed [Build 55093](https://dorahacks.io/build/55093) on 17 December 2026 and showed **Under Review**. The [submission checklist](submission/FINAL_SUBMISSION_CHECKLIST.md) records the two mainnet fields and the published video. The [project film](https://rubric-protocol-gnoland.vercel.app/showcase) covers Onyx V25 and a separate [mainnet settlement](https://rubric-protocol-gnoland.vercel.app/mainnet/proof/702d950439034efc8ab51faa09479b03).
