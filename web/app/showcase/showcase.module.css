@@ -29,6 +29,7 @@
   cursor: pointer;
 }
 .chapters button:hover, .proofs a:hover { background: #213540; }
+.chapters button:disabled { cursor: wait; opacity: .66; }
 .chapters button[aria-current] { background: var(--lime); color: #071116; font-weight: 600; }
 .chapters button[aria-current] small { color: inherit; }
 .proofs { display: grid; gap: 8px; grid-template-columns: repeat(4, minmax(0, 1fr)); }

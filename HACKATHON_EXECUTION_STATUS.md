@@ -7,6 +7,7 @@
 - [Workflow and review controls](docs/mainnet-workflows.md) require authorized mainnet wallets. The recorded manual and panel payouts are on Onyx.
 - [Current film](https://rubric-protocol-gnoland.vercel.app/showcase) runs 203.5 seconds at 1080p60, with a separate mainnet example, historical Onyx captures and English and Hindi captions.
 - [Submission record](submission/FINAL_SUBMISSION_CHECKLIST.md) tracks the portal separately from deployment.
+
 ## Baseline on 14 December 2026
 
 The public repository started this execution at `e3dcb18`. Production Vercel already served a working Onyx application with Neon, Gemini and a confirmed Adena payout. The candidate realm, with native Gnoweb and a challenge window, had passed an isolated validator run. The mainnet path was absent and the deployment wallet was unfunded.

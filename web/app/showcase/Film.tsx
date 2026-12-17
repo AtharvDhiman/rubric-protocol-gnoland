@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import styles from "./showcase.module.css";
 
 const chapters = [
@@ -13,9 +13,16 @@ export function Film() {
   const video = useRef<HTMLVideoElement>(null);
   const [active, setActive] = useState(0);
   const [error, setError] = useState(false);
+  const [ready, setReady] = useState(false);
+  const attach = useCallback((element: HTMLVideoElement | null) => {
+    video.current = element;
+    // Metadata may have arrived before React attached the event handlers.
+    if (element && element.readyState >= 1) setReady(true);
+  }, []);
   return <>
     <div className={styles.player}>
-      <video ref={video} controls playsInline preload="metadata" poster="/showcase/cover.webp"
+      <video ref={attach} controls playsInline preload="metadata" poster="/showcase/cover.webp"
+        onLoadedMetadata={() => setReady(true)}
         aria-label="Rubric Protocol project walkthrough" src="/showcase/proof-circuit.mp4"
         onTimeUpdate={e => {
           const time = e.currentTarget.currentTime;
@@ -27,7 +34,7 @@ export function Film() {
       <div className={styles.chapters} role="group" aria-label="Film chapters">
         <h2>Chapters <small>03:24</small></h2>
         {chapters.map(([at, title], i) =>
-          <button type="button" key={at} aria-current={active === i ? "true" : undefined} onClick={() => {
+          <button type="button" key={at} disabled={!ready || error} aria-current={active === i ? "true" : undefined} onClick={() => {
             const player = video.current;
             if (!player) return;
             player.currentTime = at;

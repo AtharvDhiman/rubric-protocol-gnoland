@@ -1,5 +1,16 @@
 # Rubric Protocol — Final Engineering Completion & Production Upgrade Tracker
 
+## 17 December 2026 (IST) / Mainnet operations and proof walkthrough
+
+- [x] Reconcile the three [standard escrow transactions](https://rubric-protocol-gnoland.vercel.app/mainnet/proof/702d950439034efc8ab51faa09479b03) and both bank transfers. Reproduce with `node scripts/verify-mainnet-payout.mjs`.
+- [x] Confirm [1.9 GNOT of verifier funding](https://rpc.gno.land/tx?hash=0x66C09250EC981DFFC4AC37EB3D769613C237594B03725B80D24DAC799ABC5513) and an unchanged fee recipient. The [live health check](https://rubric-protocol-gnoland.vercel.app/api/mainnet/circuit/health) reported 10 funded attempts left out of 11 lifetime signatures. One earlier settlement remains counted.
+- [x] Migrate the signing ledger, enforce one signature per task, check funding headroom and resume budget-blocked jobs only if they never reached signing.
+- [x] Ship the [independent review queue](https://rubric-protocol-gnoland.vercel.app/mainnet/circuit?view=review) and [advanced workflows](https://rubric-protocol-gnoland.vercel.app/mainnet/workflows). Test role revocation, approval, return of funds and proof verification with isolated wallets. Production smoke checks used read-only requests. No new reviewer was appointed.
+- [x] Verify 581 offline tests plus the five opt-in live Gemini cases, TypeScript, lint, production build, desktop Chromium, mobile Firefox and the [CI run](https://github.com/AtharvDhiman/rubric-protocol-gnoland/actions/runs/49991890104).
+- [x] Export a 203.5-second [project film](https://rubric-protocol-gnoland.vercel.app/showcase) with 12,210 frames, bilingual timed text and links to the four proof records. Check video byte ranges and chapter seeking. See the [submission checklist](submission/FINAL_SUBMISSION_CHECKLIST.md) for portal status.
+
+The automated wallet signs standard escrow only. The [operator guide](docs/mainnet-workflows.md) covers manual and quorum requirements. A confirmed mainnet reviewer and a genuine held escrow are prerequisites for a public reviewer settlement. The manual and panel examples in the film use Onyx.
+
 ## 15 December 2026 (IST) / Gemini deadlines and V24 review
 
 - [x] Cap each Gemini attempt at 28 seconds. Apply the same deadline to the SDK and the request controller. Keep retries and the optional second opinion inside the caller's time limit. Test that an unanswered job makes no payment, then settles once on a grounded retry.
