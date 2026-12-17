@@ -10,24 +10,50 @@ const chapters = [
   [161, "Proof Explorer"], [182, "Roadmap"],
 ] as const;
 
-// The fullscreen promise can resolve while the OS is still resizing the video
-// surface. Two paints are only 14 ms on a 144 Hz desktop. Wait for a short
-// steady stretch, with a bound for low refresh rates or a slow connection.
-function settleFullscreen(screen: HTMLElement, player: HTMLVideoElement) {
-  return new Promise<void>(resolve => {
+// A cold start can overlap the browser's fullscreen notice and surface resize.
+// Keep the film paused through the starting lights, then give the clean surface
+// a short stretch of steady paints. Resuming a chapter skips the lights.
+function settleFullscreen(screen: HTMLElement, player: HTMLVideoElement, show: (n: number) => void) {
+  const lights = player.currentTime === 0 && !player.ended ? 3000 : 0;
+  return new Promise<boolean>(resolve => {
     const start = performance.now();
-    let last = start, steady = 0;
+    let last = start, steady = 0, digit = 0, frame = 0;
+    const cancel = () => finish(false);
+    const checkScreen = () => {
+      if (document.fullscreenElement !== screen || document.hidden) cancel();
+    };
+    function finish(ready: boolean) {
+      cancelAnimationFrame(frame);
+      document.removeEventListener("fullscreenchange", checkScreen);
+      document.removeEventListener("visibilitychange", checkScreen);
+      player.removeEventListener("play", cancel);
+      player.removeEventListener("seeking", cancel);
+      player.removeEventListener("error", cancel);
+      if (digit) show(0);
+      resolve(ready);
+    }
     function tick(now: number) {
+      const elapsed = Math.max(0, now - start);
+      const next = Math.max(0, Math.ceil((lights - elapsed) / 1000));
+      if (next !== digit) {
+        digit = next;
+        show(digit);
+      }
       steady = now > last && now - last < 24 ? steady + 1 : 0;
       last = now;
-      if (document.fullscreenElement !== screen || document.hidden || !player.paused ||
-          now - start >= 1200 || (now - start >= 420 && steady >= 7 && player.readyState >= 3)) {
-        resolve();
+      if (elapsed >= lights + 1200 || (elapsed >= lights + 420 && steady >= 7 && player.readyState >= 3)) {
+        finish(true);
       } else {
-        requestAnimationFrame(tick);
+        frame = requestAnimationFrame(tick);
       }
     }
-    requestAnimationFrame(tick);
+    document.addEventListener("fullscreenchange", checkScreen);
+    document.addEventListener("visibilitychange", checkScreen);
+    player.addEventListener("play", cancel);
+    player.addEventListener("seeking", cancel);
+    player.addEventListener("error", cancel);
+    frame = requestAnimationFrame(tick);
+    checkScreen();
   });
 }
 
@@ -43,6 +69,7 @@ export function Film({ src }: { src: string }) {
   const [error, setError] = useState(false);
   const [ready, setReady] = useState(false);
   const [canExpand, setCanExpand] = useState(false);
+  const [countdown, setCountdown] = useState(0);
   const attach = useCallback((element: HTMLVideoElement | null) => {
     video.current = element;
     if (element) setCanExpand(document.fullscreenEnabled);
@@ -139,13 +166,13 @@ export function Film({ src }: { src: string }) {
     if (!screen || !player) return;
     try {
       await screen.requestFullscreen();
-      if (player.paused) await settleFullscreen(screen, player);
+      player.focus({ preventScroll: true });
+      if (player.paused && !await settleFullscreen(screen, player, setCountdown)) return;
       if (document.fullscreenElement !== screen || document.hidden || video.current !== player) return;
     } catch {
       // Embedded browsers can deny fullscreen. Keep inline playback available.
       setCanExpand(false);
     }
-    player.focus({ preventScroll: true });
     if (player.paused) await player.play().catch(() => player.focus());
   }
 
@@ -167,7 +194,8 @@ export function Film({ src }: { src: string }) {
   return <>
     <div className={styles.intro}>
       <p>Follow a race engineer’s brief through escrow, evidence checks and payment. Then inspect a separate bounty paid on mainnet.</p>
-      {canExpand && <button className="button primary" disabled={!ready || error} onClick={playFullscreen}>
+      {canExpand && <button className="button primary" disabled={!ready || error} onClick={playFullscreen}
+        title="Play from the start with a three-second countdown, or resume immediately">
         <Maximize aria-hidden size={16} /> Play fullscreen
       </button>}
     </div>
@@ -188,6 +216,11 @@ export function Film({ src }: { src: string }) {
           <track kind="captions" label="English" srcLang="en" src="/showcase/en.vtt" />
           <track kind="subtitles" label="हिन्दी" srcLang="hi" src="/showcase/hi.vtt" />
         </video>
+        {countdown > 0 && <div className={styles.lights} role="status">
+          <span aria-hidden="true">{[3, 2, 1].map(n => <i key={n} data-lit={countdown <= n} />)}</span>
+          <strong>Lights out in {countdown}</strong>
+          <button type="button" onClick={() => void video.current?.play().catch(() => video.current?.focus())}>Skip countdown</button>
+        </div>}
         <button type="button" className={styles.exit} aria-label="Exit fullscreen" onClick={() => void document.exitFullscreen()}>
           <Minimize aria-hidden size={18} />
         </button>
@@ -208,7 +241,7 @@ export function Film({ src }: { src: string }) {
     <details className={styles.stats} ref={panel} onToggle={snapshot}>
       <summary>Playback stats</summary>
       <div>{stats}</div>
-      <small>Browser totals since page load. Drop times are approximate. Updated on opening, pause and finish.</small>
+      <small>Browser totals since page load, including startup. Drop times are approximate. Updated on opening, pause and finish.</small>
     </details>
     {error && <p role="alert">Playback unavailable. <a href="/showcase/transcript.txt">Read the transcript</a> or download the MP4 below.</p>}
   </>;
