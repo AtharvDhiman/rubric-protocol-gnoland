@@ -28,6 +28,7 @@ try {
     return video && !video.paused && video.currentTime > 112 && video.videoWidth === 1920;
   });
   const player = page.locator("video");
+  assert.equal(await player.getAttribute("src"), await page.getByRole("link", { name: /Download MP4/ }).getAttribute("href"));
   const info = await player.evaluate(video => {
     video.pause();
     for (const track of video.textTracks) track.mode = "hidden";

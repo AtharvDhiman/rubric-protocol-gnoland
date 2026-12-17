@@ -67,7 +67,7 @@ export function Film() {
           snapshot();
         }}
         onEnded={snapshot}
-        aria-label="Rubric Protocol project walkthrough" src="/showcase/proof-circuit.mp4"
+        aria-label="Rubric Protocol project walkthrough" src="/showcase/proof-circuit.mp4?v=a679b5e8"
         onTimeUpdate={e => {
           const time = e.currentTarget.currentTime;
           const next = chapters.findLastIndex(([at]) => time >= at);

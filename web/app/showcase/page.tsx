@@ -35,7 +35,7 @@ export default function Showcase() {
         <Link className="button primary" href="/demo" prefetch={false}>Try the guided demo</Link>
         <a href="/showcase/transcript.txt">Transcript</a>
         <a href="/showcase/credits.txt">Sources and credits</a>
-        <a href="/showcase/proof-circuit.mp4" download>Download MP4 · 50 MB</a>
+        <a href="/showcase/proof-circuit.mp4?v=a679b5e8" download>Download MP4 · 42 MB</a>
       </div>
     </div>
   </article>;
