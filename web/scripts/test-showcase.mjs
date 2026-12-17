@@ -89,33 +89,18 @@ try {
   assert.ok(after[0] > counters[0] && after[1] >= counters[1]);
   assert.equal(after[2], 1);
   assert.ok((await details.textContent()).includes(`${after[0]} total frames · ${after[1]} dropped`));
-  // Starting from zero leaves the media clock stopped until lights out.
-  await player.evaluate(v => new Promise(resolve => {
-    v.addEventListener("seeked", () => resolve(true), { once: true });
-    v.currentTime = 0;
-  }));
-  const skip = page.getByRole("button", { name: "Skip countdown" });
-  await fullscreen.click();
-  await skip.waitFor();
-  assert.ok(await player.evaluate(v => v.paused && v.currentTime === 0));
-  await page.evaluate(() => document.exitFullscreen());
-  await skip.waitFor({ state: "detached" });
-  await fullscreen.click();
-  await skip.click();
-  await page.waitForFunction(() => !document.querySelector("video").paused);
-  await skip.waitFor({ state: "detached" });
-  await player.evaluate(v => v.pause());
-  await page.evaluate(() => document.exitFullscreen());
   await player.evaluate(v => new Promise(resolve => {
     v.addEventListener("seeked", () => resolve(true), { once: true });
     v.currentTime = 0;
   }));
   await fullscreen.click();
-  await page.getByText("Lights out in 1", { exact: true }).waitFor();
-  assert.ok(await player.evaluate(v => v.paused && v.currentTime === 0));
-  await page.waitForFunction(() => document.querySelector("video").currentTime > 0);
+  await page.waitForFunction(() => document.querySelector("video").currentTime > 0.1);
+  assert.equal(await player.evaluate(video => video.controls), false);
+  await page.mouse.move(100, 150);
+  await page.waitForFunction(() => document.querySelector("video").controls);
   await player.evaluate(v => v.pause());
   await page.evaluate(() => document.exitFullscreen());
+  assert.ok(await player.evaluate(v => v.controls));
   assert.equal(await page.getByRole("navigation", { name: "Proofs in this film" }).getByRole("link").count(), 4);
   for (const width of [1366, 390]) {
     await page.setViewportSize({ width, height: 850 });

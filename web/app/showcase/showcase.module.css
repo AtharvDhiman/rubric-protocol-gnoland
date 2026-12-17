@@ -17,17 +17,6 @@
 .screen:fullscreen { width: 100%; height: 100%; }
 .screen video { width: 100%; height: 100%; aspect-ratio: 16/9; object-fit: contain; display: block; background: #000; }
 .screen video:fullscreen, .screen:fullscreen video { contain: strict; }
-.lights { display: none; }
-.screen:fullscreen .lights {
-  position: absolute; inset: 0; display: grid; place-content: center; justify-items: center;
-  gap: clamp(12px, 3vh, 30px); pointer-events: none; background: #03080ddd; color: white;
-}
-.lights span { display: flex; gap: .6em; padding: .5em; background: #070a0c; border-radius: 99px; border: 1px solid #314047; }
-.lights i { width: clamp(18px, 4vmin, 48px); aspect-ratio: 1; border-radius: 50%; background: #292e30; }
-.lights i[data-lit="true"] { background: #ff4736; box-shadow: 0 0 1em #ff38176b; }
-.lights strong { font: italic 800 clamp(28px, 7vmin, 96px)/1 var(--display); text-transform: uppercase; }
-.lights button { pointer-events: auto; font: 600 14px var(--mono); border: 1px solid currentColor; padding: 10px 14px; background: #071016; color: var(--lime); cursor: pointer; }
-.lights button:is(:hover, :focus-visible) { color: #071016; background: var(--lime); }
 .exit { display: none; }
 .screen:fullscreen .exit {
   position: absolute; top: 12px; right: 12px; display: grid; place-items: center;
