@@ -62,15 +62,33 @@ try {
   await page.getByText("Playback stats", { exact: true }).click();
   await details.getByText(/Seeks 2/).waitFor();
   await page.getByText("Playback stats", { exact: true }).click();
-  await page.getByRole("button", { name: "Play fullscreen" }).click();
+  const fullscreen = page.getByRole("button", { name: "Play fullscreen" });
+  // Escaping during surface setup must not start playback behind the page.
+  await fullscreen.click();
+  await page.waitForFunction(() => document.fullscreenElement === document.querySelector("video").parentElement);
+  assert.equal(await player.evaluate(v => getComputedStyle(v).contain), "strict");
+  await page.evaluate(() => document.exitFullscreen());
+  await page.waitForFunction(() => !document.fullscreenElement);
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)))));
+  assert.equal(await player.evaluate(v => v.paused), true);
+  await fullscreen.click();
   await page.waitForFunction(() => {
     const video = document.querySelector("video");
-    return document.fullscreenElement === video.parentElement && video.currentTime > 183 && !video.paused;
+    return document.fullscreenElement === video.parentElement && video.currentTime > 183.4 && !video.paused;
   });
   await player.evaluate(video => video.pause());
   await page.getByRole("button", { name: "Exit fullscreen" }).click();
   await page.waitForFunction(() => !document.fullscreenElement);
   assert.equal(await player.evaluate(video => video.controlsList.contains("nofullscreen")), false);
+  await page.getByText("Playback stats", { exact: true }).click();
+  await details.getByText(/Longest fullscreen animation interval/).waitFor();
+  const after = await player.evaluate(v => {
+    const q = v.getVideoPlaybackQuality();
+    return [q.totalVideoFrames, q.droppedVideoFrames, v.playbackRate];
+  });
+  assert.ok(after[0] > counters[0] && after[1] >= counters[1]);
+  assert.equal(after[2], 1);
+  assert.ok((await details.textContent()).includes(`${after[0]} total frames · ${after[1]} dropped`));
   assert.equal(await page.getByRole("navigation", { name: "Proofs in this film" }).getByRole("link").count(), 4);
   for (const width of [1366, 390]) {
     await page.setViewportSize({ width, height: 850 });
@@ -78,7 +96,7 @@ try {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
   }
   assert.deepEqual(errors, []);
-  console.log("PASS Chrome, one-click fullscreen entry and exit, native fullscreen seek, chapter sync, frame counters, both timed text tracks, four proofs, mobile and desktop");
+  console.log("PASS Chrome, fullscreen warmup and cancellation, native fullscreen seek, chapter sync, cumulative frame counters, animation timing, both timed text tracks, four proofs, mobile and desktop");
 } finally {
   await browser.close();
   local?.close();

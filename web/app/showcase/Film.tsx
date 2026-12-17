@@ -10,12 +10,34 @@ const chapters = [
   [161, "Proof Explorer"], [182, "Roadmap"],
 ] as const;
 
+// The fullscreen promise can resolve while the OS is still resizing the video
+// surface. Two paints are only 14 ms on a 144 Hz desktop. Wait for a short
+// steady stretch, with a bound for low refresh rates or a slow connection.
+function settleFullscreen(screen: HTMLElement, player: HTMLVideoElement) {
+  return new Promise<void>(resolve => {
+    const start = performance.now();
+    let last = start, steady = 0;
+    function tick(now: number) {
+      steady = now > last && now - last < 24 ? steady + 1 : 0;
+      last = now;
+      if (document.fullscreenElement !== screen || document.hidden || !player.paused ||
+          now - start >= 1200 || (now - start >= 420 && steady >= 7 && player.readyState >= 3)) {
+        resolve();
+      } else {
+        requestAnimationFrame(tick);
+      }
+    }
+    requestAnimationFrame(tick);
+  });
+}
+
 export function Film({ src }: { src: string }) {
   const video = useRef<HTMLVideoElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const chapter = useRef(0);
   const panel = useRef<HTMLDetailsElement>(null);
   const runs = useRef({ started: false, waits: 0, stalls: 0, seeks: 0, hidden: 0, pauses: 0 });
+  const timing = useRef({ drops: 0, samples: [] as string[], maxGap: 0, refreshes: 0 });
   const [stats, setStats] = useState("");
   const [active, setActive] = useState(0);
   const [error, setError] = useState(false);
@@ -45,8 +67,39 @@ export function Film({ src }: { src: string }) {
         setActive(next);
       }
     };
+    // Sample Chrome's cumulative counter at existing media events. These are
+    // detection times, not exact frame numbers. Keep a bounded, local history.
+    const recordDrops = () => {
+      const count = player.getVideoPlaybackQuality?.().droppedVideoFrames;
+      const info = timing.current;
+      if (count == null || count <= info.drops) return;
+      if (info.samples.length < 10) info.samples.push(`${player.currentTime.toFixed(2)}s (+${count - info.drops})`);
+      info.drops = count;
+    };
+    // Monitor the fullscreen refresh clock independently of video drops.
+    // No DOM reads, React updates or allocations inside the animation loop.
+    const info = timing.current;
+    let frame = 0, previous = 0;
+    function refresh(now: number) {
+      if (previous) info.maxGap = Math.max(info.maxGap, now - previous);
+      info.refreshes++;
+      previous = now;
+      frame = requestAnimationFrame(refresh);
+    }
+    const stopClock = () => {
+      cancelAnimationFrame(frame);
+      previous = frame = 0;
+    };
+    const syncClock = () => {
+      stopClock();
+      if (!document.hidden && !player.paused && !player.seeking && document.fullscreenElement &&
+          (document.fullscreenElement === stage.current || document.fullscreenElement === player)) {
+        frame = requestAnimationFrame(refresh);
+      }
+    };
     // Both entry points hide the chapter list. Catch up once on exit, even after seeks.
     const displayChanged = () => {
+      syncClock();
       player.removeEventListener("timeupdate", syncChapter);
       const expanded = !!stage.current && document.fullscreenElement === stage.current;
       if (expanded) player.setAttribute("controlslist", "nofullscreen");
@@ -60,9 +113,20 @@ export function Film({ src }: { src: string }) {
       displayChanged();
     };
     displayChanged();
+    player.addEventListener("timeupdate", recordDrops);
+    player.addEventListener("playing", syncClock);
+    player.addEventListener("waiting", stopClock);
+    player.addEventListener("seeking", stopClock);
+    player.addEventListener("pause", stopClock);
     document.addEventListener("fullscreenchange", displayChanged);
     document.addEventListener("visibilitychange", visibility);
     return () => {
+      stopClock();
+      player.removeEventListener("timeupdate", recordDrops);
+      player.removeEventListener("playing", syncClock);
+      player.removeEventListener("waiting", stopClock);
+      player.removeEventListener("seeking", stopClock);
+      player.removeEventListener("pause", stopClock);
       player.removeEventListener("timeupdate", syncChapter);
       document.removeEventListener("fullscreenchange", displayChanged);
       document.removeEventListener("visibilitychange", visibility);
@@ -75,9 +139,8 @@ export function Film({ src }: { src: string }) {
     if (!screen || !player) return;
     try {
       await screen.requestFullscreen();
-      // Let the fullscreen layout paint before starting the media clock.
-      await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-      if (document.fullscreenElement !== screen) return;
+      if (player.paused) await settleFullscreen(screen, player);
+      if (document.fullscreenElement !== screen || document.hidden || video.current !== player) return;
     } catch {
       // Embedded browsers can deny fullscreen. Keep inline playback available.
       setCanExpand(false);
@@ -86,18 +149,20 @@ export function Film({ src }: { src: string }) {
     if (player.paused) await player.play().catch(() => player.focus());
   }
 
-  // Read the browser's cumulative counters on demand. No polling, frame callbacks
-  // or network reporting while the film is playing.
+  // Always display the raw browser counts, including startup and seeks.
   function snapshot() {
     const player = video.current;
     if (!player || !panel.current?.open) return;
     const quality = player.getVideoPlaybackQuality?.();
     const counts = runs.current;
+    const info = timing.current;
     setStats([
       `${player.ended ? "Finished" : "Position"} ${player.currentTime.toFixed(2)} s · ${player.videoWidth} × ${player.videoHeight} · ${player.playbackRate}×`,
       quality ? `${quality.totalVideoFrames} total frames · ${quality.droppedVideoFrames} dropped` : "Frame counters unavailable",
       `Waits ${counts.waits} · Stalls ${counts.stalls} · Pauses ${counts.pauses} · Seeks ${counts.seeks} · Times hidden ${counts.hidden}`,
-    ].join("\n"));
+      info.refreshes > 1 && `Longest fullscreen animation interval ${info.maxGap.toFixed(1)} ms`,
+      info.samples.length > 0 && `First observed drops near ${info.samples.join(", ")}`,
+    ].filter(Boolean).join("\n"));
   }
   return <>
     <div className={styles.intro}>
@@ -143,7 +208,7 @@ export function Film({ src }: { src: string }) {
     <details className={styles.stats} ref={panel} onToggle={snapshot}>
       <summary>Playback stats</summary>
       <div>{stats}</div>
-      <small>Since this page loaded. Updated on opening, pause and finish.</small>
+      <small>Browser totals since page load. Drop times are approximate. Updated on opening, pause and finish.</small>
     </details>
     {error && <p role="alert">Playback unavailable. <a href="/showcase/transcript.txt">Read the transcript</a> or download the MP4 below.</p>}
   </>;
