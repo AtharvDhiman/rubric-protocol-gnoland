@@ -65,7 +65,7 @@ try {
   const fullscreen = page.getByRole("button", { name: "Play fullscreen" });
   // Escaping during surface setup must not start playback behind the page.
   await fullscreen.click();
-  await page.waitForFunction(() => document.fullscreenElement === document.querySelector("video").parentElement);
+  await page.waitForFunction(() => document.fullscreenElement === document.querySelector("video"));
   assert.equal(await player.evaluate(v => getComputedStyle(v).contain), "strict");
   await page.evaluate(() => document.exitFullscreen());
   await page.waitForFunction(() => !document.fullscreenElement);
@@ -74,14 +74,15 @@ try {
   await fullscreen.click();
   await page.waitForFunction(() => {
     const video = document.querySelector("video");
-    return document.fullscreenElement === video.parentElement && video.currentTime > 183.4 && !video.paused;
+    return document.fullscreenElement === video && video.controls && video.currentTime > 183.4 && !video.paused;
   });
-  await player.evaluate(video => video.pause());
-  await page.getByRole("button", { name: "Exit fullscreen" }).click();
+  await page.evaluate(() => document.exitFullscreen());
   await page.waitForFunction(() => !document.fullscreenElement);
+  await player.evaluate(video => video.pause());
   assert.equal(await player.evaluate(video => video.controlsList.contains("nofullscreen")), false);
   await page.getByText("Playback stats", { exact: true }).click();
   await details.getByText(/Longest fullscreen animation interval/).waitFor();
+  assert.match(await details.textContent(), /Fullscreen exits during playback 1/);
   const after = await player.evaluate(v => {
     const q = v.getVideoPlaybackQuality();
     return [q.totalVideoFrames, q.droppedVideoFrames, v.playbackRate];
@@ -89,18 +90,6 @@ try {
   assert.ok(after[0] > counters[0] && after[1] >= counters[1]);
   assert.equal(after[2], 1);
   assert.ok((await details.textContent()).includes(`${after[0]} total frames · ${after[1]} dropped`));
-  await player.evaluate(v => new Promise(resolve => {
-    v.addEventListener("seeked", () => resolve(true), { once: true });
-    v.currentTime = 0;
-  }));
-  await fullscreen.click();
-  await page.waitForFunction(() => document.querySelector("video").currentTime > 0.1);
-  assert.equal(await player.evaluate(video => video.controls), false);
-  await page.mouse.move(100, 150);
-  await page.waitForFunction(() => document.querySelector("video").controls);
-  await player.evaluate(v => v.pause());
-  await page.evaluate(() => document.exitFullscreen());
-  assert.ok(await player.evaluate(v => v.controls));
   assert.equal(await page.getByRole("navigation", { name: "Proofs in this film" }).getByRole("link").count(), 4);
   for (const width of [1366, 390]) {
     await page.setViewportSize({ width, height: 850 });

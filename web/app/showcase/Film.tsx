@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Maximize, Minimize } from "lucide-react";
+import { Maximize } from "lucide-react";
 import styles from "./showcase.module.css";
 
 const chapters = [
@@ -13,14 +13,14 @@ const chapters = [
 // The fullscreen promise can resolve while the OS is still resizing the video
 // surface. Two paints are only 14 ms on a 144 Hz desktop. Wait for a short
 // steady stretch, with a bound for low refresh rates or a slow connection.
-function settleFullscreen(screen: HTMLElement, player: HTMLVideoElement) {
+function settleFullscreen(player: HTMLVideoElement) {
   return new Promise<void>(resolve => {
     const start = performance.now();
     let last = start, steady = 0;
     function tick(now: number) {
       steady = now > last && now - last < 24 ? steady + 1 : 0;
       last = now;
-      if (document.fullscreenElement !== screen || document.hidden || !player.paused ||
+      if (document.fullscreenElement !== player || document.hidden || !player.paused ||
           now - start >= 1200 || (now - start >= 420 && steady >= 7 && player.readyState >= 3)) {
         resolve();
       } else {
@@ -33,11 +33,10 @@ function settleFullscreen(screen: HTMLElement, player: HTMLVideoElement) {
 
 export function Film({ src }: { src: string }) {
   const video = useRef<HTMLVideoElement>(null);
-  const stage = useRef<HTMLDivElement>(null);
   const chapter = useRef(0);
   const panel = useRef<HTMLDetailsElement>(null);
   const runs = useRef({ started: false, waits: 0, stalls: 0, seeks: 0, hidden: 0, pauses: 0 });
-  const timing = useRef({ drops: 0, samples: [] as string[], maxGap: 0, refreshes: 0 });
+  const timing = useRef({ drops: 0, samples: [] as string[], maxGap: 0, refreshes: 0, exits: 0 });
   const [stats, setStats] = useState("");
   const [active, setActive] = useState(0);
   const [error, setError] = useState(false);
@@ -51,8 +50,7 @@ export function Film({ src }: { src: string }) {
   }, []);
   useEffect(() => {
     const player = video.current;
-    const screen = stage.current;
-    if (!player || !screen) return;
+    if (!player) return;
     const connection = (navigator as Navigator & {
       connection?: { saveData?: boolean; effectiveType?: string };
     }).connection;
@@ -93,41 +91,19 @@ export function Film({ src }: { src: string }) {
     };
     const syncClock = () => {
       stopClock();
-      if (!document.hidden && !player.paused && !player.seeking && document.fullscreenElement &&
-          (document.fullscreenElement === stage.current || document.fullscreenElement === player)) {
+      if (!document.hidden && !player.paused && !player.seeking && document.fullscreenElement === player) {
         frame = requestAnimationFrame(refresh);
       }
     };
-    // Start the dedicated desktop presentation without a controls fade over
-    // the opening footage. Native fullscreen, touch and keyboard launches
-    // keep Chrome's controls. The first interaction restores them for good.
-    const restore = () => {
-      player.controls = true;
-      screen.removeEventListener("pointermove", restore, true);
-      screen.removeEventListener("pointerdown", restore, true);
-      screen.removeEventListener("keydown", restore, true);
-      player.removeEventListener("pause", restore);
-      player.removeEventListener("error", restore);
-    };
-    const enter = () => {
-      if (document.fullscreenElement === screen && player.paused && !player.currentTime &&
-          matchMedia("(pointer: fine)").matches && !document.activeElement?.matches(":focus-visible")) {
-        player.controls = false;
-        screen.addEventListener("pointermove", restore, true);
-        screen.addEventListener("pointerdown", restore, true);
-        screen.addEventListener("keydown", restore, true);
-        player.addEventListener("pause", restore);
-        player.addEventListener("error", restore);
-      } else restore();
-    };
     // Both entry points hide the chapter list. Catch up once on exit, even after seeks.
+    let expanded = false;
     const displayChanged = () => {
+      const fullscreen = document.fullscreenElement === player;
+      if (expanded && !fullscreen && !player.paused && !player.ended) info.exits++;
+      expanded = fullscreen;
       syncClock();
       player.removeEventListener("timeupdate", syncChapter);
-      const expanded = !!stage.current && document.fullscreenElement === stage.current;
-      if (expanded) player.setAttribute("controlslist", "nofullscreen");
-      else player.removeAttribute("controlslist");
-      if (expanded || document.fullscreenElement === player || document.hidden) return;
+      if (expanded || document.hidden) return;
       player.addEventListener("timeupdate", syncChapter);
       syncChapter();
     };
@@ -141,11 +117,9 @@ export function Film({ src }: { src: string }) {
     player.addEventListener("waiting", stopClock);
     player.addEventListener("seeking", stopClock);
     player.addEventListener("pause", stopClock);
-    document.addEventListener("fullscreenchange", enter);
     document.addEventListener("fullscreenchange", displayChanged);
     document.addEventListener("visibilitychange", visibility);
     return () => {
-      restore();
       stopClock();
       player.removeEventListener("timeupdate", recordDrops);
       player.removeEventListener("playing", syncClock);
@@ -153,20 +127,19 @@ export function Film({ src }: { src: string }) {
       player.removeEventListener("seeking", stopClock);
       player.removeEventListener("pause", stopClock);
       player.removeEventListener("timeupdate", syncChapter);
-      document.removeEventListener("fullscreenchange", enter);
       document.removeEventListener("fullscreenchange", displayChanged);
       document.removeEventListener("visibilitychange", visibility);
     };
   }, []);
 
   async function playFullscreen() {
-    const screen = stage.current;
     const player = video.current;
-    if (!screen || !player) return;
+    if (!player) return;
     try {
-      await screen.requestFullscreen();
-      if (player.paused) await settleFullscreen(screen, player);
-      if (document.fullscreenElement !== screen || document.hidden || video.current !== player) return;
+      // Use the same native surface and controls as the browser's own button.
+      await player.requestFullscreen();
+      if (player.paused) await settleFullscreen(player);
+      if (document.fullscreenElement !== player || document.hidden || video.current !== player) return;
     } catch {
       // Embedded browsers can deny fullscreen. Keep inline playback available.
       setCanExpand(false);
@@ -186,7 +159,7 @@ export function Film({ src }: { src: string }) {
       `${player.ended ? "Finished" : "Position"} ${player.currentTime.toFixed(2)} s · ${player.videoWidth} × ${player.videoHeight} · ${player.playbackRate}×`,
       quality ? `${quality.totalVideoFrames} total frames · ${quality.droppedVideoFrames} dropped` : "Frame counters unavailable",
       `Waits ${counts.waits} · Stalls ${counts.stalls} · Pauses ${counts.pauses} · Seeks ${counts.seeks} · Times hidden ${counts.hidden}`,
-      info.refreshes > 1 && `Longest fullscreen animation interval ${info.maxGap.toFixed(1)} ms`,
+      info.refreshes > 1 && `Fullscreen exits during playback ${info.exits} · Longest fullscreen animation interval ${info.maxGap.toFixed(1)} ms`,
       info.samples.length > 0 && `First observed drops near ${info.samples.join(", ")}`,
     ].filter(Boolean).join("\n"));
   }
@@ -198,8 +171,8 @@ export function Film({ src }: { src: string }) {
       </button>}
     </div>
     <div className={styles.player}>
-      <div ref={stage} className={styles.screen}>
-        <video ref={attach} controls tabIndex={0} playsInline preload="metadata" poster="/showcase/cover.webp"
+      <div className={styles.screen}>
+        <video ref={attach} controls playsInline preload="metadata" poster="/showcase/cover.webp"
           onLoadedMetadata={() => setReady(true)}
           onPlaying={() => { runs.current.started = true; }}
           onWaiting={() => { if (runs.current.started) runs.current.waits++; }}
@@ -214,9 +187,6 @@ export function Film({ src }: { src: string }) {
           <track kind="captions" label="English" srcLang="en" src="/showcase/en.vtt" />
           <track kind="subtitles" label="हिन्दी" srcLang="hi" src="/showcase/hi.vtt" />
         </video>
-        <button type="button" className={styles.exit} aria-label="Exit fullscreen" onClick={() => void document.exitFullscreen()}>
-          <Minimize aria-hidden size={18} />
-        </button>
       </div>
       <div className={styles.chapters} role="group" aria-label="Film chapters">
         <h2>Chapters <small>03:24</small></h2>
@@ -234,7 +204,7 @@ export function Film({ src }: { src: string }) {
     <details className={styles.stats} ref={panel} onToggle={snapshot}>
       <summary>Playback stats</summary>
       <div>{stats}</div>
-      <small>Full playback totals since page load. Drop times are approximate. Updated on opening, pause and finish.</small>
+      <small>Native video totals since page load. Drop times are approximate. Updated on opening, pause and finish.</small>
     </details>
     {error && <p role="alert">Playback unavailable. <a href="/showcase/transcript.txt">Read the transcript</a> or download the MP4 below.</p>}
   </>;
