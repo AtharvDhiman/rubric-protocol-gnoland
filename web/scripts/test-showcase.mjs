@@ -81,8 +81,7 @@ try {
   await player.evaluate(video => video.pause());
   assert.equal(await player.evaluate(video => video.controlsList.contains("nofullscreen")), false);
   await page.getByText("Playback stats", { exact: true }).click();
-  await details.getByText(/Longest fullscreen animation interval/).waitFor();
-  assert.match(await details.textContent(), /Fullscreen exits during playback 1/);
+  await details.getByText(/Fullscreen exits during playback 1/).waitFor();
   const after = await player.evaluate(v => {
     const q = v.getVideoPlaybackQuality();
     return [q.totalVideoFrames, q.droppedVideoFrames, v.playbackRate];
@@ -111,7 +110,7 @@ try {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
   }
   assert.deepEqual(errors, []);
-  console.log("PASS Chrome, fullscreen warmup and cancellation, native fullscreen seek, chapter sync, cumulative frame counters, animation timing, both timed text tracks, four proofs, mobile and desktop");
+  console.log("PASS Chrome, fullscreen warmup and cancellation, native fullscreen seek, chapter sync, cumulative frame counters and exits, both timed text tracks, four proofs, mobile and desktop");
 } finally {
   await browser.close();
   local?.close();

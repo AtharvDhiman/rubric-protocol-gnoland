@@ -15,7 +15,7 @@
 .player { display: grid; grid-template-columns: minmax(0, 1fr) 268px; background: #101c22; border: 1px solid var(--rule); }
 .screen { position: relative; min-width: 0; background: #000; }
 .screen video { width: 100%; height: 100%; aspect-ratio: 16/9; object-fit: contain; display: block; background: #000; }
-.screen video:fullscreen { contain: strict; }
+.screen video:fullscreen { contain: strict; will-change: transform; }
 .stats { margin-top: 12px; color: #c0d1d9; font: 14px/1.65 var(--mono); }
 .stats summary { cursor: pointer; width: fit-content; color: var(--ice); }
 .stats div { white-space: pre-line; padding: 8px 0; }
