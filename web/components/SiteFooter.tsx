@@ -18,23 +18,25 @@ const mainnetGroups = [
 ];
 
 export function SiteFooter({ defaultV24 }: { defaultV24: boolean }) {
-  const prefix = navigationPrefix(usePathname(), defaultV24);
+  const pathName = usePathname();
+  const prefix = navigationPrefix(pathName, defaultV24);
+  const prefetch = pathName === "/showcase" ? false : null;
   return (
     <footer className="site-footer">
       <div className="wrap footer">
         <div className="footer-brand">
-          <Link href="/" className="wordmark">
+          <Link href="/" prefetch={prefetch} className="wordmark">
             <Image src="/proof-circuit-logo.png" alt="" width={35} height={35} /> RUBRIC
           </Link>
           <p>Proof Circuit · Gno.land escrow</p>
-          <Link href="/showcase">Watch the film <ArrowUpRight size={15} aria-hidden /></Link>
-          <Link href="/mainnet">Mainnet overview <ArrowUpRight size={15} aria-hidden /></Link>
+          <Link href="/showcase" prefetch={prefetch}>Watch the film <ArrowUpRight size={15} aria-hidden /></Link>
+          <Link href="/mainnet" prefetch={prefetch}>Mainnet overview <ArrowUpRight size={15} aria-hidden /></Link>
           <a href={publicRepository}>GitHub repository <ArrowUpRight size={15} aria-hidden /></a>
         </div>
         {(prefix === "/mainnet" ? mainnetGroups : groups).map(({ title, links }) => (
           <div key={title}>
             <strong>{title}</strong>
-            {links.map(([name, path]) => <Link key={path} href={prefix + path}>{name}</Link>)}
+            {links.map(([name, path]) => <Link key={path} href={prefix + path} prefetch={prefetch}>{name}</Link>)}
           </div>
         ))}
       </div>

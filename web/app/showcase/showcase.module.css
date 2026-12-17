@@ -12,6 +12,9 @@
 .page p { color: #c0d1d9; max-width: 76ch; line-height: 1.6; margin: 14px 0 24px; }
 .player { display: grid; grid-template-columns: minmax(0, 1fr) 268px; background: #101c22; border: 1px solid var(--rule); }
 .player video { width: 100%; height: 100%; aspect-ratio: 16/9; display: block; background: #000; }
+.stats { margin-top: 12px; color: #c0d1d9; font: 14px/1.65 var(--mono); }
+.stats summary { cursor: pointer; width: fit-content; color: var(--ice); }
+.stats div { white-space: pre-line; padding: 8px 0; }
 .chapters { display: grid; align-content: center; padding: 16px; }
 .chapters h2 { display: flex; align-items: center; justify-content: space-between; margin: 0 12px 12px; font-size: 1.45rem; }
 .page small { color: var(--ice); font: 600 .79rem/1.45 var(--mono); text-transform: uppercase; }

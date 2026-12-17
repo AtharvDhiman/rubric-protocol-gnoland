@@ -36,6 +36,18 @@ try {
   assert.deepEqual(info, [1080, 2035, 2]);
   await page.waitForFunction(() => [...document.querySelector("video").textTracks].every(t => t.cues?.length === 60));
   assert.equal(await jump.getAttribute("aria-current"), "true");
+  await page.getByText("Playback stats", { exact: true }).click();
+  const details = page.locator("details").filter({ hasText: "Playback stats" });
+  await details.getByText(/total frames/).waitFor();
+  const counters = await player.evaluate(v => {
+    const q = v.getVideoPlaybackQuality();
+    return [q.totalVideoFrames, q.droppedVideoFrames];
+  });
+  const summary = await details.textContent();
+  assert.ok(summary.includes(`${counters[0]} total frames · ${counters[1]} dropped`));
+  assert.match(summary, /1920 × 1080 · 1×/);
+  assert.match(summary, /Seeks 1/);
+  await page.getByText("Playback stats", { exact: true }).click();
   assert.equal(await page.getByRole("navigation", { name: "Proofs in this film" }).getByRole("link").count(), 4);
   for (const width of [1366, 390]) {
     await page.setViewportSize({ width, height: 850 });

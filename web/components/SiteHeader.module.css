@@ -8,6 +8,12 @@ header.header {
   border-bottom: 0;
 }
 
+/* Avoid sampling moving video through a sticky backdrop filter. */
+header.header[data-film] {
+  background: #0b1015;
+  backdrop-filter: none;
+}
+
 .header::after {
   content: "";
   position: absolute;

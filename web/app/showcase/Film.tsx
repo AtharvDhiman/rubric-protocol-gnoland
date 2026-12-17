@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import styles from "./showcase.module.css";
 
 const chapters = [
@@ -11,6 +11,10 @@ const chapters = [
 
 export function Film() {
   const video = useRef<HTMLVideoElement>(null);
+  const chapter = useRef(0);
+  const panel = useRef<HTMLDetailsElement>(null);
+  const runs = useRef({ started: false, waits: 0, stalls: 0, seeks: 0, hidden: 0, pauses: 0 });
+  const [stats, setStats] = useState("");
   const [active, setActive] = useState(0);
   const [error, setError] = useState(false);
   const [ready, setReady] = useState(false);
@@ -19,14 +23,58 @@ export function Film() {
     // Metadata may have arrived before React attached the event handlers.
     if (element && element.readyState >= 1) setReady(true);
   }, []);
+  useEffect(() => {
+    const player = video.current;
+    if (!player) return;
+    const connection = (navigator as Navigator & {
+      connection?: { saveData?: boolean; effectiveType?: string };
+    }).connection;
+    // Let Chrome buffer the opening before Play on fast desktop connections.
+    if (matchMedia("(pointer: fine)").matches && !connection?.saveData &&
+        (!connection?.effectiveType || connection.effectiveType === "4g")) {
+      player.preload = "auto";
+    }
+    function visibility() {
+      if (document.hidden && player && !player.paused) runs.current.hidden++;
+    }
+    document.addEventListener("visibilitychange", visibility);
+    return () => document.removeEventListener("visibilitychange", visibility);
+  }, []);
+
+  // Read the browser's cumulative counters on demand. No polling, frame callbacks
+  // or network reporting while the film is playing.
+  function snapshot() {
+    const player = video.current;
+    if (!player || !panel.current?.open) return;
+    const quality = player.getVideoPlaybackQuality?.();
+    const counts = runs.current;
+    setStats([
+      `${player.ended ? "Finished" : "Position"} ${player.currentTime.toFixed(2)} s · ${player.videoWidth} × ${player.videoHeight} · ${player.playbackRate}×`,
+      quality ? `${quality.totalVideoFrames} total frames · ${quality.droppedVideoFrames} dropped` : "Frame counters unavailable",
+      `Waits ${counts.waits} · Stalls ${counts.stalls} · Pauses ${counts.pauses} · Seeks ${counts.seeks} · Times hidden ${counts.hidden}`,
+    ].join("\n"));
+  }
   return <>
     <div className={styles.player}>
       <video ref={attach} controls playsInline preload="metadata" poster="/showcase/cover.webp"
         onLoadedMetadata={() => setReady(true)}
+        onPlaying={() => { runs.current.started = true; }}
+        onWaiting={() => { if (runs.current.started) runs.current.waits++; }}
+        onStalled={() => { if (runs.current.started) runs.current.stalls++; }}
+        onSeeking={() => { runs.current.seeks++; }}
+        onPause={e => {
+          if (!e.currentTarget.ended) runs.current.pauses++;
+          snapshot();
+        }}
+        onEnded={snapshot}
         aria-label="Rubric Protocol project walkthrough" src="/showcase/proof-circuit.mp4"
         onTimeUpdate={e => {
           const time = e.currentTarget.currentTime;
-          setActive(chapters.findLastIndex(([at]) => time >= at));
+          const next = chapters.findLastIndex(([at]) => time >= at);
+          if (chapter.current !== next) {
+            chapter.current = next;
+            setActive(next);
+          }
         }} onError={() => setError(true)}>
         <track kind="captions" label="English" srcLang="en" src="/showcase/en.vtt" />
         <track kind="subtitles" label="हिन्दी" srcLang="hi" src="/showcase/hi.vtt" />
@@ -37,13 +85,18 @@ export function Film() {
           <button type="button" key={at} disabled={!ready || error} aria-current={active === i ? "true" : undefined} onClick={() => {
             const player = video.current;
             if (!player) return;
-            player.currentTime = at;
+            if (player.currentTime !== at) player.currentTime = at;
             void player.play().catch(() => player.focus());
           }}>
             <small>{Math.floor(at / 60)}:{String(at % 60).padStart(2, "0")}</small>{title}
           </button>)}
       </div>
     </div>
+    <details className={styles.stats} ref={panel} onToggle={snapshot}>
+      <summary>Playback stats</summary>
+      <div>{stats}</div>
+      <small>Since this page loaded. Updated on opening, pause and finish.</small>
+    </details>
     {error && <p role="alert">Playback unavailable. <a href="/showcase/transcript.txt">Read the transcript</a> or download the MP4 below.</p>}
   </>;
 }

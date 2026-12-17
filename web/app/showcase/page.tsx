@@ -32,7 +32,7 @@ export default function Showcase() {
       <p>The demonstrations used project accounts. In the mainnet test, the worker and fee recipient shared a wallet.
         {" "}The contract credited 980 µGNOT for the work and 20 µGNOT for the fee. Gas and storage were separate.</p>
       <div className={styles.more}>
-        <Link className="button primary" href="/demo">Try the guided demo</Link>
+        <Link className="button primary" href="/demo" prefetch={false}>Try the guided demo</Link>
         <a href="/showcase/transcript.txt">Transcript</a>
         <a href="/showcase/credits.txt">Sources and credits</a>
         <a href="/showcase/proof-circuit.mp4" download>Download MP4 · 50 MB</a>

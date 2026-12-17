@@ -39,6 +39,8 @@ const mainnetLinks = [
 export function SiteHeader({ defaultV24 }: { defaultV24: boolean }) {
   const [open, setOpen] = useState(false);
   const path = usePathname();
+  // Keep speculative route downloads out of the film's startup buffer.
+  const prefetch = path === "/showcase" ? false : null;
   const prefix = navigationPrefix(path, defaultV24);
   const scoped = prefix && path.startsWith(prefix + "/");
   const links = prefix === "/mainnet" ? mainnetLinks : [
@@ -55,6 +57,7 @@ export function SiteHeader({ defaultV24 }: { defaultV24: boolean }) {
   return (
     <header
       className={`topbar ${styles.header}`}
+      data-film={path === "/showcase" || undefined}
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
       }}
@@ -67,6 +70,7 @@ export function SiteHeader({ defaultV24 }: { defaultV24: boolean }) {
       <div className={`wrap top-inner ${styles.row}`}>
         <Link
           href="/"
+          prefetch={prefetch}
           className={`wordmark ${styles.brand}`}
           aria-label="Rubric home"
           aria-current={path === "/" ? "page" : undefined}
@@ -82,6 +86,7 @@ export function SiteHeader({ defaultV24 }: { defaultV24: boolean }) {
             return (
               <Link
                 key={href}
+                prefetch={prefetch}
                 href={href}
                 aria-current={selected ? "page" : undefined}
                 onClick={() => setOpen(false)}
@@ -95,6 +100,7 @@ export function SiteHeader({ defaultV24 }: { defaultV24: boolean }) {
           <CircuitSearch key={path} prefix={prefix} onVisit={() => setOpen(false)} />
           <Link
             href={prefix + "/circuit"}
+            prefetch={prefetch}
             className={`button outline launch ${styles.launch}`}
             aria-current={path === prefix + "/circuit" ? "page" : undefined}
             onClick={() => setOpen(false)}
