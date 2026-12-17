@@ -46,7 +46,7 @@ https://rubric-protocol-gnoland.vercel.app/showcase/credits.txt
 | Project type | dApp with a Gno escrow realm and AI-assisted verification |
 | Source | [GitHub](https://github.com/AtharvDhiman/rubric-protocol-gnoland) |
 | Application | [Proof Circuit](https://rubric-protocol-gnoland.vercel.app/) |
-| Video field | [Submitted demo MP4, 1080p60](https://rubric-protocol-gnoland.vercel.app/showcase/proof-circuit.mp4?v=a679b5e8) |
+| Video field | [Submitted demo MP4, 1080p60](https://rubric-protocol-gnoland.vercel.app/showcase/proof-circuit.mp4?v=58fb0efd) |
 | Project film | [English and Hindi captions](https://rubric-protocol-gnoland.vercel.app/showcase) |
 | Interactive demo | [Practice without a wallet](https://rubric-protocol-gnoland.vercel.app/demo) |
 | Mainnet deployment | [Gnoweb](https://gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit) · Standard escrow up to 0.1 GNOT |

@@ -7,7 +7,7 @@
 - [x] Verified [mainnet activation](DEPLOYMENT_PROOFS.md) at block 2,332,292, the initial pause at 2,332,311 and the public Gnoweb overview, bounties and actions pages.
 - [x] The owner approved the Organizer Disclaimer and the [event portal](https://dorahacks.io/hackathon/gnome-tavern/build) opened Build Submission.
 - [x] Verified that the [movie](https://rubric-protocol-gnoland.vercel.app/showcase) plays publicly and supports partial MP4 downloads, English captions and Hindi subtitles.
-- [x] Saved the [1080p60 MP4](https://rubric-protocol-gnoland.vercel.app/showcase/proof-circuit.mp4?v=a679b5e8) in the Video field on [Build 55093](https://dorahacks.io/build/55093). Reloaded the public build and verified the video link and both mainnet lines at the top of Details before submission.
+- [x] Saved the [updated 1080p60 MP4](https://rubric-protocol-gnoland.vercel.app/showcase/proof-circuit.mp4?v=58fb0efd) in the Video field on [Build 55093](https://dorahacks.io/build/55093). Reloaded the public build and verified the video link and both mainnet lines at the top of Details. After the video replacement, the link opened the new MP4 with audio and the event dashboard still showed **Under Review**.
 - [x] Submitted Rubric Protocol — Proof Circuit on 17 December 2026 IST. DoraHacks confirmed **Build Submitted!** and the [Gnome Tavern submission page](https://dorahacks.io/hackathon/gnome-tavern/build) showed **Under Review**. [Official rules](https://dorahacks.io/hackathon/gnome-tavern/detail)
 
 The organizer's funding cutoff passed on 16 December. Sponsorship, selection and judging results remain separate from this submission receipt.
