@@ -1,3 +1,7 @@
+# Mainnet standard bounties · 17 December 2026 IST
+
+Added explicit mainnet routes for Adena escrow, submissions, expiry refunds, evidence recovery and proof lookup. The service checks the dedicated verifier, its reserve and the contract settings before allowing a new deposit. The first rollout allows three automatic settlement attempts in total with one attempt per bounty, including holds and uncertain broadcasts. A new database constraint enforces both limits across deployments. Onyx V25 keeps its existing routes and signer.
+
 # Mainnet dashboard · 17 December 2026 IST
 
 Added the [mainnet dashboard](https://rubric-protocol-gnoland.vercel.app/mainnet) and [overview endpoint](../API.md#mainnet-overview). The website retains Onyx V25 for bounty transactions. The new view requires no wallet and reports the existing deposit pause. Local Chrome and Firefox checks confirmed both deployment receipts, zero funded bounties at mainnet block 2,339,467, responsive layouts and recovery after a simulated RPC outage. No mainnet transaction was required.

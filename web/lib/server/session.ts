@@ -18,7 +18,8 @@ function security(request: Request) {
   const secure = origin.startsWith("https://");
   // Each realm has its own challenge, token and sign-out even within a single browser.
   const net = network();
-  const suffix = isV25Realm(net) ? "_v25" : net.chainId === "onyx-1" && net.realm === onyxV24Realm ? "_v24" : "";
+  const suffix = net.chainId === "gnoland-1" ? "_mainnet" : isV25Realm(net) ? "_v25"
+    : net.chainId === "onyx-1" && net.realm === onyxV24Realm ? "_v24" : "";
   const cookie = (secure ? "__Host-rubric_session" : "rubric_session") + suffix;
   return { origin, secure, cookie };
 }
@@ -28,7 +29,8 @@ export function sessionMutationError(request: Request) {
 }
 
 function loginMessage(realm: string, nonce: string, expires: number) {
-  return `Sign in to Rubric Proof Circuit | Realm ${realm} | Nonce ${nonce} | Expires ${expires}\nThis grants web session access for 8 hours. It cannot authorize transactions.`;
+  const label = network().chainId === "gnoland-1" ? " mainnet (gnoland-1)" : "";
+  return `Sign in to Rubric Proof Circuit${label} | Realm ${realm} | Nonce ${nonce} | Expires ${expires}\nThis grants web session access for 8 hours. It cannot authorize transactions.`;
 }
 
 export async function newWalletChallenge(request: Request, wallet: string) {

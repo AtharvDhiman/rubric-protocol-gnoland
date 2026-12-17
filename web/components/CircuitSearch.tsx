@@ -41,6 +41,7 @@ export function CircuitSearch({ prefix, onVisit }: { prefix: string; onVisit: ()
   const [active, setActive] = useState(0);
   const term = proofSearchValue(query);
   const matches: { title: string; href: string; icon: LucideIcon }[] = destinations
+    .filter(([, target]) => prefix !== "/mainnet" || /^\/(circuit|proof)(\?|$)/.test(target))
     .filter(([title, , tags]) => (title + " " + tags).toLowerCase().includes(term.toLowerCase()))
     .map(([title, target, , icon]) => ({
       title, href: scopedHref(target === "/circuit?view=create" ? creationPrefix : prefix, target), icon,

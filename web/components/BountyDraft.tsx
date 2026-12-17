@@ -136,14 +136,14 @@ export function BountyDraft({ draft, setDraft, prefix, setNotice, config, quote,
           </button>
         ))}
       </div>
-      <div className={styles.tools}>
+      {prefix !== "/mainnet" && <div className={styles.tools}>
         <Link className="button outline" href={prefix + "/workbench"}>
           Circuit Builder <ArrowUpRight size={16} aria-hidden="true" />
         </Link>
         <button type="button" className="button outline" onClick={loadDraft}>
           <FileInput size={16} aria-hidden="true" /> Load workbench draft
         </button>
-      </div>
+      </div>}
       <div className="form-row">
         <label>Start from a template
           <select value={replacement ?? current?.name ?? (custom ? "custom" : "")} onChange={event => {
@@ -190,7 +190,8 @@ export function BountyDraft({ draft, setDraft, prefix, setNotice, config, quote,
         <textarea name="clauses" id="bounty-criteria" value={draft.clauses} rows={5} required maxLength={2300}
           aria-describedby="bounty-criteria-hint bounty-criteria-error" aria-invalid={!!criteriaError}
           onChange={e => setDraft({ ...draft, clauses: e.target.value })}
-          placeholder={"Explain how to fund an Onyx wallet.\nInclude a complete example command."} />
+          placeholder={prefix === "/mainnet" ? "Explain how to verify a Gno.land receipt.\nInclude the transaction hash."
+            : "Explain how to fund an Onyx wallet.\nInclude a complete example command."} />
         <small id="bounty-criteria-error" role="status" className={styles.warning}>{criteriaError}</small>
         <CriteriaBreakdown lines={lines} />
       </div>
@@ -214,7 +215,7 @@ export function BountyDraft({ draft, setDraft, prefix, setNotice, config, quote,
           </small>
         </label>
       </div>
-      {config.challengeWindow && (
+      {prefix !== "/mainnet" && config.challengeWindow && (
         <label className={`${preflight.challenge} ${styles.challenge}`}>
           <input type="checkbox" name="challenge" checked={draft.challenge}
             onChange={e => setDraft({ ...draft, challenge: e.target.checked })} /> Allow one challenge to an automated verdict

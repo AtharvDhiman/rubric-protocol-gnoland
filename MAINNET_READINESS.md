@@ -1,6 +1,16 @@
 # Proof Circuit mainnet deployment · 17 December 2026 IST
 
-The [mainnet realm](https://gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit) uses the same deployer and unversioned path as the original Onyx package. The [hosted application](https://rubric-protocol-gnoland.vercel.app/v25/circuit) continues to fund **Onyx V25** bounties only. The [runbook](DEPLOYMENT.md) explains how to check activation, roles and limits separately.
+The [mainnet realm](https://gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit) uses the same deployer and unversioned path as the original Onyx package. Use the [mainnet circuit](https://rubric-protocol-gnoland.vercel.app/mainnet/circuit) for real GNOT or [Onyx V25](https://rubric-protocol-gnoland.vercel.app/v25/circuit) for test GNOT.
+
+## Limited mainnet rollout
+
+The [limit transaction](https://rpc.gno.land/tx?hash=0x29283E5676C5231BB607519C0A341A56F75D953773EDDB7922C42E731111E5ED) opened contract deposits at block 2,340,170 with a 0.1 GNOT cap. The [website readiness check](https://rubric-protocol-gnoland.vercel.app/api/mainnet/circuit/health) also requires a working signer, matching authority, a funded fee reserve and a remaining attempt for a new bounty.
+
+Only standard escrows are supported through this interface. A signed approval pays immediately with a 2% fee. A rejection refunds the poster. A hold needs manual review. The poster can reclaim open escrow at the deadline, or unresolved submitted or held escrow seven days later. Gas and storage deposits can exceed the bounty. Confirm the actual quote in Adena.
+
+Set the dedicated verifier credentials as production secrets only. Keep the admin wallet offline from the website. The three attempts are shared across the entire deployment. Each attempted verdict or hold consumes one permanent database slot before signing. The maximum is 0.02 GNOT gas plus 0.25 GNOT storage per attempt. Never clear the ledger or roll it back to retry a transaction. Check the chain first. The contract itself does not enforce the service budget.
+
+To stop hosted signing, set `RUBRIC_MAINNET_AUTOPAY=disabled` and redeploy. Monitor-only indexing can continue with `RUBRIC_MONITOR_MAINNET=index`. Rotating a compromised verifier or pausing contract deposits requires a separate administrator transaction. Recheck all outstanding escrows before changing operators.
 
 ## Live monitoring
 
@@ -45,7 +55,7 @@ Run `node scripts/verify-mainnet.mjs` or select **Verify mainnet** in [Proof Exp
 
 - [ ] Verify the handling and revocation of the historical credential-like item documented in [security notes](SECURITY.md). Rehearse operator recovery and review the final exact diff.
 - [x] Verified funded preflight, mainnet simulation, transaction inclusion and GPAS approval. See the [Onyx V25 payout](https://rubric-protocol-gnoland.vercel.app/v25/proof/6d8f3be8458c463e87a318e2d11e3d96) for the separate Adena demo.
-- [x] Confirmed activation, callable package and paused bootstrap. The hosted app keeps real-fund writes disabled.
+- [x] Confirmed activation, callable package and paused bootstrap, then verified the separate deposit limit change.
 - [ ] Confirm distinct operators, reviewer custody, fee recipient, incident response and verifier availability before accepting escrow.
-- [ ] Keep hosted mainnet writes off. Confirm any separately approved web deployment, database backup and first-block indexing. Verify the old proof and all new receipts on their respective networks.
+- [ ] Reconcile the first actual mainnet bounty receipts and verify database recovery without resetting signer limits.
 - [ ] Before relying on real funds, obtain independent review. The internal review cannot certify unrestricted production use.

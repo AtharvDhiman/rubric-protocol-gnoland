@@ -21,7 +21,7 @@ export async function requestJson<T>(url: string, options?: { payload?: unknown;
 }
 
 export function useWalletWebSession() {
-  const { api, v24, v25 } = useRealmPaths();
+  const { api, v24, v25, mainnet } = useRealmPaths();
   const endpoint = api + "/session";
   const [wallet, setWallet] = useState<string | null>(null);
   const [network, setNetwork] = useState<CircuitNetwork | null>(null);
@@ -32,7 +32,7 @@ export function useWalletWebSession() {
     let mounted = true;
     requestJson<{ wallet: string | null; network: CircuitNetwork }>(endpoint).then(value => {
       if (!mounted) return;
-      assertRouteNetwork(value.network, v24, v25);
+      assertRouteNetwork(value.network, v24, v25, mainnet);
       setWallet(value.wallet);
       setNetwork(value.network);
     }).catch(error => {
@@ -41,15 +41,16 @@ export function useWalletWebSession() {
       if (mounted) setBusy(false);
     });
     return () => { mounted = false; };
-  }, [endpoint, v24, v25]);
+  }, [endpoint, v24, v25, mainnet]);
 
   useEffect(() => {
     if (!network || !wallet || busy) return;
     let active = true;
     const checkSession = async () => {
       try {
-        const session = await requestJson<{ wallet: string | null }>(endpoint);
+        const session = await requestJson<{ wallet: string | null; network: CircuitNetwork }>(endpoint);
         if (!active) return;
+        assertRouteNetwork(session.network, v24, v25, mainnet);
         if (session.wallet !== wallet) {
           setWallet(null);
           setProblem("The wallet session changed. Sign in again.");
@@ -68,13 +69,14 @@ export function useWalletWebSession() {
       active = false;
       window.removeEventListener("focus", checkSession);
     };
-  }, [busy, network, wallet, endpoint]);
+  }, [busy, network, wallet, endpoint, v24, v25, mainnet]);
 
   async function toggle() {
     if (!network || busy) return;
     setProblem("");
     setBusy(true);
     try {
+      assertRouteNetwork(network, v24, v25, mainnet);
       if (wallet) {
         await requestJson(endpoint, { payload: { action: "sign-out" } });
         setWallet(null);

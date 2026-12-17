@@ -1,10 +1,12 @@
-import { dailyLimit, requiredFunds, type TaskView, type RealmConfig, type Receipt } from "../circuit";
+import { dailyLimit, mainnetBountyCap, requiredFunds, type TaskView, type RealmConfig, type Receipt } from "../circuit";
+import { creator } from "../mainnet-deployment.mjs";
+import { mainnetBudget } from "./mainnet-budget";
 import { confidenceThreshold, judgeConfigured, judgeModel } from "../verifier";
-import { chainHead, scope, walletFunds } from "./chain";
-import { network, supportsOnyxV24, supportsOnyxV25, verifierResources } from "./realm-context";
+import { chainHead, getStats, scope, walletFunds } from "./chain";
+import { mainnetAutopayEnabled, network, supportsOnyxV24, supportsOnyxV25, verifierResources } from "./realm-context";
 import { onyxV24Realm } from "../onyx-v24";
 import { isRetiredRealm, isV25Realm, v25FundingError } from "../realm-release";
-import { keyAddress, signingKey, verifierConfigured } from "./gnokey";
+import { keyAddress, mainnetSignerMatches, signingKey, verifierConfigured } from "./gnokey";
 import { monitorState, quotaUsed, queueCounts, recentJobs } from "./storage";
 
 export function selectTasks(
@@ -106,6 +108,10 @@ export function analytics(tasks: TaskView[], feeBps: number) {
 // Report prerequisites only. A heartbeat may also come from immediate verification.
 function scheduledRetries(ready: boolean): "configured" | "off" | "unavailable" {
   const net = network();
+  if (net.chainId === "gnoland-1") {
+    if (!mainnetAutopayEnabled() || (process.env.RUBRIC_MONITOR_MAINNET ?? "both") !== "both") return "off";
+    return ready && (process.env.CRON_SECRET?.trim().length ?? 0) >= 24 ? "configured" : "unavailable";
+  }
   if (net.chainId !== "onyx-1") return "off";
   if (!supportsOnyxV24()) return "unavailable";
   if (net.realm === onyxV24Realm && process.env.RUBRIC_REALM !== onyxV24Realm &&
@@ -118,6 +124,16 @@ function scheduledRetries(ready: boolean): "configured" | "off" | "unavailable" 
 let cached: { until: number; address: Promise<string | undefined> } | undefined;
 async function verifierStatus(config: RealmConfig, refresh = false) {
   const verifier = verifierConfigured();
+  if (network().chainId === "gnoland-1") {
+    if (!mainnetAutopayEnabled()) return { signerMatches: false, funded: false, funds: null };
+    const [signerMatches, funds, budget] = await Promise.all([
+      verifier && mainnetSignerMatches(config.verifier),
+      verifier ? walletFunds(config.verifier).catch(() => null) : null,
+      mainnetBudget(),
+    ]);
+    const funded = Boolean(budget.remaining && funds && funds.fee <= 20_000 && funds.balance >= 270_000);
+    return { signerMatches, funded, funds };
+  }
   if (verifier && (refresh || !cached || cached.until < Date.now())) {
     cached = {
       until: Date.now() + 60_000,
@@ -141,6 +157,23 @@ export async function fundingError(
   config: RealmConfig, check?: "preflight" | { signerMatches: boolean; funded: boolean },
 ): Promise<string | undefined> {
   const net = network();
+  if (net.chainId === "gnoland-1") {
+    if (config.paused) return "Mainnet deposits are paused on chain.";
+    if (config.admin !== creator || config.feeRecipient !== creator || config.verifier === creator ||
+        config.feeBps !== 200 || config.maxBounty !== mainnetBountyCap || config.grace !== 604800 ||
+        config.challengeWindow !== 86400 || config.panelCommitSeconds !== 43200)
+      return "Mainnet funding is closed until the independent verifier and escrow terms are confirmed.";
+    if (!mainnetAutopayEnabled() || !verifierConfigured() || !judgeConfigured())
+      return "The mainnet verifier is not available for new bounties.";
+    const [{ remaining }, stats, status] = await Promise.all([
+      mainnetBudget(), getStats(), typeof check === "object" ? check : verifierStatus(config),
+    ]);
+    if (!remaining || remaining <= stats.open + stats.submitted)
+      return "The current mainnet verification budget cannot cover another bounty.";
+    if (!status.signerMatches) return "The mainnet signer does not match the contract verifier.";
+    if (!status.funded) return "The mainnet verifier's gas and storage reserve is unavailable.";
+    return;
+  }
   if (isRetiredRealm(net)) return "This realm is closed to new bounties. Use Onyx V25 for new work.";
   if (!isV25Realm(net)) return;
   const blocked = v25FundingError(config);

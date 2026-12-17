@@ -1,5 +1,7 @@
 import { realmStatus, getSettings, network, walletFunds } from "@/lib/server/chain";
-import { keyAddress, signingKey, verifierConfigured } from "@/lib/server/gnokey";
+import { keyAddress, mainnetSignerMatches, mainnetVerifierAddress, signingKey, verifierConfigured } from "@/lib/server/gnokey";
+import { isMainnetScope } from "@/lib/server/realm-context";
+import { mainnetBudget } from "@/lib/server/mainnet-budget";
 import { checkDatabase } from "@/lib/server/storage";
 import { operator } from "@/lib/server/verify";
 import { runVerdict } from "@/lib/verifier";
@@ -21,9 +23,17 @@ export async function GET() {
     realmStatus(),
   ]);
   const config = status === "active" ? await getSettings().catch(() => null) : null;
+  const verifier = isMainnetScope() ? mainnetVerifierAddress() : undefined;
+  const mainnet = isMainnetScope() ? {
+    verifier: verifier ?? null,
+    keyVerified: !!verifier && await mainnetSignerMatches(verifier),
+    verifierMatchesRealm: !!verifier && config?.verifier === verifier,
+    attemptsLeft: database === "connected" ? (await mainnetBudget()).remaining : null,
+  } : undefined;
   return Response.json(
     {
       network: net.chainId,
+      mainnet,
       realm: net.realm,
       database,
       realmStatus: status,

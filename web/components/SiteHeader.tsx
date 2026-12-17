@@ -29,10 +29,10 @@ const tools = [
 ];
 const mainnetLinks = [
   { href: "/mainnet", label: "Mainnet" },
-  { href: "#bounties", label: "Bounties" },
-  { href: "#receipts", label: "Receipts" },
-  { href: "#settings", label: "Contract" },
-  { href: "/demo", label: "Try demo" },
+  { href: "/mainnet/circuit", label: "Bounties" },
+  { href: "/mainnet/proof", label: "Proof Explorer" },
+  { href: "/mainnet#settings", label: "Contract" },
+  { href: "/v25/circuit", label: "Onyx V25" },
 ];
 
 export function SiteHeader({ defaultV24 }: { defaultV24: boolean }) {
@@ -40,8 +40,8 @@ export function SiteHeader({ defaultV24 }: { defaultV24: boolean }) {
   const path = usePathname();
   const prefix = navigationPrefix(path, defaultV24);
   const scoped = prefix && path.startsWith(prefix + "/");
-  const links = path === "/mainnet" ? mainnetLinks : [
-    ...(scoped ? [] : entryLinks),
+  const links = prefix === "/mainnet" ? mainnetLinks : [
+    ...(scoped ? [] : [...entryLinks, { href: "/mainnet", label: "Mainnet" }]),
     ...(scoped ? realmLinks : tools).map(link => ({ ...link, href: scopedHref(prefix, link.href) })),
   ];
   const toggle = useRef<HTMLButtonElement>(null);
@@ -98,7 +98,7 @@ export function SiteHeader({ defaultV24 }: { defaultV24: boolean }) {
             aria-current={path === prefix + "/circuit" ? "page" : undefined}
             onClick={() => setOpen(false)}
           >
-            {prefix ? "Onyx " + prefix.slice(1).toUpperCase() : "Launch app"} <ArrowUpRight size={17} aria-hidden />
+            {prefix === "/mainnet" ? "Open mainnet" : prefix ? "Onyx " + prefix.slice(1).toUpperCase() : "Launch app"} <ArrowUpRight size={17} aria-hidden />
           </Link>
           <button
             ref={toggle}

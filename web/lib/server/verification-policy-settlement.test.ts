@@ -5,7 +5,10 @@ import { hashRubricHex, hashSubmissionHex, hashVerdictHex, sha256Bytes, toHex, t
 import { transfers, verifyBundle } from "../proof";
 import { buildReviewedVerdict } from "../review";
 import { chainHead, chainTime, getSettings, getTask, isReviewer, network, scope, signSettlement } from "./chain";
-import { keyAddress, signingKey, verifierConfigured } from "./gnokey";
+import { keyAddress, mainnetSignerMatches, signingKey, verifierConfigured } from "./gnokey";
+import { mainnetBudget, reserveMainnetAttempt } from "./mainnet-budget";
+import { inMainnet } from "./realm-context";
+import { chain, realm } from "../mainnet-deployment.mjs";
 import { chainProof } from "./proof";
 import { capture } from "./receipts";
 import { runVerification } from "./verification-policy";
@@ -21,7 +24,7 @@ vi.mock("./chain", () => ({
   scope: vi.fn(), chainTime: vi.fn(), getTask: vi.fn(), getSettings: vi.fn(), signSettlement: vi.fn(),
   network: vi.fn(), chainHead: vi.fn(), isReviewer: vi.fn(),
 }));
-vi.mock("./gnokey", () => ({ signingKey: vi.fn(), keyAddress: vi.fn(), verifierConfigured: vi.fn() }));
+vi.mock("./gnokey", () => ({ signingKey: vi.fn(), keyAddress: vi.fn(), verifierConfigured: vi.fn(), mainnetSignerMatches: vi.fn() }));
 vi.mock("./receipts", () => ({ capture: vi.fn() }));
 
 const wallet = (char: string) => "g1" + char.repeat(38);
@@ -72,6 +75,27 @@ beforeEach(() => {
 afterAll(() => vi.unstubAllEnvs());
 
 describe("Settlement queue with an in-memory database and isolated signer", () => {
+  it("checks the mainnet signer, binds the verified task and never re-signs after a lost response", async () => {
+    const main = chain + ":" + realm;
+    vi.stubEnv("RUBRIC_MAINNET_AUTOPAY", "enabled");
+    vi.mocked(scope).mockReturnValue(main);
+    vi.mocked(mainnetSignerMatches).mockResolvedValue(true);
+    const task = await fixture();
+    await saveEvidence(main, task.id, "rubric", task.rubricHash, exact);
+    await saveEvidence(main, task.id, "submission", task.submissionHash, "RELEASE");
+    vi.mocked(signSettlement).mockImplementation(async (_, pending) => {
+      await reserveMainnetAttempt(pending.args[0]);
+      throw new Error("No receipt");
+    });
+    await inMainnet(async () => {
+      expect(await verify(task.id)).toContain("No automatic rebroadcast");
+      expect(signSettlement).toHaveBeenCalledWith(verifier, expect.objectContaining({method:"RecordVerdict"}), task);
+      expect(signingKey).not.toHaveBeenCalled();
+      expect(await mainnetBudget(task.id)).toEqual({ attempted: true, remaining: 2 });
+      await verify(task.id);
+      expect(signSettlement).toHaveBeenCalledTimes(1);
+    });
+  });
   it("queues a timed-out verdict without signing, then settles exactly once on a grounded retry", async () => {
     const task = await fixture(semantic, "RELEASE");
     vi.stubEnv("GEMINI_API_KEY", "offline-test-only").stubEnv("JUDGE_PROVIDER", "gemini")

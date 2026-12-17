@@ -12,7 +12,7 @@
   font-weight: 600;
   color: var(--ice);
 }
-.page a:hover { color: var(--lime); }
+.page a:not(:global(.primary)):hover { color: var(--lime); }
 .banner {
   isolation: isolate;
   position: relative;

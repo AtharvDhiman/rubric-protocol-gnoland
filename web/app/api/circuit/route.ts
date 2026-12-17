@@ -4,6 +4,7 @@ import {
   addressPattern,
   disputePurpose,
   idPattern,
+  mainnetGasFee,
   matchesRubric,
   matchesSubmission,
   parseRubric,
@@ -59,7 +60,8 @@ import { runMonitor } from "@/lib/server/monitor";
 import { quorumHoldReason } from "@/lib/quorum";
 import { verifierConfigured } from "@/lib/server/gnokey";
 import { mutationError, throttle } from "@/lib/server/request-policy";
-import { bindRealm } from "@/lib/server/realm-context";
+import { bindRealm, isMainnetScope } from "@/lib/server/realm-context";
+import { mainnetBudget } from "@/lib/server/mainnet-budget";
 import { readBoundedJson } from "@/lib/server/bounded-json";
 
 export const runtime = "nodejs";
@@ -151,14 +153,33 @@ export async function GET(request: Request) {
       return offline(status);
     }
     if (params.has("funds") && viewer) {
-      if (net.chainId === "gnoland-1") return error("Mainnet is in read-only mode.", 403);
+      const mainnet = net.chainId === "gnoland-1";
+      if (mainnet && !isMainnetScope()) return error("Use the dedicated mainnet route.", 403);
+      const method = params.get("method");
+      if (mainnet && method !== null) {
+        if (!id || !["Seal","SubmitWork","Reclaim"].includes(method) || (method === "Seal") !== funding)
+          return error("Invalid mainnet action.", 400);
+        const [task, time, settings] = await Promise.all([getTask(id), chainTime(), getSettings()]);
+        if (funding && task) return error("A bounty with this ID already exists.", 409);
+        if (method === "SubmitWork" && (!task || task.status !== "OPEN" || task.poster === viewer ||
+            time >= task.deadline || viewer === settings.verifier || task.quorumThreshold || task.panelSize ||
+            task.challenge || task.revisionLimit || task.participation && task.participation !== "open"))
+          return error("This mainnet bounty is not accepting standard submissions from this wallet.", 409);
+        if (method === "Reclaim" && (!task || task.poster !== viewer ||
+            !["OPEN","SUBMITTED","HELD","DISPUTED"].includes(task.status) ||
+            time < task.deadline + (task.status === "OPEN" ? 0 : settings.grace)))
+          return error("This wallet cannot reclaim this bounty yet.", 409);
+      }
       if (!(await evidenceStorageAvailable()))
         return error("Bounty signing requires a writable evidence database.", 503);
       if (funding) {
         const reason = await fundingError(await getSettings(), "preflight");
         if (reason) return error(reason, 409);
       }
-      return reply({ ...await walletFunds(viewer), chainId: net.chainId, realm: net.realm });
+      const quote = await walletFunds(viewer);
+      if (mainnet && quote.fee > mainnetGasFee) return error("Mainnet gas has exceeded the wallet estimate.", 409);
+      return reply({ ...quote, chainId: net.chainId, realm: net.realm,
+        ...(mainnet ? { fee: mainnetGasFee, viewer, funding } : {}) });
     }
     const [now, config, stats, detail, reviewer, funds] = await Promise.all([
       chainTime(),
@@ -210,7 +231,8 @@ export async function GET(request: Request) {
       fundingError: await fundingError(config, dashboard),
       stats,
       reviewer,
-      funds,
+      funds: isMainnetScope() && funds ? { ...funds, fee: Math.max(funds.fee, mainnetGasFee) } : funds,
+      ...(isMainnetScope() ? { mainnetAttemptsLeft: (await mainnetBudget()).remaining } : {}),
       task: detail ? await expand(detail) : null,
       ...(quorum ? { quorum } : {}),
       ...(panel ? { panel } : {}),
@@ -247,7 +269,7 @@ const command = z.object({
 
 export async function POST(request: Request) {
   const judgeDeadlineMs = judgeCutoff();
-  if (network().chainId === "gnoland-1") return error("Mainnet is in read-only mode.", 403);
+  if (network().chainId === "gnoland-1" && !isMainnetScope()) return error("Use the dedicated mainnet route.", 403);
   const policy = mutationError(request);
   if (policy) return error("Use an authorized JSON request.",policy);
   if (!operator(request) && throttle(request,"circuit-write",55)) return error("Too many evidence requests.",429);
@@ -256,6 +278,8 @@ export async function POST(request: Request) {
   const parsed = command.safeParse(body.value);
   if (!parsed.success) return error("Invalid request.", 400);
   const { action, id, address, value } = parsed.data;
+  if (isMainnetScope() && !["rubric", "submission", "receipt", "recover"].includes(action))
+    return error("This action is unavailable on the mainnet circuit.", 403);
   if ((["verify","monitor","retry"].includes(action)) && !operator(request))
     return error("Operator authorization required.", 401);
   if (action !== "monitor" && !id) return error("A task ID is required.", 400);

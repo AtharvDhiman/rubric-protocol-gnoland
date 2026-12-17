@@ -4,6 +4,7 @@ import { onyxV24Realm } from "./onyx-v24";
 import { onyxV25Realm, onyxLegacyRealm } from "./realm-release";
 import { checkFunds, callRealm, connectWallet, currentAccount, signNote, UnknownTransactionError } from "./adena";
 import { maxDeposit } from "./circuit";
+import { mainnetNetwork } from "./realm-paths";
 
 const wallet = bech32.encode("g", bech32.toWords(new Uint8Array(20).fill(2)));
 const other = bech32.encode("g", bech32.toWords(new Uint8Array(20).fill(3)));
@@ -36,6 +37,45 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   vi.useRealTimers();
+});
+
+describe("dedicated mainnet wallet", () => {
+  const seal = [...args, String(Math.floor(Date.now() / 1000) + 3600), "100000"];
+  const quote = { ...mainnetNetwork, viewer: wallet, fee: 22_000, balance: 1_122_000, funding: true };
+  it("matches the reviewed transaction and checks preflight again without falling back to Onyx", async () => {
+    const { adena, request } = setup();
+    adena.GetAccount.mockResolvedValue(account(wallet, "gnoland-1"));
+    for (const [func, values, amount] of [
+      ["Seal", seal, 100000], ["SubmitWork", args, 0], ["Reclaim", [id], 0],
+    ] as const) {
+      request.mockResolvedValueOnce(Response.json({ ...quote, funding: amount > 0 }));
+      await callRealm(mainnetNetwork, wallet, func, [...values], amount, quote.fee);
+      expect(request).toHaveBeenLastCalledWith("/api/mainnet/circuit?funds=1&viewer=" + wallet +
+        (amount ? "&funding=1" : "") + "&method=" + func + "&id=" + id, expect.objectContaining({ cache: "no-store" }));
+      expect(adena.DoContract).toHaveBeenLastCalledWith({
+        messages: [{ type: "/vm.m_call", value: {
+          caller: wallet, pkg_path: mainnetNetwork.realm, func, args: values,
+          send: amount ? "100000ugnot" : "", max_deposit: amount ? "1000000ugnot" : "500000ugnot",
+        }}],
+        networkInfo: { chainId: "gnoland-1", rpcUrl: mainnetNetwork.rpc },
+      });
+    }
+  });
+  it("rejects changes to network, quote, signer, action, deadline and spend before a wallet request", async () => {
+    const { adena, request } = setup();
+    for (const override of [{ rpc: "https://rpc.onyx.testnets.gno.land" }, { realm: onyxV25Realm }, { explorer: "" }])
+      await expect(checkFunds({ ...mainnetNetwork, ...override }, wallet, 100)).rejects.toThrow();
+    for (const [func, values, amount] of [
+      ["RecordVerdict", args, 0], ["SetLimits", args, 0], ["SubmitWork", [id, ""], 0],
+      ["Seal", [...args, "1000000000", "100"], 100], ["Seal", seal, 1], ["Seal", [...seal.slice(0, 3), "100001"], 100001],
+    ] as const) await expect(callRealm(mainnetNetwork, wallet, func, [...values], amount, quote.fee)).rejects.toThrow();
+    expect(request).not.toHaveBeenCalled();
+    for (const change of [{ viewer: other }, { fee: 22001 }, { balance: quote.balance - 1 }, { funding: false }, {}]) {
+      request.mockResolvedValueOnce(Response.json({ ...quote, ...change }));
+      await expect(callRealm(mainnetNetwork, wallet, "Seal", seal, 100000, quote.fee)).rejects.toThrow();
+    }
+    expect(adena.DoContract).not.toHaveBeenCalled();
+  });
 });
 
 describe("Adena account and signatures", () => {

@@ -1,6 +1,7 @@
 "use client";
 
 import { proofSearchParams, proofSearchValue } from "@/lib/proof-search";
+import { assertRouteNetwork, mainnetNetwork } from "@/lib/realm-paths";
 import { useEffect, useId, useState } from "react";
 import Link from "next/link";
 import { onyxV24PanelId, onyxV24Realm } from "@/lib/onyx-v24";
@@ -79,18 +80,20 @@ function decisionLabel(method: Task["method"], evidence: unknown) {
   return "Automated verdict";
 }
 
-// A versioned Onyx proof must never fall through to the base API, even if
-// an imported certificate declares the right realm on the wrong chain.
+// The original Onyx and mainnet deployments share a package path. Always
+// check the chain before selecting an API for a live or imported certificate.
 function proofPrefix({ realm, chainId }: ProofBundle["network"]) {
+  if (chainId === mainnetNetwork.chainId) return realm === mainnetNetwork.realm ? "/mainnet" : null;
   if (realm === onyxV25Realm) return chainId === "onyx-1" ? "/v25" : null;
   if (realm === onyxV24Realm) return chainId === "onyx-1" ? "/v24" : null;
   return "";
 }
 
-export function ProofExplorer({ id, v24 = false, v25 = false, showOnyx = false, initialQuery = "", showPanelArchive = false }: {
+export function ProofExplorer({ id, v24 = false, v25 = false, mainnet = false, showOnyx = false, initialQuery = "", showPanelArchive = false }: {
+  mainnet?: boolean;
   initialQuery?: string; id?: string; v24?: boolean; v25?: boolean; showOnyx?: boolean; showPanelArchive?: boolean;
 }) {
-  const prefix = v25 ? "/v25" : v24 ? "/v24" : "";
+  const prefix = mainnet ? "/mainnet" : v25 ? "/v25" : v24 ? "/v24" : "";
   const [query, setQuery] = useState(initialQuery);
   const [cursor, setCursor] = useState("");
   const [next, setNext] = useState("");
@@ -124,6 +127,7 @@ export function ProofExplorer({ id, v24 = false, v25 = false, showOnyx = false, 
         if (id) {
           const proof = parseBundle(data.proof);
           if (!proof || proof.task.id !== id) throw new Error("The server returned an unreadable or unrelated proof.");
+          if (mainnet) assertRouteNetwork(proof.network, false, false, true);
           if (proofPrefix(proof.network) !== prefix)
             throw new Error("This proof belongs to a different deployment.");
           // Keep verification and replay selection on a clock-only refresh. A
@@ -151,7 +155,7 @@ export function ProofExplorer({ id, v24 = false, v25 = false, showOnyx = false, 
       clearTimeout(timeout);
       controller.abort();
     };
-  }, [id, query, cursor, attempt, prefix]);
+  }, [id, query, cursor, attempt, prefix, mainnet]);
 
   function search(raw: string) {
     const value = proofSearchValue(raw);
@@ -183,6 +187,8 @@ export function ProofExplorer({ id, v24 = false, v25 = false, showOnyx = false, 
       if (result === null) return;
       const parsed = parseBundle(result);
       if (!parsed) throw new Error("This file is not a supported proof bundle.");
+      if (mainnet && proofPrefix(parsed.network) !== prefix)
+        throw new Error("Choose a proof from the Rubric mainnet realm on gnoland-1.");
       setImported({ bundle: parsed, example });
     } catch (cause) {
       setImportError(cause instanceof Error ? cause.message : "Unable to load proof bundle.");
@@ -235,7 +241,7 @@ export function ProofExplorer({ id, v24 = false, v25 = false, showOnyx = false, 
       <DashboardHeader
         label={
           <>
-            <FileCheck2 size={17} aria-hidden="true" /> {v25 ? "Onyx V25 · Public record" : v24 ? "Onyx V24 · Public record" : "Public record"}
+            <FileCheck2 size={17} aria-hidden="true" /> {mainnet ? "Mainnet · gnoland-1" : v25 ? "Onyx V25 · Public record" : v24 ? "Onyx V24 · Public record" : "Public record"}
           </>
         }
         title="PROOF EXPLORER"
@@ -365,16 +371,16 @@ export function ProofExplorer({ id, v24 = false, v25 = false, showOnyx = false, 
             onChange={(e) => void readFile(e.target.files?.[0])}
           />
         </label>
-        <button
+        {!mainnet && <button
           className="button outline proof-sample"
           type="button"
           disabled={importBusy}
           onClick={() => void loadExample("review")}
         >
           Load a local validator example
-        </button>
-        <button className="button outline proof-sample" type="button" disabled={importBusy}
-          onClick={() => void loadExample("quorum")}>Load a local quorum example</button>
+        </button>}
+        {!mainnet && <button className="button outline proof-sample" type="button" disabled={importBusy}
+          onClick={() => void loadExample("quorum")}>Load a local quorum example</button>}
         {importError && (
           <p role="alert" className="fault message">
             {importError}
@@ -409,6 +415,7 @@ export function Certificate({ bundle, live, onRefresh, refreshing, refreshFailed
   const panelValid = verifyPanelEvidence(bundle);
   const { task, evidence, network, receipts, workflow } = bundle;
   const prefix = proofPrefix(network);
+  const hasAuxiliaryRoutes = live && prefix !== null && prefix !== "/mainnet";
   const v24 = prefix === "/v24";
   const v25 = prefix === "/v25";
   const rubric = checks.some(c => c.field === "rubric" && c.status === "matching") ? parseRubric(evidence.rubric) : null;
@@ -489,8 +496,8 @@ export function Certificate({ bundle, live, onRefresh, refreshing, refreshFailed
         <div className={styles.values}>
           <ProofValue label="Bounty ID" value={task.id} />
           <ProofValue label="Realm" value={network.realm} />
-          <ProofValue label="Poster" value={task.poster} passport={live ? prefix + "/passport/" + task.poster : undefined} />
-          {task.worker && <ProofValue label="Worker" value={task.worker} passport={live ? prefix + "/passport/" + task.worker : undefined} />}
+          <ProofValue label="Poster" value={task.poster} passport={hasAuxiliaryRoutes ? prefix + "/passport/" + task.poster : undefined} />
+          {task.worker && <ProofValue label="Worker" value={task.worker} passport={hasAuxiliaryRoutes ? prefix + "/passport/" + task.worker : undefined} />}
           {task.signer && <ProofValue label="Decision signer" value={task.signer} />}
         </div>
       </details>
@@ -513,7 +520,7 @@ export function Certificate({ bundle, live, onRefresh, refreshing, refreshFailed
           <Copy size={14} /> Copy proof link
         </button>}
         {live && <ShareQr path={prefix + "/proof/" + task.id} label="QR code for this public settlement proof" />}
-        {live && chain?.verified && task.status === "SETTLED" &&
+        {hasAuxiliaryRoutes && chain?.verified && task.status === "SETTLED" &&
           <a className="button outline" href={"/api" + (prefix || "/v2") + "/proof-badge?id=" + task.id}>Open embeddable badge</a>}
       </div>
       {chainError && <p className="message fault" role="alert">{chainError}</p>}
@@ -546,7 +553,7 @@ export function Certificate({ bundle, live, onRefresh, refreshing, refreshFailed
         {workflow && <p>{task.teamShares.filter(share => workflow.teamAccepted.includes(share.wallet)).length} of {task.teamShares.length} members accepted</p>}
         <div className={styles.values}>
           {task.teamShares.map((share, index) => <ProofValue key={share.wallet} label={`Member ${index + 1} · ${gnot(share.amount)} ${unit}`}
-            value={share.wallet} passport={live ? prefix + "/passport/" + share.wallet : undefined} />)}
+            value={share.wallet} passport={hasAuxiliaryRoutes ? prefix + "/passport/" + share.wallet : undefined} />)}
         </div>
       </section>}
       {workflow && (workflow.selected || workflow.revisions.length > 0) && <section className="proof-check">

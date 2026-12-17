@@ -3,14 +3,14 @@
 import { useState } from "react";
 import { CheckCircle2, Eye, Gauge, Image as ImageIcon, Wallet } from "lucide-react";
 import { bountyQuote, evidenceRoute, hasImageDigest, imageDigest, walletQuote, withImageDigest } from "../lib/bounty-preflight";
-import { gnot, maxDeposit, type Funds, type RealmConfig, type TaskView } from "../lib/circuit";
+import { gnot, storageLimit, type Funds, type RealmConfig, type TaskView } from "../lib/circuit";
 import styles from "./BountyPreflight.module.css";
 import draft from "./BountyDraft.module.css";
 
-type WalletProps = { funds: Funds | null; address: string };
+type WalletProps = { funds: Funds | null; address: string; chainId?: string };
 
-export function WalletCheck({ funds, address, send = 0 }: WalletProps & { send?: number }) {
-  const quote = walletQuote(funds, send);
+export function WalletCheck({ funds, address, send = 0, chainId }: WalletProps & { send?: number }) {
+  const quote = walletQuote(funds, send, chainId);
   return (
     <div className={styles.check} aria-live="polite">
       <strong><Wallet size={16} aria-hidden="true" />Wallet check</strong>
@@ -23,12 +23,12 @@ export function WalletCheck({ funds, address, send = 0 }: WalletProps & { send?:
             </dl>
             {quote.shortfall > 0 && <p className={styles.warning}>You need {gnot(quote.shortfall)} more GNOT in this wallet to sign.</p>}
           </>}
-      <p>Allow up to {gnot(maxDeposit)} GNOT for storage plus {funds ? gnot(funds.fee) + " GNOT for gas" : "gas"}{send ? " and the bounty" : ""}. Check the final fee in Adena.</p>
+      <p>Allow up to {gnot(storageLimit(send, chainId))} GNOT for storage plus {funds ? gnot(funds.fee) + " GNOT for gas" : "gas"}{send ? " and the bounty" : ""}. Check the final fee in Adena.</p>
     </div>
   );
 }
 
-export function FundingPreview({ quote, config, criteria, address, funds, challenge }: WalletProps & {
+export function FundingPreview({ quote, config, criteria, address, funds, challenge, chainId }: WalletProps & {
   quote: ReturnType<typeof bountyQuote>; config: RealmConfig; criteria: string[]; challenge: boolean;
 }) {
   const route = evidenceRoute(criteria);
@@ -52,7 +52,7 @@ export function FundingPreview({ quote, config, criteria, address, funds, challe
         </dl>
         <p>Rejection returns the entire bounty to the creator.</p>
       </div>
-      {payment ? <WalletCheck funds={funds} address={address} send={payment.amount} />
+      {payment ? <WalletCheck funds={funds} address={address} send={payment.amount} chainId={chainId} />
         : <p>Enter an amount up to {gnot(config.maxBounty)} GNOT to see the balance needed.</p>}
       <div className={styles.check}>
         <strong><Eye size={16} aria-hidden="true" />Verification</strong>

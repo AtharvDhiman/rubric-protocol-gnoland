@@ -2,7 +2,8 @@ import { onyxV24Realm } from "./onyx-v24";
 import { isRetiredRealm, isV25Realm, onyxRelease } from "./realm-release";
 import { bech32 } from "@scure/base";
 import type { CircuitNetwork, Funds } from "./circuit";
-import { addressPattern, gnot, idPattern, transactionHash, maxDeposit, notePurpose, requiredFunds } from "./circuit";
+import { addressPattern, gnot, hashPattern, idPattern, transactionHash, storageLimit, mainnetGasFee, mainnetBountyCap, notePurpose, requiredFunds } from "./circuit";
+import { assertRouteNetwork } from "./realm-paths";
 import { rpcOrigins } from "./server/rpc";
 
 type Result = { status?: string; code?: number | string; type?: string; message?: string; data?: Record<string, unknown> };
@@ -81,6 +82,7 @@ export async function currentAccount(chainId: string) {
 }
 
 export async function connectWallet(net: CircuitNetwork) {
+  if (net.chainId === "gnoland-1") assertRouteNetwork(net, false, false, true);
   rpcOrigins(net.chainId, net.rpc);
   const wallet = extension();
   const result = await walletRequest(() => wallet.AddEstablish("Rubric · Proof Circuit"));
@@ -88,8 +90,12 @@ export async function connectWallet(net: CircuitNetwork) {
   return currentAccount(net.chainId);
 }
 
-export async function checkFunds(net: CircuitNetwork, caller: string, amount: number) {
-  if (net.chainId === "gnoland-1") throw new Error("Mainnet is in read-only mode.");
+export async function checkFunds(net: CircuitNetwork, caller: string, amount: number, action?: { method: string; id: string }) {
+  const mainnet = net.chainId === "gnoland-1";
+  if (mainnet) {
+    assertRouteNetwork(net, false, false, true);
+    if (amount > mainnetBountyCap) throw new Error("Mainnet bounties are limited to 0.1 GNOT.");
+  }
   rpcOrigins(net.chainId, net.rpc);
   if (!/^gno\.land\/r\/[a-z0-9][a-z0-9_]*(?:\/[a-z][a-z0-9_]*)+$/.test(net.realm))
     throw new Error("The escrow realm is unavailable.");
@@ -101,21 +107,25 @@ export async function checkFunds(net: CircuitNetwork, caller: string, amount: nu
     throw new Error("This realm is closed to new bounties. Open Onyx V25 to review the current funding terms.");
   if (amount > 0 && isV25Realm(net) && onyxRelease() !== "v25")
     throw new Error("New Onyx V25 bounties are paused.");
-  const endpoint = isV25Realm(net) ? "/api/v25/circuit"
+  const endpoint = mainnet ? "/api/mainnet/circuit" : isV25Realm(net) ? "/api/v25/circuit"
     : net.chainId === "onyx-1" && net.realm === onyxV24Realm ? "/api/v24/circuit" : "/api/circuit";
-  const funding = amount > 0 && net.chainId === "onyx-1" ? "&funding=1" : "";
-  const response = await fetch(endpoint + "?funds=1&viewer=" + caller + funding, {
+  const funding = amount > 0 && (mainnet || net.chainId === "onyx-1") ? "&funding=1" : "";
+  const operation = mainnet && action ? "&" + new URLSearchParams(action) : "";
+  const response = await fetch(endpoint + "?funds=1&viewer=" + caller + funding + operation, {
     cache: "no-store", signal: AbortSignal.timeout(16_000),
   }).catch(() => null);
-  const funds: (Funds & { chainId: string; realm: string; error?: string }) | null =
+  const funds: (Funds & { chainId: string; realm: string; error?: string; viewer?: string; funding?: boolean }) | null =
     await response?.json().catch(() => null);
   if (!response?.ok || !funds || !Number.isSafeInteger(funds.balance) || funds.balance < 0 ||
-    !Number.isSafeInteger(funds.fee) || funds.fee <= 0 || !Number.isSafeInteger(requiredFunds(funds, amount)))
+    !Number.isSafeInteger(funds.fee) || funds.fee <= 0 || !Number.isSafeInteger(requiredFunds(funds, amount, net.chainId)))
     throw new Error(funds?.error ?? "Wallet balance or gas price could not be checked. No transaction was signed.");
   if (funds.chainId !== net.chainId || funds.realm !== net.realm)
     throw new Error("The circuit network or realm changed. Refresh and review before signing.");
-  if (funds.balance < requiredFunds(funds, amount))
-    throw new Error(`Insufficient GNOT. Allow ${gnot(requiredFunds(funds, amount))} GNOT including storage and gas reserves.`);
+  if (mainnet && (funds.fee !== mainnetGasFee || funds.viewer !== caller || funds.funding !== (amount > 0)))
+    throw new Error("The mainnet wallet or fee quote could not be confirmed. Refresh and review before signing.");
+  const required = requiredFunds(funds, amount, net.chainId);
+  if (funds.balance < required)
+    throw new Error(`Insufficient GNOT. Allow ${gnot(required)} GNOT including storage and gas reserves.`);
   return funds;
 }
 
@@ -125,9 +135,22 @@ export async function callRealm(net: CircuitNetwork, caller: string, func: strin
   if (transactionPending) throw new Error("A transaction is already waiting for Adena.");
   if (!idPattern.test(args[0]) || !/^[A-Z][A-Za-z]+$/.test(func) || !args.every(arg => typeof arg === "string") ||
       func.startsWith("Seal") !== (amount > 0)) throw new Error("Invalid escrow transaction.");
+  // Snapshot exactly what the user reviewed before yielding to the wallet or network.
+  net = { ...net };
+  args = [...args];
+  const mainnet = net.chainId === "gnoland-1";
+  if (mainnet) {
+    const now = Math.floor(Date.now() / 1000);
+    const valid = (func === "Seal" && args.length === 4 && hashPattern.test(args[1]) &&
+      /^\d{10}$/.test(args[2]) && Number(args[2]) > now && Number(args[2]) <= now + 30 * 86400 &&
+      args[3] === String(amount) && amount <= mainnetBountyCap) ||
+      (func === "SubmitWork" && args.length === 2 && hashPattern.test(args[1]) && amount === 0) ||
+      (func === "Reclaim" && args.length === 1 && amount === 0);
+    if (!valid || expectedFee !== mainnetGasFee) throw new Error("Invalid or unreviewed mainnet transaction.");
+  }
   transactionPending = true;
   try {
-    const funds = await checkFunds(net, caller, amount);
+    const funds = await checkFunds(net, caller, amount, { method: func, id: args[0] });
     if (expectedFee !== undefined && expectedFee !== funds.fee)
       throw new Error("Gas fee changed. Review the transaction again.");
     if ((await currentAccount(net.chainId)) !== caller)
@@ -148,7 +171,7 @@ async function send(net: CircuitNetwork, caller: string, func: string, args: str
         pkg_path: net.realm,
         args,
         send: amount ? `${amount}ugnot` : "",
-        max_deposit: `${maxDeposit}ugnot`,
+        max_deposit: `${storageLimit(amount, net.chainId)}ugnot`,
       },
     },
   ];

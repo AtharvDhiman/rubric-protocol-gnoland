@@ -4,7 +4,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 
 if (process.env.VERCEL === "1") {
   if (process.env.VERCEL_ENV === "production") validateHostedEnvironment(process.env);
-  if (process.env.RUBRIC_CHAIN_ID === "gnoland-1") process.exit(0);
+  if (process.env.RUBRIC_CHAIN_ID === "gnoland-1" && process.env.RUBRIC_MAINNET_AUTOPAY !== "enabled") process.exit(0);
   if (process.platform !== "linux" || process.arch !== "x64") {
     throw new Error("The Rubric verifier requires the Linux x64 Vercel runtime.");
   }

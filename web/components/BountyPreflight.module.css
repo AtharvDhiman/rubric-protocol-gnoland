@@ -108,6 +108,16 @@
 .layout label.challenge { grid-template-columns: auto 1fr; gap: 10px; align-items: center; }
 .challenge input { width: 18px; height: 18px; margin: 0; accent-color: var(--lime); }
 .challenge small { grid-column: 2; }
+.acknowledge {
+  display: grid;
+  grid-template-columns: 18px 1fr;
+  align-items: start;
+  gap: 10px;
+  font-weight: 600;
+  line-height: 1.5;
+  cursor: pointer;
+}
+.acknowledge input { width: 18px; height: 18px; margin: 3px 0 0; accent-color: var(--lime); }
 
 @media (max-width: 900px) {
   .layout { grid-template-columns: minmax(0, 1fr); }

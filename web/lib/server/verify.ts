@@ -23,12 +23,13 @@ import {
 import { recordProviderTelemetry } from "./storage-ops";
 import { judgeCutoff } from "../judge-resilience";
 import { capture } from "./receipts";
-import { verifierResources } from "./realm-context";
+import { isMainnetScope, verifierResources } from "./realm-context";
+import { mainnetBudget } from "./mainnet-budget";
 import { dailyLimit, hashPattern, idPattern, legacyPanelCommitSeconds, matchesRubric, matchesSubmission, parseRubric, parseSubmission,
   type RealmConfig, type Task } from "../circuit";
 import { hashVerdictHex } from "../hash";
 import { reviewHoldHash } from "../review";
-import { keyAddress, signingKey, verifierConfigured } from "./gnokey";
+import { keyAddress, mainnetSignerMatches, signingKey, verifierConfigured } from "./gnokey";
 import { applyVerdictGuards, ClauseRulingSchema, confidenceThreshold, groundedRuling, inputReviewReason,
   judgeConfigured, judgeProvider, type VerdictResult } from "../verifier";
 import { runVerification, verificationPolicy } from "./verification-policy";
@@ -187,8 +188,19 @@ async function evaluate(id: string, key: string, renew: () => Promise<boolean>, 
       await saveAttempt(key, id, note, Date.now() + 300_000, saved ?? undefined);
       return note;
     }
-    const signer = await signingKey();
-    if (!signer || (await keyAddress(signer)) !== config.verifier) {
+    const mainnet = isMainnetScope();
+    if (mainnet) {
+      const budget = await mainnetBudget(id);
+      if (budget.attempted || !budget.remaining) {
+        const note = budget.attempted
+          ? "An attempt is recorded. Check the mainnet receipt before any manual action."
+          : "The mainnet verification budget has been used. Automatic settlement is unavailable.";
+        await saveAttempt(key, id, note, 8_640_000_000_000_000, saved ?? undefined);
+        return note;
+      }
+    }
+    const signer = mainnet ? null : await signingKey();
+    if (mainnet ? !await mainnetSignerMatches(config.verifier) : !signer || (await keyAddress(signer)) !== config.verifier) {
       const note = "The configured verifier wallet is not authorized by the realm.";
       await saveAttempt(key, id, note, Date.now() + 60_000, saved ?? undefined);
       return note;
@@ -309,8 +321,13 @@ async function evaluate(id: string, key: string, renew: () => Promise<boolean>, 
       }
       if (!await renew()) throw new Error("Verifier ownership expired before signing.");
       try {
-        pending.tx = await signSettlement(config.verifier, pending);
+        pending.tx = mainnet ? await signSettlement(config.verifier, pending, task) : await signSettlement(config.verifier, pending);
       } catch {
+        if (mainnet && (await mainnetBudget(id)).attempted) {
+          const message = "A mainnet attempt was reserved. Inspect the chain before any manual action. No automatic rebroadcast.";
+          await saveAttempt(key, id, message, 8_640_000_000_000_000, pending);
+          return message;
+        }
         await saveAttempt(key, id, note, Date.now() + 60_000, pending);
         return note;
       }

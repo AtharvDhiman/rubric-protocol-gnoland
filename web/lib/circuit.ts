@@ -139,12 +139,17 @@ export type Receipt = {
 export type HoldNote = { signer: string; reason: string; time: number; proof: string };
 export type Funds = { balance: number; fee: number };
 export const maxDeposit = 5_000_000;
+export const mainnetGasFee = 22_000;
+export const mainnetBountyCap = 100_000;
+export function storageLimit(send: number, chainId?: string) {
+  return chainId === "gnoland-1" ? (send > 0 ? 1_000_000 : 500_000) : maxDeposit;
+}
 export const gasWanted = 12_000_000;
 export const dailyLimit = 12;
 export const notePurpose = "rubric/ReviewHold";
 export const disputePurpose = "rubric/OpenDispute";
-export function requiredFunds(funds: Funds, send: number) {
-  return send + maxDeposit + funds.fee;
+export function requiredFunds(funds: Funds, send: number, chainId?: string) {
+  return send + storageLimit(send, chainId) + funds.fee;
 }
 
 export function noteText(realm: string, task: Task, reason: string, nonce: string, expires: number) {

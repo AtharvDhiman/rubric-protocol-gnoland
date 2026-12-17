@@ -11,5 +11,6 @@ export function BountyDestination({ v25, children }: { v25: boolean; children: R
 }
 
 export function useCreationPrefix(prefix: string) {
-  return useContext(CreateOnV25) ? "/v25" : prefix;
+  const v25 = useContext(CreateOnV25);
+  return prefix === "/mainnet" || !v25 ? prefix : "/v25";
 }

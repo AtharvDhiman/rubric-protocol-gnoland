@@ -14,7 +14,8 @@ import { bountyQuote, evidenceRoute, walletQuote } from "@/lib/bounty-preflight"
 import { FundingPreview, ImageCheck, TaskGuidance, WalletCheck } from "./BountyPreflight";
 import preflight from "./BountyPreflight.module.css";
 import styles from "./Circuit.module.css";
-import { assertRouteNetwork as assertNetwork, realmPaths } from "@/lib/realm-paths";
+import { assertRouteNetwork as assertNetwork, mainnetNetwork, realmPaths } from "@/lib/realm-paths";
+import { mainnetCallError, MainnetCosts, MainnetTerms, standardBounty } from "./MainnetTerms";
 import { isRetiredRealm, onyxV25Realm, v25FundingError } from "@/lib/realm-release";
 import { onyxV24Realm } from "@/lib/onyx-v24";
 import { checkFunds, connectWallet, currentAccount, callRealm, signNote, UnknownTransactionError } from "@/lib/adena";
@@ -26,7 +27,7 @@ import {
   noteText,
   disputeText,
   disputePurpose,
-  maxDeposit,
+  storageLimit,
   type Funds,
   type Receipt,
   type HoldNote,
@@ -71,6 +72,7 @@ type State = Partial<Report> & {
   network: CircuitNetwork;
   ready: boolean;
   fundingError?: string;
+  mainnetAttemptsLeft?: number;
   realmStatus?: "active" | "pending" | "rejected" | "unavailable" | "misconfigured";
   nextCursor?: string | null;
   onChainTotal?: number;
@@ -113,18 +115,21 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   return data;
 }
 
-export function Circuit({ v24 = false, v25 = false }: { v24?: boolean; v25?: boolean }) {
-  const { prefix, circuitApi: endpoint, api } = realmPaths(v25 ? "/v25" : v24 ? "/v24" : "");
+export function Circuit({ v24 = false, v25 = false, mainnet = false }: { v24?: boolean; v25?: boolean; mainnet?: boolean }) {
+  const { prefix, circuitApi: endpoint, api } = realmPaths(mainnet ? "/mainnet" : v25 ? "/v25" : v24 ? "/v24" : "");
   const circuitPath = `${prefix}/circuit` as const;
   const proofPath = prefix + "/proof";
   const proofList = v25 ? proofPath + "?search=" : proofPath;
   const workflowsEndpoint = api + "/workflows";
   const version = v25 ? "V25" : v24 ? "V24" : "";
-  const expectedRealm = v25 ? onyxV25Realm : v24 ? onyxV24Realm : "";
+  const expectedRealm = mainnet ? mainnetNetwork.realm : v25 ? onyxV25Realm : v24 ? onyxV24Realm : "";
+  const expectedChain = mainnet ? mainnetNetwork.chainId : "onyx-1";
   const params = useSearchParams();
   const router = useRouter();
   const id = params.get("id");
-  const view = id ? "detail" : (params.get("view") ?? "grid");
+  const requestedView = params.get("view") ?? "grid";
+  const view = id ? "detail" : mainnet && !["grid", "mine", "create", "stats", "monitor"].includes(requestedView)
+    ? "grid" : requestedView;
   const page = Math.max(0, Number(params.get("page")) || 0);
   const [read, setRead] = useState<{ key: string; data?: State; error?: string }>();
   const [address, setAddress] = useState("");
@@ -146,6 +151,7 @@ export function Circuit({ v24 = false, v25 = false }: { v24?: boolean; v25?: boo
   query.delete("funds");
   query.delete("funding");
   query.delete("viewer");
+  if (mainnet && !id && requestedView !== view) query.delete("view");
   if (address) query.set("viewer", address);
   const readKey = `${endpoint}?${query}`;
   const state = read?.key === readKey ? read.data : undefined;
@@ -153,6 +159,7 @@ export function Circuit({ v24 = false, v25 = false }: { v24?: boolean; v25?: boo
   const readLatest = useRef<() => Promise<void>>(async () => {});
   const dialog = useRef<HTMLDialogElement>(null);
   const decision = useRef<(yes: boolean) => void>(() => {});
+  const [riskAccepted, setRiskAccepted] = useState(false);
   const [preview, setPreview] = useState<{
     funds: Funds;
     signer: string;
@@ -160,6 +167,7 @@ export function Circuit({ v24 = false, v25 = false }: { v24?: boolean; v25?: boo
     method: string;
     args: string[];
     rubric?: Rubric;
+    submission?: string;
   } | null>(null);
   function link(key: string, value: string) {
     const next = new URLSearchParams(filters);
@@ -186,7 +194,7 @@ export function Circuit({ v24 = false, v25 = false }: { v24?: boolean; v25?: boo
         const data = await request<State>(readKey, {
           signal: AbortSignal.any([controller.signal, timeout]),
         });
-        assertNetwork(data.network, v24, v25);
+        assertNetwork(data.network, v24, v25, mainnet);
         if (!controller.signal.aborted) setRead({ key: readKey, data });
       } catch (error) {
         if (controller.signal.aborted) return;
@@ -195,7 +203,7 @@ export function Circuit({ v24 = false, v25 = false }: { v24?: boolean; v25?: boo
           : (error as Error).message;
         setRead((previous) => ({
           key: readKey,
-          data: !v24 && !v25 && previous?.key === readKey ? previous.data : undefined,
+          data: !v24 && !v25 && !mainnet && previous?.key === readKey ? previous.data : undefined,
           error: message,
         }));
       } finally {
@@ -209,15 +217,18 @@ export function Circuit({ v24 = false, v25 = false }: { v24?: boolean; v25?: boo
       window.clearTimeout(timer);
       readLatest.current = async () => {};
     };
-  }, [readKey, v24, v25]);
+  }, [readKey, v24, v25, mainnet]);
 
   const net = state?.network;
   const walletChain = read?.data?.network.chainId;
   const session = "rubric:wallet:" + walletChain + (expectedRealm ? ":" + expectedRealm : "");
-  const readOnly = walletChain === "gnoland-1";
+  const readOnly = !mainnet && walletChain === mainnetNetwork.chainId;
+  const advanced = !mainnet && !readOnly;
   const retired = !!net && isRetiredRealm(net);
   const fundingError = state?.fundingError || (state?.config && v25 ? v25FundingError(state.config) : undefined)
-    || (state?.config?.paused ? "New bounties are paused." : undefined);
+    || (state?.config?.paused ? "New bounties are paused." : undefined)
+    || (mainnet && state?.ready && (!Number.isSafeInteger(state.mainnetAttemptsLeft) || (state.mainnetAttemptsLeft ?? 0) <= 0)
+      ? "New deposits are unavailable until a verification budget is confirmed." : undefined);
   const template = params.get("template");
   const newBounty = retired ? "/v25/circuit?view=create" +
     (view === "create" && template && linkedTemplate(template).title ? "&template=" + encodeURIComponent(template) : "") : circuitPath + "?view=create";
@@ -249,8 +260,8 @@ export function Circuit({ v24 = false, v25 = false }: { v24?: boolean; v25?: boo
   const submission = work && work.id === id && (!work.owner || work.owner === address) ? work.text : "";
   const visual = task?.rubric && evidenceRoute(task.rubric.clauses) === "visual";
   const quote = bountyQuote(draft.amount, state?.config?.maxBounty ?? 0, state?.config?.feeBps ?? 0);
-  const signingShortfall = walletQuote(state?.funds ?? null, 0)?.shortfall;
-  const recoveryKey = expectedRealm ? `rubric:pending:onyx-1:${expectedRealm}` :
+  const signingShortfall = walletQuote(state?.funds ?? null, 0, walletChain)?.shortfall;
+  const recoveryKey = expectedRealm ? `rubric:pending:${expectedChain}:${expectedRealm}` :
     net ? `rubric:pending:${net.chainId}:${net.realm}` : "";
   useEffect(() => {
     if (!recoveryKey) return;
@@ -290,7 +301,7 @@ export function Circuit({ v24 = false, v25 = false }: { v24?: boolean; v25?: boo
         return;
       }
       if (net) {
-        assertNetwork(net, v24, v25);
+        assertNetwork(net, v24, v25, mainnet);
         setAddress(await connectWallet(net));
         try { sessionStorage.setItem(session, "1"); } catch { /* Optional session storage. */ }
       }
@@ -317,9 +328,13 @@ export function Circuit({ v24 = false, v25 = false }: { v24?: boolean; v25?: boo
     let cause = "The chain has not confirmed the commitment yet.";
     for (let i = 0; i < 8; i++) {
       try {
-        await publish(evidence);
+        const result = await publish(evidence);
+        if (mainnet && evidence.action === "receipt" &&
+            (result.task?.id !== evidence.id || result.task.status !== "REFUNDED" || result.task.method !== "expiry"))
+          throw new Error("Waiting for the mainnet reclaim receipt.");
         remember(null);
-        setNotice("Evidence published. Its hash matches the on-chain commitment." + (evidence.tx ? " Transaction " + evidence.tx : ""));
+        setNotice(evidence.action === "receipt" ? `Reclaim confirmed on mainnet. Transaction ${evidence.tx}`
+          : "Evidence published. Its hash matches the on-chain commitment." + (evidence.tx ? " Transaction " + evidence.tx : ""));
         return;
       } catch (error) {
         cause = (error as Error).message;
@@ -337,7 +352,11 @@ export function Circuit({ v24 = false, v25 = false }: { v24?: boolean; v25?: boo
     confirmed?: (t: TaskView) => boolean,
   ) {
     if (!net || !address) throw new Error("Connect an Adena wallet first.");
-    assertNetwork(net, v24, v25);
+    assertNetwork(net, v24, v25, mainnet);
+    if (mainnet) {
+      const reason = mainnetCallError({ method, args, amount, signer: address }, state, task);
+      if (reason) throw new Error(reason);
+    }
     if (amount > 0 && (retired || fundingError))
       throw new Error(fundingError || "Use Onyx V25 for new bounties.");
     if (recovery) throw new Error("Finish publishing the pending transaction evidence first.");
@@ -369,7 +388,8 @@ export function Circuit({ v24 = false, v25 = false }: { v24?: boolean; v25?: boo
         (now < workflow.revisionUntil || args[3] === "true"))
         throw new Error("A revision is pending. After its deadline only a rejection is allowed without resubmission.");
     }
-    const funds = await checkFunds(net, address, amount);
+    const funds = await checkFunds(net, address, amount, mainnet ? { method, id: args[0] } : undefined);
+    setRiskAccepted(false);
     setPreview({
       funds,
       signer: address,
@@ -377,6 +397,7 @@ export function Circuit({ v24 = false, v25 = false }: { v24?: boolean; v25?: boo
       method,
       args,
       rubric: evidence?.action === "rubric" ? (evidence.value as Rubric) : undefined,
+      submission: mainnet && evidence?.action === "submission" ? String(evidence.value) : undefined,
     });
     const accepted = await new Promise<boolean>((resolve) => {
       decision.current = resolve;
@@ -397,11 +418,17 @@ export function Circuit({ v24 = false, v25 = false }: { v24?: boolean; v25?: boo
       await complete(sent);
       return;
     }
+    if (mainnet && id && method === "Reclaim") {
+      const receipt = { action: "receipt", id, value: null, tx };
+      remember(receipt);
+      await complete(receipt);
+      return;
+    }
     if (confirmed && id) {
       for (let i = 0; i < 8; i++) {
         try {
           const result = await request<State>(`${endpoint}?id=${id}`);
-          assertNetwork(result.network, v24, v25);
+          assertNetwork(result.network, v24, v25, mainnet);
           if (result.task && confirmed(result.task)) {
             await publish({ action: "receipt", id, value: null, tx });
             setNotice(`Transaction ${tx} confirmed on Gno.land.`);
@@ -437,7 +464,7 @@ export function Circuit({ v24 = false, v25 = false }: { v24?: boolean; v25?: boo
       if (!Number.isFinite(deadline) || deadline <= now || deadline > now + 30 * 86400)
         throw new Error("Choose a deadline within the next 30 days.");
       const newId = crypto.randomUUID().replaceAll("-", "");
-      const method = data.get("challenge") === "on" ? "SealWithChallenge" : "Seal";
+      const method = !mainnet && data.get("challenge") === "on" ? "SealWithChallenge" : "Seal";
       await transact(method, [newId, hashRubricHex(rubric), String(deadline), String(amount)], amount, {
         action: "rubric",
         id: newId,
@@ -524,16 +551,21 @@ export function Circuit({ v24 = false, v25 = false }: { v24?: boolean; v25?: boo
   const receipt = state?.receipts?.find((r) => r.task === id && r.hash === params.get("tx"));
   const holdReceipt = state?.receipts?.find((r) => r.task === id && r.method === "RecordHold");
   const isSealedVerifier = Boolean(state?.quorum?.members.includes(address));
+  const standard = !mainnet || !!task && standardBounty(task);
+  const reviewError = mainnet && preview && mainnetCallError(preview, state, task);
+  const workerError = mainnet && task && mainnetCallError({
+    signer: address, method: "SubmitWork", args: [task.id], amount: 0,
+  }, state, task);
   const now = state?.serverTime ?? 0;
   const reclaimable =
-    !readOnly &&
+    !readOnly && standard &&
     task &&
     task.poster === address &&
     state?.config &&
     ((task.status === "OPEN" && now >= task.deadline) ||
       (["SUBMITTED", "HELD", "DISPUTED"].includes(task.status) && now >= task.deadline + state.config.grace));
   const reviewable =
-    !readOnly &&
+    advanced &&
     task &&
     state?.reviewer &&
     address !== task.poster &&
@@ -567,12 +599,28 @@ export function Circuit({ v24 = false, v25 = false }: { v24?: boolean; v25?: boo
                 <code>{canonicalizeRubric(preview.rubric)}</code>
               </>
             )}
+            {preview.submission && <>
+              <h3>Public submission</h3>
+              <p className="submission">{preview.submission}</p>
+            </>}
             <Digest label="Call arguments" value={preview.args.join(" · ")} />
-            <p>
+            {mainnet ? <>
+              {state?.config && <MainnetCosts method={preview.method} funds={preview.funds} amount={preview.amount}
+                bounty={preview.amount || task?.amount || 0} config={state.config} />}
+              {state?.config && preview.method !== "Reclaim" && <MainnetTerms
+                config={state.config} attempts={state.mainnetAttemptsLeft}
+                deadline={preview.method === "Seal" ? Number(preview.args[2]) : task?.deadline} />}
+              {(reviewError || preview.amount > 0 && fundingError) &&
+                <p role="alert" className="message fault">{reviewError || fundingError}</p>}
+            </> : <p>
               Send {gnot(preview.amount)} GNOT · Gas reserve {gnot(preview.funds.fee)} GNOT · Storage cap{" "}
-              {gnot(maxDeposit)} GNOT
-            </p>
+              {gnot(storageLimit(preview.amount, walletChain))} GNOT
+            </p>}
             <p>Balance {gnot(preview.funds.balance)} GNOT. Check the final fee in Adena before signing.</p>
+            {mainnet && <label className={preflight.acknowledge}>
+              <input type="checkbox" checked={riskAccepted} onChange={event => setRiskAccepted(event.target.checked)} />
+              I reviewed the real GNOT amounts and understand that confirmed transactions are irreversible.
+            </label>}
             <div className="actions">
               <button className="button outline" onClick={() => dialog.current?.close()}>
                 Cancel
@@ -580,7 +628,8 @@ export function Circuit({ v24 = false, v25 = false }: { v24?: boolean; v25?: boo
               <button
                 className="button primary"
                 disabled={preview.signer !== address || (preview.amount > 0 && (retired || !!fundingError)) ||
-                  (!!expectedRealm && (!state?.ready || net?.chainId !== "onyx-1" || net.realm !== expectedRealm))}
+                  (mainnet && (!riskAccepted || !!reviewError)) ||
+                  (!!expectedRealm && (!state?.ready || net?.chainId !== expectedChain || net.realm !== expectedRealm))}
                 onClick={() => {
                   decision.current(true);
                   dialog.current?.close();
@@ -593,7 +642,7 @@ export function Circuit({ v24 = false, v25 = false }: { v24?: boolean; v25?: boo
         )}
       </dialog>
       <DashboardHeader
-        label={<><Radio size={17} aria-hidden="true" /> Race control {version ? "· Onyx " + version : net && <>· {net.chainId.toUpperCase()}</>}</>}
+        label={<><Radio size={17} aria-hidden="true" /> Race control {mainnet ? "· Mainnet" : version ? "· Onyx " + version : net && <>· {net.chainId.toUpperCase()}</>}</>}
         title={titles[view] ?? titles.grid}
         description={retired && view === "create" ? "New bounty drafts have moved to Onyx V25." : viewDescriptions[view] ?? viewDescriptions.grid}
       >
@@ -606,7 +655,16 @@ export function Circuit({ v24 = false, v25 = false }: { v24?: boolean; v25?: boo
           {address ? short(address) + " · Disconnect" : "Connect Adena"}
         </button>
       </DashboardHeader>
-      {retired ? (
+      {mainnet ? (
+        <p className={`message ${styles.network}`}>
+          <strong>Mainnet · {mainnetNetwork.chainId}</strong> · Real GNOT. Review storage and gas in Adena before signing.
+          {" "}<Link href="/mainnet">Deployment and balances</Link>.
+          {state?.ready && view !== "create" && view !== "detail" && <>
+            {" "}Shared verification attempts left · {state.mainnetAttemptsLeft ?? "Unknown"}.
+          </>}
+          {fundingError && view !== "create" && <> {fundingError}</>}
+        </p>
+      ) : retired ? (
         <p className={`message ${styles.network}`}>
           <strong>Onyx {version || "V1"} · Existing bounties</strong> · Keep working, reviewing and claiming here.
           {" "}<Link href={newBounty}>Open V25 for new bounties</Link>.
@@ -647,12 +705,14 @@ export function Circuit({ v24 = false, v25 = false }: { v24?: boolean; v25?: boo
         {!version && net?.chainId === "onyx-1" && net.realm + "/v24" === onyxV24Realm && (
           <Link href="/v24/circuit">Onyx V24</Link>
         )}
-        <Link href={prefix + "/verifiers"}>Verifiers</Link>
-        <Link href={prefix + "/safety-car"}>Safety Car</Link>
-        <Link href={prefix + "/garage"}>Agent Garage</Link>
-        <Link href={prefix + "/workflows"}>Workflows</Link>
-        {version && <Link href={prefix + "/teams"}>Teams</Link>}
-        <Link aria-current={view === "review" ? "page" : undefined} href={circuitPath + "?view=review"}>Review</Link>
+        {!mainnet && <>
+          <Link href={prefix + "/verifiers"}>Verifiers</Link>
+          <Link href={prefix + "/safety-car"}>Safety Car</Link>
+          <Link href={prefix + "/garage"}>Agent Garage</Link>
+          <Link href={prefix + "/workflows"}>Workflows</Link>
+          {version && <Link href={prefix + "/teams"}>Teams</Link>}
+          <Link aria-current={view === "review" ? "page" : undefined} href={circuitPath + "?view=review"}>Review</Link>
+        </>}
       </CircuitTools>
       <div className={`wallet-help ${styles.resources}`}>
         <a href="https://adena.app/">Get Adena ↗</a> {walletChain === "onyx-1" && <a href="https://faucet.gno.land/">Get test GNOT ↗</a>}
@@ -664,7 +724,8 @@ export function Circuit({ v24 = false, v25 = false }: { v24?: boolean; v25?: boo
       {address && state?.ready && (
         <p className="message">
           {state?.funds
-            ? `${gnot(state.funds.balance)} GNOT available · ${gnot(state.funds.fee)} GNOT gas reserve · up to ${gnot(maxDeposit)} GNOT for storage`
+            ? `${gnot(state.funds.balance)} GNOT available · ${gnot(state.funds.fee)} GNOT gas reserve` +
+              (mainnet ? "" : ` · up to ${gnot(storageLimit(0, walletChain))} GNOT for storage`)
             : "Wallet balance unavailable. The circuit will retry automatically."}
         </p>
       )}
@@ -689,9 +750,10 @@ export function Circuit({ v24 = false, v25 = false }: { v24?: boolean; v25?: boo
       {recovery && (
         <section className="panel form">
           <p>Pending {version && version + " "}evidence for <Link href={`${circuitPath}?id=${recovery.id}`}>{recovery.id}</Link>. Retrying publication will never sign another transaction.</p>
+          {mainnet && <p>Check the transaction in Adena first. Keep this tab open until the receipt or evidence is confirmed.</p>}
           {recovery.tx && <code>{recovery.tx}</code>}
           <div className="actions">
-            <button className="button outline" disabled={busy || (!!version && !state?.ready)} onClick={() => void action(() => complete(recovery))}>
+            <button className="button outline" disabled={busy || (!!expectedRealm && !state?.ready)} onClick={() => void action(() => complete(recovery))}>
               Retry publishing evidence <RefreshCw size={15} />
             </button>
             <button className="button outline" disabled={busy} onClick={() => {
@@ -717,12 +779,12 @@ export function Circuit({ v24 = false, v25 = false }: { v24?: boolean; v25?: boo
                 : "The escrow realm path or network needs configuration."}</p>
           </div>
           <div className="actions realm-actions">
-            {!version && <>
+            {!version && !mainnet && <>
               <Link className="button primary" href="/demo">Try the guided demo <ArrowRight size={16} /></Link>
               <Link className="button outline" href="/proof#verify-bundle">Verify a sample proof <ArrowRight size={16} /></Link>
             </>}
             {state.awaitingApproval && (
-              <a className="button outline" href={`https://${readOnly ? "gpas.gno.land" : "gpas.onyx.testnets.gno.land"}/?path=${encodeURIComponent(state.network.realm)}`}>
+              <a className="button outline" href={`https://${mainnet || readOnly ? "gpas.gno.land" : "gpas.onyx.testnets.gno.land"}/?path=${encodeURIComponent(state.network.realm)}`}>
                 Check package status <ArrowUpRight size={15} />
               </a>
             )}
@@ -735,14 +797,16 @@ export function Circuit({ v24 = false, v25 = false }: { v24?: boolean; v25?: boo
             quote={quote} config={state.config} serverTime={state.serverTime} />
           <div className={preflight.aside}>
             <FundingPreview quote={quote} config={state.config} criteria={draft.clauses.split(/\r?\n/)}
-              address={address} funds={state.funds} challenge={draft.challenge} />
+              address={address} funds={state.funds} challenge={!mainnet && draft.challenge} chainId={walletChain} />
+            {mainnet && <MainnetTerms config={state.config} deadline={Math.floor(new Date(draft.deadline).getTime() / 1000)}
+              attempts={state.mainnetAttemptsLeft} />}
             {fundingError ? <p className={preflight.warning}>{fundingError}</p> : !address &&
               <button type="button" className="button outline" disabled={busy} onClick={connect}>
                 <Wallet size={16} /> Connect creator wallet
               </button>}
             <button className="button primary" disabled={busy || !address || !!fundingError || !quote.payment ||
-              !!walletQuote(state.funds, quote.payment.amount)?.shortfall}>
-              <LockKeyhole size={16} /> Seal and fund
+              !!walletQuote(state.funds, quote.payment.amount, walletChain)?.shortfall}>
+              <LockKeyhole size={16} /> {mainnet ? "Review mainnet deposit" : "Seal and fund"}
             </button>
           </div>
         </form>
@@ -915,8 +979,9 @@ export function Circuit({ v24 = false, v25 = false }: { v24?: boolean; v25?: boo
             </div>
             <h2>{task.rubric?.title ?? "Sealed bounty"}</h2>
             <Link className="eyebrow" href={proofPath+"/"+task.id}>Open public proof ↗</Link>
-            {!readOnly && state.config && <TaskGuidance task={task} address={address} now={now} config={state.config}
+            {!readOnly && standard && state.config && <TaskGuidance task={task} address={address} now={now} config={state.config}
               reviewable={!!reviewable} sealedVerifier={isSealedVerifier} />}
+            {!standard && <p className={preflight.hint}>This bounty uses an advanced workflow. Only standard mainnet bounties can be signed here.</p>}
             <div className="facts">
               <span>
                 Poster <code>{short(task.poster)}</code>
@@ -931,6 +996,8 @@ export function Circuit({ v24 = false, v25 = false }: { v24?: boolean; v25?: boo
                 </time>
               </span>
             </div>
+            {mainnet && standard && state.config && !["SETTLED", "REFUNDED"].includes(task.status) &&
+              <MainnetTerms config={state.config} deadline={task.deadline} attempts={state.mainnetAttemptsLeft} />}
             <h3>Sealed clauses</h3>
             {task.rubric ? (
               <ol>
@@ -1007,7 +1074,7 @@ export function Circuit({ v24 = false, v25 = false }: { v24?: boolean; v25?: boo
             <Digest label="Rubric hash" value={task.rubricHash} />
             <Digest label="Submission hash" value={task.submissionHash} />
             <Digest label="Hold hash" value={task.holdHash} />
-            {(task.participation || task.panelSize || task.quorumThreshold) && <Link href={`${prefix}/workflows?id=${task.id}`}>Open workflow controls</Link>}
+            {!mainnet && (task.participation || task.panelSize || task.quorumThreshold) && <Link href={`${prefix}/workflows?id=${task.id}`}>Open workflow controls</Link>}
             <Digest label="Verdict hash" value={task.verdictHash} />
             <h3>Transaction receipts</h3>
             {receipt && (
@@ -1049,12 +1116,12 @@ export function Circuit({ v24 = false, v25 = false }: { v24?: boolean; v25?: boo
               </div>
             ))}
             {net?.explorer && (
-              <a href={`${net.explorer}/${net.realm.replace("gno.land/", "")}:task/${task.id}`}>
+              <a href={`${net.explorer}/${net.realm.replace("gno.land/", "")}:${mainnet ? "bounty" : "task"}/${task.id}`}>
                 Inspect on Gno.land ↗
               </a>
             )}
           </section>
-          {!readOnly && task.status === "OPEN" && now < task.deadline && address !== task.poster && !isSealedVerifier && (
+          {!readOnly && standard && task.status === "OPEN" && now < task.deadline && address !== task.poster && !isSealedVerifier && (
             <form className="panel form" onSubmit={submit} key={task.id}>
               <h2>Submit work</h2>
               {task.participation && task.participation !== "open" && <p>
@@ -1068,12 +1135,13 @@ export function Circuit({ v24 = false, v25 = false }: { v24?: boolean; v25?: boo
                   onChange={e => setWork({ id: task.id, text: e.target.value, owner: address })} />
               </label>
               {visual && <ImageCheck text={submission} add={text => setWork({ id: task.id, text, owner: address })} />}
-              <WalletCheck address={address} funds={state.funds} />
+              {workerError && <p role="status" className={preflight.hint}>{workerError}</p>}
+              <WalletCheck address={address} funds={state.funds} chainId={walletChain} />
               {!address && <button type="button" className="button outline" disabled={busy} onClick={connect}>
                 <Wallet size={16} /> Connect worker wallet
               </button>}
-              <button className="button primary" disabled={!address || busy || !!signingShortfall}>
-                Sign and submit
+              <button className="button primary" disabled={!address || busy || !!signingShortfall || !!workerError}>
+                {mainnet ? "Review mainnet submission" : "Sign and submit"}
               </button>
             </form>
           )}
@@ -1125,7 +1193,7 @@ export function Circuit({ v24 = false, v25 = false }: { v24?: boolean; v25?: boo
               </button>
             </form>
           )}
-          {!readOnly && task.status === "HELD" && net && [task.worker,task.poster].includes(address) &&
+          {advanced && task.status === "HELD" && net && [task.worker,task.poster].includes(address) &&
             now < task.deadline+(state.config?.grace ?? 0) && !state.disputes?.some(note=>note.signer===address) && (
               <form className="panel form" onSubmit={event=>{
                 event.preventDefault();
@@ -1237,7 +1305,7 @@ export function Circuit({ v24 = false, v25 = false }: { v24?: boolean; v25?: boo
               {task.disputeReason && <p>{task.disputeReason}</p>}
               {task.status === "DISPUTED" && <p>Escrow stays locked during independent review.</p>}
               {task.status === "PROPOSED" && <p>Escrow stays locked until a verdict is finalized.</p>}
-              {!readOnly && task.status === "PROPOSED" && now >= (task.challengeUntil ?? Infinity) && (
+              {advanced && task.status === "PROPOSED" && now >= (task.challengeUntil ?? Infinity) && (
                 <button className="button primary" disabled={busy || !address} onClick={() => void action(() =>
                   transact("FinalizeVerdict", [task.id, task.proposedHash!], 0, undefined, t => t.status === "SETTLED" || t.status === "REFUNDED"))}>
                   Finalize verdict
@@ -1245,7 +1313,7 @@ export function Circuit({ v24 = false, v25 = false }: { v24?: boolean; v25?: boo
               )}
             </section>
           )}
-          {!readOnly && net && task.status === "PROPOSED" && now < (task.challengeUntil ?? 0) &&
+          {advanced && net && task.status === "PROPOSED" && now < (task.challengeUntil ?? 0) &&
             address === (task.proposedApproved ? task.poster : task.worker) && (
               <form className="panel form" onSubmit={(event) => {
                 event.preventDefault();
@@ -1263,7 +1331,7 @@ export function Circuit({ v24 = false, v25 = false }: { v24?: boolean; v25?: boo
                 <button className="button outline" disabled={busy}>Open dispute with Adena</button>
               </form>
             )}
-          {!readOnly && state.config?.challengeWindow && task.status === "OPEN" && address === task.poster && now < task.deadline && (
+          {advanced && state.config?.challengeWindow && task.status === "OPEN" && address === task.poster && now < task.deadline && (
             <section className="panel detail">
               <h3>Cancel an unclaimed bounty</h3>
               <button className="button outline" disabled={busy} onClick={() => void action(() =>
@@ -1275,9 +1343,10 @@ export function Circuit({ v24 = false, v25 = false }: { v24?: boolean; v25?: boo
           {reclaimable && (
             <section className="panel detail">
               <h3>Escrow has expired</h3>
+              {mainnet && <WalletCheck address={address} funds={state.funds} chainId={walletChain} />}
               <button
                 className="button primary"
-                disabled={busy}
+                disabled={busy || (mainnet && !!signingShortfall)}
                 onClick={() =>
                   void action(() =>
                     transact(
@@ -1290,7 +1359,7 @@ export function Circuit({ v24 = false, v25 = false }: { v24?: boolean; v25?: boo
                   )
                 }
               >
-                Reclaim bounty
+                {mainnet ? "Review mainnet reclaim" : "Reclaim bounty"}
               </button>
             </section>
           )}

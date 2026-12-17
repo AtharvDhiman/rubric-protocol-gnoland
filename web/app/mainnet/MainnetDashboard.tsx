@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { ArrowUpRight, CheckCircle2, Flag, LockKeyhole, RefreshCw } from "lucide-react";
 import { ProofValue } from "@/components/ProofValue";
 import { gnot } from "@/lib/circuit";
@@ -32,7 +33,7 @@ export function MainnetData({ report }: { report: MainnetOverview }) {
         <span><CheckCircle2 size={17} aria-hidden /> Realm live</span>
         <span data-paused={report.paused}><LockKeyhole size={16} aria-hidden />
           {report.paused ? "New deposits paused" : "Contract accepting deposits"}</span>
-        <span>This page cannot sign transactions or move funds.</span>
+        <span>Check wallet fees and verification availability in the circuit.</span>
       </div>
       <dl aria-label="Mainnet balances" className={styles.amounts}>
         {amounts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd><Amount value={value} /></dd></div>)}
@@ -40,7 +41,10 @@ export function MainnetData({ report }: { report: MainnetOverview }) {
       <section id="bounties" className={styles.section}>
         <div className={styles.heading}>
           <h2>Bounties</h2>
-          <a href={`https://${realm}:bounties`}>All on Gno.land <ArrowUpRight size={16} aria-hidden /></a>
+          <div className={styles.actions}>
+            <Link href="/mainnet/proof">Proof Explorer <ArrowUpRight size={16} aria-hidden /></Link>
+            <a href={`https://${realm}:bounties`}>All on Gno.land <ArrowUpRight size={16} aria-hidden /></a>
+          </div>
         </div>
         <dl className={styles.counts}>
           {counts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{format(value)}</dd></div>)}
@@ -48,10 +52,10 @@ export function MainnetData({ report }: { report: MainnetOverview }) {
         {tasks.length ? (
           <ul className={styles.tasks} aria-label="Latest mainnet bounties">
             {tasks.map(task => <li key={task.id}>
-              <a href={`https://${realm}:bounty/${task.id}`}>
+              <Link href={`/mainnet/circuit?id=${task.id}`}>
                 <code>{task.id}</code><span>{task.status}</span>
                 <strong><Amount value={task.amount} /></strong><ArrowUpRight size={16} aria-hidden />
-              </a>
+              </Link>
             </li>)}
           </ul>
         ) : (
@@ -80,10 +84,12 @@ export function MainnetData({ report }: { report: MainnetOverview }) {
           <h2>Contract settings</h2>
           <dl className={styles.settings}>
             <div><dt>Fee on payout</dt><dd>{config.feeBps / 100}%</dd></div>
-            <div><dt>Panel vote commitment</dt><dd>{config.panelCommitSeconds / 3600} hours</dd></div>
-            <div><dt>Challenge window</dt><dd>{config.challengeWindow / 3600} hours</dd></div>
+            <div><dt>Contract bounty cap</dt><dd><Amount value={config.maxBounty} /></dd></div>
+            <div><dt>Panel vote commitment (optional)</dt><dd>{config.panelCommitSeconds / 3600} hours</dd></div>
+            <div><dt>Challenge window (optional)</dt><dd>{config.challengeWindow / 3600} hours</dd></div>
             <div><dt>Review grace period</dt><dd>{config.grace / 86400} days</dd></div>
           </dl>
+          <p className={styles.storage}>The mainnet circuit offers standard bounties. Standard verdicts settle immediately without a challenge window or panel vote.</p>
         </section>
       </div>
       <div className={styles.addresses}>

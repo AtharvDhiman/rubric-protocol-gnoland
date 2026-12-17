@@ -1,3 +1,20 @@
+import { bech32 } from "@scure/base";
+import { creator } from "../lib/mainnet-deployment.mjs";
+
+/** Shared by the production build and the signer. Never return credential material. */
+export function dedicatedMainnetAddress(env) {
+  if (env.RUBRIC_MAINNET_AUTOPAY !== "enabled" || env.VERCEL !== "1" || env.VERCEL_ENV !== "production")
+    return undefined;
+  const address = env.RUBRIC_MAINNET_VERIFIER_ADDRESS ?? "";
+  const decoded = bech32.decodeUnsafe(address);
+  if (decoded?.prefix !== "g" || decoded.words.length !== 32 || address !== address.toLowerCase() ||
+      address === creator || address === "g10aemzp43red4jr8j2074a4s2vyq06az7t9qg0j") return undefined;
+  const seed = env.RUBRIC_MAINNET_VERIFIER_MNEMONIC?.trim() ?? "";
+  if (!/^[a-z]+(?: [a-z]+){11,23}$/.test(seed) || seed.split(" ").length % 3 !== 0 ||
+      seed === env.RUBRIC_VERIFIER_MNEMONIC?.trim().replace(/\s+/g, " ")) return undefined;
+  return address;
+}
+
 /** Fail production builds early without logging configuration values. */
 export function validateHostedEnvironment(env) {
   const mainnet = env.RUBRIC_CHAIN_ID === "gnoland-1";
@@ -29,4 +46,8 @@ export function validateHostedEnvironment(env) {
     throw new Error("Remove local or mainnet signing credentials from this deployment.");
   if (env.RUBRIC_VERIFIER_MNEMONIC && (env.RUBRIC_OPERATOR_TOKEN?.length ?? 0) < 24)
     throw new Error("Configure a private operator token for Onyx verification.");
+  if (env.RUBRIC_MAINNET_AUTOPAY && !["enabled", "disabled"].includes(env.RUBRIC_MAINNET_AUTOPAY))
+    throw new Error("Use enabled or disabled for RUBRIC_MAINNET_AUTOPAY.");
+  if (env.RUBRIC_MAINNET_AUTOPAY === "enabled" && !dedicatedMainnetAddress(env))
+    throw new Error("Configure an independent production mainnet verifier for automatic settlement.");
 }

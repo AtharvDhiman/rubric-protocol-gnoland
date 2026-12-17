@@ -91,7 +91,7 @@ async function checkBrowser(driver, options, width) {
         assert.equal(await empty.count(), 0);
         assert.equal(await latest.getByRole("listitem").count(), report.tasks.length);
         for (const task of report.tasks)
-          await latest.locator('a[href="https://' + realm + ':bounty/' + task.id + '"]').waitFor();
+          await latest.locator('a[href="/mainnet/circuit?id=' + task.id + '"]').waitFor();
       } else {
         await empty.waitFor();
         assert.equal(await latest.count(), 0);
@@ -102,7 +102,8 @@ async function checkBrowser(driver, options, width) {
       const response = await page.goto(site + "/mainnet", { waitUntil: "domcontentloaded" });
       assert.equal(response?.status(), 200);
     });
-    await main.getByText("Read only · " + chain, { exact: true }).waitFor();
+    await main.getByText("Real GNOT · " + chain, { exact: true }).waitFor();
+    assert.equal(await main.getByRole("link", { name: "Open mainnet circuit" }).getAttribute("href"), "/mainnet/circuit");
     const realmLink = main.getByRole("link", { name: "Open realm" });
     await realmLink.waitFor();
     assert.equal(await realmLink.getAttribute("href"), "https://" + realm);
@@ -127,9 +128,46 @@ async function checkBrowser(driver, options, width) {
     const recovered = await read(() => refresh.click());
     await checkReport(recovered);
     assert.equal(await auto.isChecked(), false);
+
+    // Navigate the same isolated mainnet circuit a visitor sees. No extension,
+    // signing, evidence publication or transaction is needed for these checks.
+    async function openRead(path, link) {
+      const [response] = await Promise.all([
+        page.waitForResponse(r => {
+          const url = new URL(r.url());
+          return url.origin === new URL(site).origin && url.pathname + url.search === "/api/mainnet/" + path &&
+            r.request().method() === "GET";
+        }),
+        main.getByRole("link", { name: link, exact: true }).click(),
+      ]);
+      assert.equal(response.status(), 200, "Mainnet " + path + " read failed");
+      return response.json();
+    }
+    const grid = await openRead("circuit", "Open mainnet circuit");
+    assert.equal(grid.network.chainId, chain);
+    assert.equal(grid.network.realm, realm);
+    assert.equal(grid.ready, true);
+    await main.getByText("Mainnet · " + chain, { exact: true }).waitFor();
+    await main.getByRole("button", { name: "Apply filters" }).waitFor();
+    const draft = await openRead("circuit?view=create", "New bounty");
+    assert.equal(draft.network.chainId, chain);
+    assert.equal(draft.network.realm, realm);
+    assert.ok(Number.isSafeInteger(draft.mainnetAttemptsLeft));
+    await main.getByText("Standard mainnet escrow", { exact: true }).waitFor();
+    assert.equal(await main.locator('[name="challenge"], a[href="/mainnet/workbench"]').count(), 0);
+    if (draft.fundingError) await main.getByText(draft.fundingError, { exact: true }).waitFor();
+    await main.locator('input[name="amount"]').fill("0.000001");
+    await main.getByText(/Allow up to 1 GNOT for storage/).waitFor();
+    assert.equal(await main.getByRole("button", { name: "Review mainnet deposit" }).isDisabled(), true);
+    assert.equal(await main.getByRole("dialog").count(), 0);
+    const proofs = await openRead("proof?q=&cursor=", "Proof Explorer");
+    assert.ok(Array.isArray(proofs.tasks));
+    await main.locator('form[action="/mainnet/proof"]').waitFor();
+    await main.getByRole("link", { name: "Browse bounties" }).waitFor();
+    assert.equal(await main.locator('a[href^="/v25/"], a[href^="/v24/"]').count(), 0);
     assert.deepEqual(errors, []);
     console.log("PASS", driver.name(), width + "px", chain, "block", recovered.observedHeight,
-      "receipts, balances, refresh, outage recovery, layout and axe");
+      "receipts, balances, refresh, outage recovery, layout, axe, circuit, draft and proof isolation");
   } finally {
     await browser.close();
   }

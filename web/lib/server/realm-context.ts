@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import type { CircuitNetwork } from "../circuit";
 import { onyxV24FirstBlock, onyxV24Realm } from "../onyx-v24";
 import { onyxV25FirstBlock, onyxV25Realm, onyxRelease } from "../realm-release";
+import { mainnetNetwork } from "../realm-paths";
 import { mainnetRPC, onyxRPC, rpcOrigins } from "./rpc";
 
 const legacyRealm = onyxV24Realm.replace(/\/v24$/, "");
@@ -20,6 +21,26 @@ function configuredNetwork(): CircuitNetwork {
 
 export function network(): CircuitNetwork {
   return scopedNetwork.getStore() ?? configuredNetwork();
+}
+
+/** Only explicit mainnet handlers and the authenticated scheduler enter this scope. */
+export function inMainnet<T>(handler: () => Promise<T>): Promise<T> {
+  return scopedNetwork.run(mainnetNetwork, handler);
+}
+
+export const withMainnet = inMainnet<Response>;
+
+export function mainnetRoute(handler: (request: Request) => Promise<Response>) {
+  return (request: Request) => withMainnet(() => handler(request));
+}
+
+export function isMainnetScope() {
+  return scopedNetwork.getStore() === mainnetNetwork;
+}
+
+/** The signer must also validate its dedicated mainnet credentials and on-chain authority. */
+export function mainnetAutopayEnabled() {
+  return isMainnetScope() && process.env.RUBRIC_MAINNET_AUTOPAY === "enabled";
 }
 
 function hasV24Configuration(net: CircuitNetwork): boolean {
@@ -81,18 +102,19 @@ export function inOnyxV25Archive<T>(read: () => Promise<T>) {
 
 /** Next's after() may invoke this callback outside the route's async context. */
 export function bindRealm<T>(handler: () => Promise<T>) {
-  const selected = Object.freeze({ ...network() });
+  const selected = scopedNetwork.getStore() ?? Object.freeze(configuredNetwork());
   return () => scopedNetwork.run(selected, handler);
 }
 
 export function receiptFloor() {
+  if (isMainnetScope()) return 2_340_170;
   const net = network();
   if (net.chainId === "onyx-1" && net.realm === onyxV25Realm) return onyxV25FirstBlock;
   return net.chainId === "onyx-1" && net.realm === onyxV24Realm ? onyxV24FirstBlock : undefined;
 }
 
-// All routes use one server key and provider allowance. Only those resources
-// share a lock and quota. Jobs, evidence, receipts and checkpoints keep their realm.
+// Onyx deployments share a signer and quota. Mainnet uses its own signer and quota.
+// Jobs, evidence, receipts and checkpoints always keep their realm.
 export function verifierResources(key: string) {
   if (key === "onyx-1:" + onyxV25Realm && supportsOnyxV25()) return "onyx-1:" + configuredNetwork().realm;
   return key === "onyx-1:" + onyxV24Realm && process.env.RUBRIC_REALM === legacyRealm

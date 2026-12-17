@@ -1,4 +1,6 @@
 import { chainHead, getSettings, network, realmStatus, scope } from "./chain";
+import { mainnetVerifierAddress } from "./gnokey";
+import { mainnetAutopayEnabled } from "./realm-context";
 import { indexBlocks } from "./receipts";
 import { acquireLease, checkpoint, dueSubmissions, heartbeat } from "./storage";
 import { backfillTasks } from "./task-index";
@@ -36,7 +38,9 @@ export function monitorSlots(workloads: MonitorWork[]): MonitorSlot[] {
 
 export async function runMonitor(work: MonitorWork = "both", slot?: MonitorSlot) {
   const judgeDeadlineMs = slot?.judgeDeadlineMs ?? judgeCutoff();
-  if (network().chainId === "gnoland-1") {
+  const mainnet = network().chainId === "gnoland-1";
+  const verifier = mainnet && mainnetAutopayEnabled() && work !== "index" ? mainnetVerifierAddress() : undefined;
+  if (mainnet && !verifier) {
     if (work === "verify") return { results: [], indexed: false, index: null };
     work = "index";
   }
@@ -51,7 +55,12 @@ export async function runMonitor(work: MonitorWork = "both", slot?: MonitorSlot)
     return { results: [], indexed: false, awaitingApproval: true };
   }
   if (state !== "active") throw new Error("Realm cannot be monitored.");
-  await getSettings();
+  const config = await getSettings();
+  // A verifier rotation must not consume pending jobs under a different authority.
+  if (mainnet && verifier && config.verifier !== verifier) {
+    if (work === "verify") return { results: [], indexed: false, index: null, deferred: true };
+    work = "index";
+  }
   const results = [];
   let deferred = false;
   if (work !== "index") {

@@ -1,17 +1,25 @@
+import { isDeepStrictEqual } from "node:util";
 import { makeRpc, rpcOrigins } from "./rpc";
 import { network } from "./realm-context";
+import { mainnetNetwork } from "../realm-paths";
+import { creator, enablement, height as uploadHeight } from "../mainnet-deployment.mjs";
+import { reserveMainnetAttempt } from "./mainnet-budget";
 import * as z from "zod";
 import {
   transactionHash,
   addressPattern,
+  hashPattern,
   gasWanted,
+  mainnetBountyCap,
   maxDeposit,
   configSchema,
   statsSchema,
   taskSchema,
+  type Task,
+  type CircuitNetwork,
 } from "../circuit";
 import type { Settlement } from "./storage";
-import { keyAddress, runKey, signingKey } from "./gnokey";
+import { keyAddress, mainnetVerifierAddress, runKey, signingKey, withMainnetSigningKey, type KeyNames } from "./gnokey";
 import { panelSchema, projectSchema, workflowSchema } from "../workflow";
 import { quorumPolicy, quorumProfileSchema, quorumSchema, quorumTranscriptSchema } from "../quorum";
 
@@ -48,7 +56,7 @@ async function checkedRPC() {
   return { ...net, rpc: (await chainHead()).rpc };
 }
 
-export async function query<T>(path: string, schema: z.ZodType<T>, input?: string): Promise<T> {
+async function queryText(path: string, input?: string) {
   const params = new URLSearchParams({
     path: JSON.stringify(path),
     ...(input === undefined ? {} : { data: "0x" + Buffer.from(input).toString("hex") }),
@@ -58,7 +66,11 @@ export async function query<T>(path: string, schema: z.ZodType<T>, input?: strin
   const data = envelope?.Data ?? envelope?.data;
   if (!envelope || envelope.error || envelope.Error || Number(envelope.code ?? 0) !== 0 || typeof data !== "string")
     throw new Error("The realm did not return query data.");
-  return schema.parse(JSON.parse(Buffer.from(data, "base64").toString("utf8")));
+  return Buffer.from(data, "base64").toString("utf8");
+}
+
+export async function query<T>(path: string, schema: z.ZodType<T>, input?: string): Promise<T> {
+  return schema.parse(JSON.parse(await queryText(path, input)));
 }
 
 const render = <T>(key: string, schema: z.ZodType<T>) =>
@@ -143,13 +155,82 @@ export const getStats = () => render("stats", statsSchema);
 export const isReviewer = (address: string) =>
   addressPattern.test(address) ? render(`reviewer/${address}`, z.boolean()) : Promise.resolve(false);
 
-export async function signSettlement(verifier: string, settlement: Settlement) {
-  if (network().chainId === "gnoland-1") throw new Error("Mainnet signer is disabled in this deployment.");
+const mainnetDepositLimit = 250_000;
+const mainnetPackage = z.object({
+  path: z.literal(mainnetNetwork.realm), creator: z.literal(creator),
+  height: z.coerce.number().int().refine(value => value === uploadHeight),
+  status: z.literal("live"), pending: z.literal(false).optional(), max_deposit: z.literal("10500000ugnot"),
+});
+const mainnetDecision = z.discriminatedUnion("method", [
+  z.strictObject({
+    method: z.literal("RecordHold"), hash: z.string().regex(hashPattern),
+    args: z.tuple([z.string(), z.string(), z.string()]),
+  }),
+  z.strictObject({
+    method: z.literal("RecordVerdict"), hash: z.string().regex(hashPattern),
+    args: z.tuple([z.string(), z.string(), z.string(), z.enum(["true", "false"]), z.string().regex(/^(?:[7-9][0-9]|100)$/)]),
+  }),
+]);
+
+async function signMainnet(verifier: string, input: Settlement, expected?: Task) {
+  if (network() !== mainnetNetwork || !verifier || mainnetVerifierAddress() !== verifier)
+    throw new Error("Mainnet signer is disabled in this deployment.");
+  // Parse copies before any asynchronous work so mutable arguments cannot be
+  // substituted between validation and execution.
+  const task = taskSchema.parse(expected);
+  const decision = mainnetDecision.parse(input);
+  if (task.status !== "SUBMITTED" || task.amount > mainnetBountyCap || !task.worker || task.worker === task.poster ||
+      task.worker === verifier || task.poster === verifier || !task.submissionHash ||
+      task.quorumThreshold || task.panelSize !== 0 || task.challenge !== false ||
+      task.participation !== undefined || task.revisionLimit !== undefined || task.teamShares ||
+      task.holdHash || task.signer || task.method || task.verdictHash || task.decidedAt || task.confidence ||
+      task.proposedHash || task.proposedSigner || task.proposedApproved || task.disputeHash || task.challenger || task.challengeUntil ||
+      decision.args[0] !== task.id || decision.args[1] !== task.submissionHash || decision.args[2] !== decision.hash)
+    throw new Error("Expected a matching standard mainnet submission and decision.");
+
+  return withMainnetSigningKey(verifier, async key => {
+    const [current, settings, funds, detail, head] = await Promise.all([
+      getTask(task.id), getSettings(), walletFunds(verifier),
+      queryText("vm/qrender", mainnetNetwork.realm + ":bounty/" + task.id), chainHead(),
+      query("vm/qpkgmeta_json", mainnetPackage, mainnetNetwork.realm),
+    ]);
+    // The deployed task JSON does not expose its parent project. The canonical
+    // bounty view does, so require its matching commitments and exclude projects.
+    if (!isDeepStrictEqual(current, task) || !detail.includes("# Bounty `" + task.id + "`") ||
+        !detail.includes("| Criteria commitment | `" + task.rubricHash + "` |") ||
+        !detail.includes("| Submission commitment | `" + task.submissionHash + "` |") ||
+        !detail.includes("| State | SUBMITTED |") || detail.includes("| Project |"))
+      throw new Error("Mainnet submission changed or belongs to a project.");
+    // A pause stops new deposits. Previously funded tasks still need a verdict.
+    if (network() !== mainnetNetwork || mainnetVerifierAddress() !== verifier || !key.password ||
+        head.rpc !== mainnetNetwork.rpc || head.height < enablement.height ||
+        Math.abs(Date.now() / 1000 - head.time) > 120 || settings.admin !== creator ||
+        settings.verifier !== verifier || settings.feeRecipient !== creator || settings.feeBps !== 200 ||
+        settings.maxBounty > mainnetBountyCap ||
+        settings.grace !== 604800 || settings.challengeWindow !== 86400 || settings.panelCommitSeconds !== 43200 ||
+        Math.max(Date.now() / 1000, head.time) >= task.deadline + settings.grace)
+      throw new Error("Mainnet authority, deployment or settlement window is unavailable.");
+    if (funds.fee > 20_000 || funds.balance < funds.fee + mainnetDepositLimit)
+      throw new Error("Mainnet settlement exceeds the verifier budget.");
+    await reserveMainnetAttempt(task.id);
+    return sendDecision(key, mainnetNetwork, decision, funds.fee, mainnetDepositLimit, key.password);
+  });
+}
+
+export async function signSettlement(verifier: string, settlement: Settlement, expectedTask?: Task) {
+  if (network().chainId === "gnoland-1") return signMainnet(verifier, settlement, expectedTask);
   const key = await signingKey();
   if (!key || (await keyAddress(key)) !== verifier) throw new Error("Verifier key differs from realm authority.");
   const net = await checkedRPC();
   const fee = await gasFee();
+  if (net.chainId !== "onyx-1" && net.chainId !== "dev") throw new Error("Invalid verifier network.");
   if (fee > 20_000) throw new Error("Gas exceeds verifier budget.");
+  return sendDecision(key, net, settlement, fee, maxDeposit, key.password ?? process.env.RUBRIC_GNOKEY_PASSWORD);
+}
+
+async function sendDecision(key: KeyNames, net: CircuitNetwork, settlement: Settlement, fee: number,
+  deposit: number, password?: string) {
+  if (!password) throw new Error("Missing verifier password.");
   const output = await runKey(
     key,
     [
@@ -171,11 +252,11 @@ export async function signSettlement(verifier: string, settlement: Settlement) {
       "-gas-fee",
       `${fee}ugnot`,
       "-max-deposit",
-      `${maxDeposit}ugnot`,
+      `${deposit}ugnot`,
       ...settlement.args.flatMap((value) => ["-args", value]),
       key.name,
     ],
-    (key.password ?? process.env.RUBRIC_GNOKEY_PASSWORD) + "\n",
+    password + "\n",
   );
   const hash = transactionHash(output.match(/^TX HASH:\s+(\S+)/m)?.[1]);
   if (!hash || !/^OK!$/m.test(output)) throw new Error("The settlement receipt could not be confirmed.");

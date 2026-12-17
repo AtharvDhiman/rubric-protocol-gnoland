@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET } from "@/app/api/circuit/monitor/route";
 import { onyxV24FirstBlock, onyxV24Realm } from "../onyx-v24";
-import { blockHeight, chainHead, getTask, realmStatus, rpcRead, scope, signSettlement } from "./chain";
+import { blockHeight, chainHead, getSettings, getTask, realmStatus, rpcRead, scope, signSettlement } from "./chain";
+import { mainnetNetwork } from "../realm-paths";
+import { inMainnet, isMainnetScope } from "./realm-context";
+import { mainnetVerifierAddress } from "./gnokey";
 import { runMonitor } from "./monitor";
 import { onyxRPC } from "./rpc";
 import { acquireLease, checkDatabase, dbRun, enqueue, jobStatus, monitorState } from "./storage";
@@ -16,10 +19,11 @@ vi.mock("./chain", async original => ({
 }));
 vi.mock("./verify", async original => ({ ...await original<typeof import("./verify")>(), verify: vi.fn() }));
 vi.mock("./task-index", () => ({ backfillTasks: vi.fn() }));
-vi.mock("./gnokey", () => ({ verifierConfigured: () => false }));
+vi.mock("./gnokey", () => ({ verifierConfigured: () => false, mainnetVerifierAddress: vi.fn() }));
 
 const legacy = onyxV24Realm.replace(/\/v24$/, "");
 const primary = "onyx-1:" + legacy, secondary = "onyx-1:" + onyxV24Realm;
+const production = mainnetNetwork.chainId + ":" + mainnetNetwork.realm;
 const secret = "local-monitor-integration-test";
 const id = "b".repeat(32);
 const head = onyxV24FirstBlock + 2;
@@ -43,11 +47,12 @@ beforeEach(async () => {
   vi.stubGlobal("fetch", vi.fn(() => { throw new Error("Unexpected external request"); }));
   vi.stubEnv("DATABASE_URL", "").stubEnv("POSTGRES_URL", "").stubEnv("RUBRIC_DB_PATH", ":memory:")
     .stubEnv("VERCEL", "0").stubEnv("CRON_SECRET", secret).stubEnv("RUBRIC_MONITOR_V24", undefined)
+    .stubEnv("RUBRIC_MONITOR_MAINNET", undefined).stubEnv("RUBRIC_MAINNET_AUTOPAY", undefined)
     .stubEnv("RUBRIC_CHAIN_ID", "onyx-1").stubEnv("RUBRIC_RPC", onyxRPC).stubEnv("RUBRIC_REALM", legacy)
     .stubEnv("RUBRIC_EXPLORER", "https://onyx.testnets.gno.land").stubEnv("RUBRIC_VERIFY_BATCH", "3")
     .stubEnv("RUBRIC_INDEX_BLOCKS", "20").stubEnv("RUBRIC_FIRST_BLOCK", String(onyxV24FirstBlock - 1));
   await checkDatabase();
-  await dbRun("DELETE FROM monitor WHERE scope IN (?,?)", primary, secondary);
+  await dbRun("DELETE FROM monitor WHERE scope IN (?,?,?)", primary, secondary, production);
   await enqueue(primary, id);
   await enqueue(secondary, id);
   vi.stubEnv("VERCEL", "1");
@@ -73,6 +78,63 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
+});
+
+describe("Isolated mainnet monitoring", () => {
+  const verifier = "g1" + "z".repeat(38);
+
+  it("ignores URL overrides and restricts an explicitly enabled index to mainnet receipts", async () => {
+    vi.stubEnv("RUBRIC_MONITOR_V24", "off");
+    expect(await (await request("?work=index&mainnet=both")).json()).not.toHaveProperty("mainnet");
+    vi.stubEnv("RUBRIC_MONITOR_MAINNET", "both");
+    expect(await (await request("?work=verify")).json()).not.toHaveProperty("mainnet");
+    vi.mocked(blockHeight).mockImplementation(async () => isMainnetScope() ? 2_340_170 : head);
+    vi.mocked(rpcRead).mockImplementation(async path => {
+      expect(scope()).toBe(production);
+      expect(path).toBe("blockchain?minHeight=2340170&maxHeight=2340170");
+      return { block_metas: [{ header: { height: "2340170", chain_id: "gnoland-1", num_txs: "0" } }] };
+    });
+    expect(await (await request("?work=index")).json()).toMatchObject({ mainnet: { index: { height: 2_340_170 } } });
+    expect(await monitorState(production)).toMatchObject({ height: 2_340_170, lastRun: null });
+    expect(mainnetVerifierAddress).not.toHaveBeenCalled();
+    expect(scope()).toBe(primary);
+  });
+
+  it("keeps mainnet jobs untouched when disabled, unconfigured or the authority has changed", async () => {
+    await enqueue(production, id);
+    expect(await inMainnet(() => runMonitor("verify"))).toMatchObject({ results: [] });
+    expect(mainnetVerifierAddress).not.toHaveBeenCalled();
+    vi.stubEnv("RUBRIC_MAINNET_AUTOPAY", "enabled");
+    expect(await inMainnet(() => runMonitor("verify"))).toMatchObject({ results: [] });
+    expect(getSettings).not.toHaveBeenCalled();
+    vi.mocked(mainnetVerifierAddress).mockReturnValue(verifier);
+    vi.mocked(getSettings).mockResolvedValue({
+      admin: "", feeRecipient: "", verifier: "g1" + "x".repeat(38), feeBps: 200, grace: 3600, paused: false, maxBounty: 100_000,
+    });
+    expect(await inMainnet(() => runMonitor("verify"))).toMatchObject({ results: [], deferred: true });
+    expect(verify).not.toHaveBeenCalled();
+    expect(await jobStatus(production, id)).toMatchObject({ status: "queued", tries: 0 });
+  });
+
+  it("recovers mainnet submissions only with an explicit opt-in and matching dedicated signer", async () => {
+    vi.stubEnv("RUBRIC_MAINNET_AUTOPAY", "enabled");
+    await enqueue(production, id);
+    vi.mocked(mainnetVerifierAddress).mockImplementation(() => {
+      expect(isMainnetScope()).toBe(true);
+      return verifier;
+    });
+    vi.mocked(getSettings).mockResolvedValue({
+      admin: "", feeRecipient: "", verifier, feeBps: 200, grace: 3600, paused: false, maxBounty: 100_000,
+    });
+    expect((await request("?work=verify", "wrong")).status).toBe(401);
+    expect(verify).not.toHaveBeenCalled();
+    expect(await (await request("?work=verify")).json()).toMatchObject({
+      results: [{ id, result: "Checked " + primary }], mainnet: { results: [{ id, result: "Checked " + production }] },
+    });
+    expect(scope()).toBe(primary);
+    vi.stubEnv("RUBRIC_MONITOR_MAINNET", "index");
+    expect(await (await request("?work=verify")).json()).not.toHaveProperty("mainnet");
+  });
 });
 
 describe("Authenticated Onyx recovery", () => {

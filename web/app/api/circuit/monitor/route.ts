@@ -1,7 +1,7 @@
 import { onyxV24Realm } from "@/lib/onyx-v24";
 import { scope } from "@/lib/server/chain";
 import { monitorSlots, runMonitor, type MonitorSlot, type MonitorWork } from "@/lib/server/monitor";
-import { inOnyxV24, inOnyxV25, supportsOnyxV25 } from "@/lib/server/realm-context";
+import { inMainnet, inOnyxV24, inOnyxV25, supportsOnyxV25 } from "@/lib/server/realm-context";
 import { heartbeat } from "@/lib/server/storage";
 import { authorized } from "@/lib/server/verify";
 
@@ -13,7 +13,7 @@ function reply(data: unknown, status = 200) {
   return Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
 }
 
-type Target = { realm: "primary" | "v24" | "v25"; work: MonitorWork };
+type Target = { realm: "primary" | "v24" | "v25" | "mainnet"; work: MonitorWork };
 
 function targets(mode: MonitorWork): Target[] {
   const full: Target[] = [{ realm: "primary", work: mode }];
@@ -27,6 +27,13 @@ function targets(mode: MonitorWork): Target[] {
     if (policy === "both" || (policy === "index" && mode === "index")) full.push({ realm, work: mode });
     else if (policy === "index" && mode === "both") indexOnly.push({ realm, work: "index" });
   }
+  // Mainnet never inherits the Onyx schedule. A separate opt-in may index
+  // receipts without processing any verification jobs.
+  const autopay = process.env.RUBRIC_MAINNET_AUTOPAY === "enabled";
+  const policy = process.env.RUBRIC_MONITOR_MAINNET ?? (autopay ? "both" : "off");
+  if (policy === "both" && autopay) full.push({ realm: "mainnet", work: mode });
+  else if ((policy === "index" || policy === "both") && mode !== "verify")
+    indexOnly.push({ realm: "mainnet", work: "index" });
   // Rotate only equally authorized workloads. Index-only realms can never take a verifier slot.
   const cadence = mode === "both" ? 86_400_000 : 3_600_000;
   const first = Math.floor(Date.now() / cadence) % full.length;
@@ -60,6 +67,7 @@ export async function GET(request: Request) {
   for (const [i, { realm, work }] of scheduled.entries()) {
     const perform = () => cycle(work, slots[i]);
     if (realm === "primary") results.primary = await perform();
+    else if (realm === "mainnet") results.mainnet = await inMainnet(perform);
     else {
       const run = realm === "v24" ? inOnyxV24 : inOnyxV25;
       results[realm] = await run<Outcome>(perform, () => ({ error: "Onyx monitoring unavailable." }));

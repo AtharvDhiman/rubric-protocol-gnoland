@@ -34,6 +34,10 @@ interface Database {
 }
 
 const schema = `
+    CREATE TABLE IF NOT EXISTS mainnet_signatures (
+      scope TEXT NOT NULL, task TEXT NOT NULL, slot INTEGER NOT NULL CHECK(slot BETWEEN 1 AND 3),
+      reserved_at INTEGER NOT NULL, PRIMARY KEY (scope, task), UNIQUE (scope, slot)
+    ) STRICT;
     CREATE TABLE IF NOT EXISTS evidence (
       scope TEXT NOT NULL, task TEXT NOT NULL, kind TEXT NOT NULL,
       hash TEXT NOT NULL, body TEXT NOT NULL,

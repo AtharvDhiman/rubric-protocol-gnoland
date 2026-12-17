@@ -1,12 +1,15 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { chmod, copyFile, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFile } from "node:child_process";
+import { mainnetAutopayEnabled, network } from "./realm-context";
+import { dedicatedMainnetAddress } from "../../scripts/deployment-config.mjs";
 
 export type KeyNames = { bin: string; home: string; name: string; wsl: boolean; password?: string };
 
 export function verifierKey(): KeyNames | null {
+  if (network().chainId === "gnoland-1") return null;
   const name = process.env.RUBRIC_VERIFIER_KEY;
   const home = process.env.RUBRIC_GNOKEY_HOME;
   if (!name || !home || !process.env.RUBRIC_GNOKEY_PASSWORD) return null;
@@ -15,6 +18,10 @@ export function verifierKey(): KeyNames | null {
 
 export function runKey(config: KeyNames, args: string[], secretInput?: string) {
   const { bin, wsl } = config;
+  const env: NodeJS.ProcessEnv = config.password
+    ? { NODE_ENV: process.env.NODE_ENV, GNOHOME: config.home } : { ...process.env };
+  delete env.RUBRIC_MAINNET_VERIFIER_MNEMONIC;
+  delete env.RUBRIC_VERIFIER_MNEMONIC;
   return new Promise<string>((resolve, reject) => {
     const child = execFile(
       wsl ? "wsl.exe" : bin,
@@ -25,7 +32,7 @@ export function runKey(config: KeyNames, args: string[], secretInput?: string) {
         maxBuffer: 256_000,
         // gnokey resolves its home before processing flags. Give hosted calls
         // a writable home without forwarding the web function's credentials.
-        env: config.password ? { NODE_ENV: process.env.NODE_ENV, GNOHOME: config.home } : undefined,
+        env,
       },
       (error, stdout, stderr) => {
         if (error) {
@@ -76,10 +83,12 @@ export async function keyAddress(config: KeyNames) {
 let imported: Promise<KeyNames> | undefined;
 
 export function verifierConfigured() {
+  if (network().chainId === "gnoland-1") return Boolean(mainnetVerifierAddress());
   return Boolean(verifierKey() || (process.env.VERCEL === "1" && process.env.RUBRIC_VERIFIER_MNEMONIC));
 }
 
 export async function signingKey() {
+  if (network().chainId === "gnoland-1") return null;
   const local = verifierKey();
   if (local) return local;
   const mnemonic = process.env.RUBRIC_VERIFIER_MNEMONIC?.trim();
@@ -91,10 +100,39 @@ export async function signingKey() {
   return imported;
 }
 
-async function importSigner(mnemonic: string) {
+export function mainnetVerifierAddress(): string | undefined {
+  return mainnetAutopayEnabled() ? dedicatedMainnetAddress(process.env) : undefined;
+}
+
+/** Mainnet has no local, legacy or Onyx fallback. Its keyring is per invocation. */
+export async function withMainnetSigningKey<T>(address: string, callback: (key: KeyNames) => Promise<T>) {
+  if (!address || address !== mainnetVerifierAddress()) throw new Error("Mainnet signer is disabled in this deployment.");
+  const key = await importSigner(process.env.RUBRIC_MAINNET_VERIFIER_MNEMONIC!.trim(), address);
+  try {
+    if (address !== mainnetVerifierAddress()) throw new Error("Mainnet signer configuration changed.");
+    return await callback(key);
+  } finally {
+    await rm(key.home, { recursive: true, force: true }).catch(() => undefined);
+  }
+}
+
+// Coalesce readiness probes without retaining the imported key. Settlement
+// always does its own fresh key import and address check.
+let readiness: { fingerprint: string; expires: number; result: Promise<boolean> } | undefined;
+export async function mainnetSignerMatches(address: string): Promise<boolean> {
+  if (!address || address !== mainnetVerifierAddress()) return false;
+  const fingerprint = createHash("sha256").update(address).update(process.env.RUBRIC_MAINNET_VERIFIER_MNEMONIC!).digest("hex");
+  if (!readiness || readiness.fingerprint !== fingerprint || Date.now() >= readiness.expires) {
+    readiness = { fingerprint, expires: Date.now() + 60_000,
+      result: withMainnetSigningKey(address, async () => true).catch(() => false) };
+  }
+  return readiness.result;
+}
+
+async function importSigner(mnemonic: string, mainnetAddress?: string) {
   const home = await mkdtemp(join(tmpdir(), "rubric-signer-"));
   const bin = join(home, "gnokey");
-  const name = "rubric-onyx-verifier";
+  const name = mainnetAddress ? "rubric-mainnet-verifier" : "rubric-onyx-verifier";
   const password = randomBytes(32).toString("hex");
   const key = { home, bin, name, password, wsl: false };
   try {
@@ -107,7 +145,8 @@ async function importSigner(mnemonic: string) {
       ["add", "-quiet", "-home", home, "-insecure-password-stdin", "-recover", "-nobackup", name],
       mnemonic + "\n" + password + "\n" + password + "\n",
     );
-    if (!(await keyAddress(key))) throw new Error("Could not load the verifier wallet.");
+    const address = await keyAddress(key);
+    if (!address || (mainnetAddress && address !== mainnetAddress)) throw new Error("Could not load the verifier wallet.");
     return key;
   } catch (error) {
     await rm(home, { recursive: true, force: true }).catch(() => undefined);

@@ -16,9 +16,9 @@ export function bountyQuote(input: string, maxBounty: number, feeBps: number) {
   };
 }
 
-export function walletQuote(funds: Funds | null, send: number) {
+export function walletQuote(funds: Funds | null, send: number, chainId?: string) {
   if (!funds) return null;
-  const minimum = requiredFunds(funds, send);
+  const minimum = requiredFunds(funds, send, chainId);
   return { minimum, shortfall: Math.max(0, minimum - funds.balance) };
 }
 

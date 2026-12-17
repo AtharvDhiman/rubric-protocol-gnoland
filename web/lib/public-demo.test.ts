@@ -19,7 +19,7 @@ describe("public entry routes", () => {
       payout: "/v24/proof/a42395a0b7c94dcd8500fcd9613397c6", proofRealm: "https://onyx.testnets." + onyxV24Realm });
     expect(navigationPrefix(links.payout, true)).toBe("/v24");
     expect(navigationPrefix("/demo", true)).toBe("/v25");
-    expect(navigationPrefix("/mainnet", true)).toBe("/v25");
+    expect(navigationPrefix("/mainnet", true)).toBe("/mainnet");
     expect(navigationPrefix("/", false)).toBe("");
     expect(scopedHref(links.prefix, "/proof")).toBe("/v25/proof?search=");
   });
@@ -51,7 +51,7 @@ describe("public entry routes", () => {
   });
 
   it("only changes unscoped entry links, leaving V1 and V24 links isolated", () => {
-    for (const path of ["/", "/demo", "/mainnet", "/v25/proof"]) {
+    for (const path of ["/", "/demo", "/v25/proof"]) {
       expect(navigationPrefix(path, true)).toBe("/v24");
       expect(navigationPrefix(path, false)).toBe("");
     }
@@ -61,6 +61,16 @@ describe("public entry routes", () => {
     for (const path of ["/v24/circuit", "/v24/proof", demoLinks(true).payout, "/v24/workflows"]) {
       expect(navigationPrefix(path, false)).toBe("/v24");
     }
+  });
+
+  it("keeps mainnet links within the live escrow and proof pages", () => {
+    for (const path of ["/mainnet", "/mainnet/circuit", "/mainnet/proof/abc"]) {
+      expect(navigationPrefix(path, false)).toBe("/mainnet");
+    }
+    expect(scopedHref("/mainnet", "/proof/abc")).toBe("/mainnet/proof/abc");
+    expect(scopedHref("/mainnet", "/circuit?id=abc")).toBe("/mainnet/circuit?id=abc");
+    expect(scopedHref("/mainnet", "/demo")).toBe("/demo");
+    expect(scopedHref("/mainnet", "/#roadmap")).toBe("/#roadmap");
   });
 
   it("pairs each live circuit and status endpoint with a paid AI certificate on that realm", () => {
