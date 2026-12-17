@@ -78,7 +78,7 @@ jobs:
           bash scripts/test-native-consumer.sh
           gno fmt -diff -imports=false realm examples/native-consumer > "$RUNNER_TEMP/format.diff"
           if test -s "$RUNNER_TEMP/format.diff"; then cat "$RUNNER_TEMP/format.diff"; exit 1; fi
-          node --test scripts/mainnet-preflight.test.mjs scripts/verify-mainnet.test.mjs
+          node --test scripts/mainnet-preflight.test.mjs scripts/verify-mainnet.test.mjs scripts/mainnet-readiness.test.mjs
       - name: Run signed local-validator workflows
         working-directory: .
         run: bash scripts/test-quorum-stack.sh

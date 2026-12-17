@@ -27,13 +27,20 @@ const tools = [
   { href: "/activity", label: "Activity" },
   { href: "/telemetry", label: "Telemetry" },
 ];
+const mainnetLinks = [
+  { href: "/mainnet", label: "Mainnet" },
+  { href: "#bounties", label: "Bounties" },
+  { href: "#receipts", label: "Receipts" },
+  { href: "#settings", label: "Contract" },
+  { href: "/demo", label: "Try demo" },
+];
 
 export function SiteHeader({ defaultV24 }: { defaultV24: boolean }) {
   const [open, setOpen] = useState(false);
   const path = usePathname();
   const prefix = navigationPrefix(path, defaultV24);
   const scoped = prefix && path.startsWith(prefix + "/");
-  const links = [
+  const links = path === "/mainnet" ? mainnetLinks : [
     ...(scoped ? [] : entryLinks),
     ...(scoped ? realmLinks : tools).map(link => ({ ...link, href: scopedHref(prefix, link.href) })),
   ];

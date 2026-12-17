@@ -150,7 +150,9 @@ Run `node scripts/test-realm-cutover.mjs` with `RUBRIC_BROWSER_URL` set to the d
 
 Use [the server environment template](web/.env.example). Hosting requires the exact HTTPS `RUBRIC_ORIGIN`, explicit network, trusted RPC, matching explorer and realm, first upload block and durable `DATABASE_URL` or `POSTGRES_URL`. A new SQLite file initializes automatically outside Vercel. PostgreSQL runs additive migrations on first connection under a transaction lock. Back up before deployment. A production build checks environment shape and blocks public secret variables. Only an Onyx instance may use a dedicated testnet verifier. Keep all admin keys out of hosting.
 
-For mainnet observation use a **separate read-only instance**, `gnoland-1`, `https://rpc.gno.land`, `https://gno.land` and the verified package path. Preserve the existing Onyx project configuration and links. For an authorized web release review the Git diff and deployment target, push the reviewed code to the existing Git-linked Vercel project's production branch `main` with root `web` and build command `npm run build`. Verify the deployed commit ID matches the reviewed revision. This review did not push, change production variables or deploy.
+The hosted `/mainnet` view uses a dedicated read-only endpoint pinned to `gnoland-1`, `https://rpc.gno.land` and the verified package path. Preserve the existing Onyx project configuration and links. For an authorized web release review the Git diff and deployment target, push the reviewed code to the existing Git-linked Vercel project's production branch `main` with root `web` and build command `npm run build`. Verify the deployed commit ID matches the reviewed revision.
+
+From `web`, set `RUBRIC_BROWSER_URL` to the deployed origin and run `node scripts/test-mainnet-view.mjs` with Chrome and Playwright Firefox installed. The test reads live data, simulates an unavailable response in the browser and checks recovery against the live endpoint. It blocks outgoing writes.
 
 ```bash
 curl -fsS --max-time 20 https://rubric-protocol-gnoland.vercel.app/api/circuit/health

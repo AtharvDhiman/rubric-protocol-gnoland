@@ -19,6 +19,7 @@ describe("public entry routes", () => {
       payout: "/v24/proof/a42395a0b7c94dcd8500fcd9613397c6", proofRealm: "https://onyx.testnets." + onyxV24Realm });
     expect(navigationPrefix(links.payout, true)).toBe("/v24");
     expect(navigationPrefix("/demo", true)).toBe("/v25");
+    expect(navigationPrefix("/mainnet", true)).toBe("/v25");
     expect(navigationPrefix("/", false)).toBe("");
     expect(scopedHref(links.prefix, "/proof")).toBe("/v25/proof?search=");
   });
@@ -50,7 +51,7 @@ describe("public entry routes", () => {
   });
 
   it("only changes unscoped entry links, leaving V1 and V24 links isolated", () => {
-    for (const path of ["/", "/demo", "/v25/proof"]) {
+    for (const path of ["/", "/demo", "/mainnet", "/v25/proof"]) {
       expect(navigationPrefix(path, true)).toBe("/v24");
       expect(navigationPrefix(path, false)).toBe("");
     }

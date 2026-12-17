@@ -2,6 +2,12 @@
 
 The active deployment uses Onyx. Public bounty reads require no wallet. Private activity and writes to a wallet profile require an authenticated web session. Evidence publishing checks commitments on-chain. A web session cannot authorize an escrow transfer.
 
+## Mainnet overview
+
+`GET /api/mainnet/overview` serves the [read-only dashboard](https://rubric-protocol-gnoland.vercel.app/mainnet). It accepts no parameters and uses the public `gnoland-1` RPC independently of the Onyx app, database and wallet. It verifies the deployment receipts and reads `config`, `stats` and up to 12 recent `tasks` at `observedHeight`. The pause flag is also available as `paused`. Monetary totals in `stats` are integers in ugnot. The activation storage deposit is a separate string including its denomination.
+
+Concurrent requests share verification and a successful result can be reused for ten seconds per server instance. HTTP 400 rejects parameters, 429 limits frequent refreshes and 503 signals missing, stale or inconsistent data. Treat a failed check as unavailable and discard previous balances.
+
 ## Mainnet deployment proof
 
 `GET /api/mainnet/deployment` checks the [pinned package upload](MAINNET_READINESS.md) against the official `gnoland-1` RPC. The endpoint accepts no parameters. It never connects a wallet or changes the active Onyx scope.

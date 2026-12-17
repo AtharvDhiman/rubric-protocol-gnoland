@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { ExternalLink, ShieldCheck } from "lucide-react";
 import { chain, height, realm, uploadHash, enablement } from "@/lib/mainnet-deployment.mjs";
 import { ProofValue } from "./ProofValue";
@@ -62,6 +63,7 @@ export function MainnetReceipt() {
       </div>
       <ProofValue label="Realm" copyLabel="Copy mainnet realm path" value={realm} />
       <div className={styles.controls}>
+        <Link href="/mainnet" className="button outline">Mainnet overview</Link>
         <button type="button" disabled={checking} onClick={() => void check()}>
           <ShieldCheck aria-hidden size={16} /> {checking ? "Checking…" : "Verify mainnet"}
         </button>

@@ -6,6 +6,8 @@ Rubric seals the acceptance criteria for a bounty and locks its GNOT in a Gno.la
 
 ## Gno.land mainnet
 
+[View mainnet activity](https://rubric-protocol-gnoland.vercel.app/mainnet) without connecting a wallet. The dashboard shows the confirmed block, pause state, bounty counts, escrow, payouts, refunds, fees and both deployment receipts. It refreshes every 45 seconds while visible. Select **Refresh** for a manual check.
+
 Mainnet deployment link: https://gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit
 
 Mainnet realm or package path: `gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit`

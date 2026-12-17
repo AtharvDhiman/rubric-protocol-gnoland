@@ -47,6 +47,9 @@ const checkBrowser = async (browserType, options, width) => {
     assert.equal(await page.locator('header.topbar a[href*="/proof"]').getAttribute("href"), prefix + "/proof" + (useV25 ? "?search=" : ""));
     assert.equal(await page.locator('footer.site-footer a[href$="/workflows"]').getAttribute("href"), prefix + "/workflows");
     const hero = page.locator(".hero");
+    if (useV24)
+      assert.equal(await hero.getByRole("link", { name: "View mainnet", exact: true }).getAttribute("href"), "/mainnet");
+    assert.equal(await page.locator('footer.site-footer a[href="/mainnet"]').count(), 1);
     assert.match(await hero.evaluate((el) => getComputedStyle(el).backgroundImage), /proof-circuit\.webp/);
     const garage = page.locator(".proof-feature-art img");
     await garage.scrollIntoViewIfNeeded();

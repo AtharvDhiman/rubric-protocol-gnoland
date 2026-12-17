@@ -55,19 +55,24 @@ export default async function Home() {
         <div className="wrap hero-inner">
           <div className="hero-copy">
             <div className="eyebrow hero-label">
-              <span className="signal" /> {v24 ? `Gno.land · ${links.label} testnet` : "Bounty escrow on Gno.land"}
+              <span className="signal" /> {v24 ? `Gno.land · Mainnet + ${links.label}` : "Bounty escrow on Gno.land"}
             </div>
             <h1 id="hero-title">
               <span>BUILT FOR</span> <em>PROOF.</em>
             </h1>
-            <p>AI-powered bounty escrow on Gno.land. Set the rules, verify the work and trace every payout.</p>
+            <p>AI-powered bounty escrow on Gno.land. {v24
+              ? `Inspect mainnet activity or browse test bounties on ${links.label}.`
+              : "Set the rules, verify the work and trace every payout."}</p>
             <div className="actions">
-              <Link className="button primary" href={links.circuit}>
+              {v24 && <Link className="button primary" href="/mainnet">
+                View mainnet <ArrowUpRight size={19} />
+              </Link>}
+              <Link className={v24 ? "button outline hero-secondary" : "button primary"} href={links.circuit}>
                 Browse bounties <ArrowRight size={19} />
               </Link>
-              <a className="button outline hero-secondary" href="#format">
+              {!v24 && <a className="button outline hero-secondary" href="#format">
                 Drive the circuit <ArrowDown size={17} />
-              </a>
+              </a>}
             </div>
           </div>
           <a href="#lights-out" className="start-link" aria-label="Lights out · Launch the Formula car">

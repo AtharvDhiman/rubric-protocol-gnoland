@@ -7,7 +7,7 @@ export const publicRepository = "https://github.com/AtharvDhiman/rubric-protocol
 
 /** A public entry can choose the current app. Every explicit bounty URL keeps its original realm. */
 export function navigationPrefix(path: string, defaultV24: boolean) {
-  if (path === "/" || path === "/demo" || path === "/v25/proof")
+  if (path === "/" || path === "/mainnet" || path === "/demo" || path === "/v25/proof")
     return defaultV24 ? (onyxRelease() === "v24" ? "/v24" : "/v25") : "";
   return realmPaths(path).prefix;
 }

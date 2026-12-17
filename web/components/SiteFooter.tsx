@@ -22,6 +22,7 @@ export function SiteFooter({ defaultV24 }: { defaultV24: boolean }) {
             <Image src="/proof-circuit-logo.png" alt="" width={35} height={35} /> RUBRIC
           </Link>
           <p>Proof Circuit · Gno.land escrow</p>
+          <Link href="/mainnet">Mainnet overview <ArrowUpRight size={15} aria-hidden /></Link>
           <a href={publicRepository}>GitHub repository <ArrowUpRight size={15} aria-hidden /></a>
         </div>
         {groups.map(({ title, links }) => (

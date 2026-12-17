@@ -2,6 +2,12 @@
 
 The [mainnet realm](https://gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit) uses the same deployer and unversioned path as the original Onyx package. The [hosted application](https://rubric-protocol-gnoland.vercel.app/v25/circuit) continues to fund **Onyx V25** bounties only. The [runbook](DEPLOYMENT.md) explains how to check activation, roles and limits separately.
 
+## Live monitoring
+
+The [read-only mainnet view](https://rubric-protocol-gnoland.vercel.app/mainnet) displays escrow totals separately from the activation storage deposit. The [public overview API](API.md#mainnet-overview) reads directly from the pinned mainnet realm. Neither route signs transactions.
+
+With the web dependencies installed, run `node scripts/mainnet-readiness.mjs` from the repository root for a read-only inventory of public roles, limits, escrow and the verifier's gas reserve. Exit code 2 is expected with deposits paused or without a proposed roster. Exit code 1 indicates a failed check. The inventory does not authorize a launch or establish independent custody of operator keys.
+
 ## Verified mainnet deployment
 
 | Check | Observation |
