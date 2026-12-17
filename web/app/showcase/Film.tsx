@@ -10,24 +10,42 @@ const chapters = [
   [161, "Proof Explorer"], [182, "Roadmap"],
 ] as const;
 
-// The fullscreen promise can resolve while the OS is still resizing the video
-// surface. Two paints are only 14 ms on a 144 Hz desktop. Wait for a short
-// steady stretch, with a bound for low refresh rates or a slow connection.
+// The desktop compositor can still be switching surfaces after fullscreen
+// resolves. Let it settle on the poster before frame zero, just as when
+// entering fullscreen and then pressing Play. A manual action always wins.
 function settleFullscreen(player: HTMLVideoElement) {
-  return new Promise<void>(resolve => {
+  const cold = player.currentTime === 0 && !player.ended && matchMedia("(pointer: fine)").matches;
+  const wait = cold ? 3500 : 420;
+  return new Promise<boolean>(resolve => {
     const start = performance.now();
-    let last = start, steady = 0;
+    const controller = new AbortController();
+    const options = { signal: controller.signal };
+    let last = start, steady = 0, frame = 0;
+    const finish = (play: boolean) => {
+      controller.abort();
+      cancelAnimationFrame(frame);
+      resolve(play);
+    };
+    const cancel = () => finish(false);
+    const check = () => {
+      if (document.fullscreenElement !== player || document.hidden) cancel();
+    };
     function tick(now: number) {
       steady = now > last && now - last < 24 ? steady + 1 : 0;
       last = now;
-      if (document.fullscreenElement !== player || document.hidden || !player.paused ||
-          now - start >= 1200 || (now - start >= 420 && steady >= 7 && player.readyState >= 3)) {
-        resolve();
+      if (now - start >= wait + 800 || (now - start >= wait && steady >= 7 && player.readyState >= 3)) {
+        finish(true);
       } else {
-        requestAnimationFrame(tick);
+        frame = requestAnimationFrame(tick);
       }
     }
-    requestAnimationFrame(tick);
+    document.addEventListener("fullscreenchange", check, options);
+    document.addEventListener("visibilitychange", check, options);
+    player.addEventListener("play", cancel, options);
+    player.addEventListener("seeking", cancel, options);
+    player.addEventListener("error", cancel, options);
+    frame = requestAnimationFrame(tick);
+    check();
   });
 }
 
@@ -138,13 +156,13 @@ export function Film({ src }: { src: string }) {
     try {
       // Use the same native surface and controls as the browser's own button.
       await player.requestFullscreen();
-      if (player.paused) await settleFullscreen(player);
+      player.focus({ preventScroll: true });
+      if (player.paused && !(await settleFullscreen(player))) return;
       if (document.fullscreenElement !== player || document.hidden || video.current !== player) return;
     } catch {
       // Embedded browsers can deny fullscreen. Keep inline playback available.
       setCanExpand(false);
     }
-    player.focus({ preventScroll: true });
     if (player.paused) await player.play().catch(() => player.focus());
   }
 
@@ -204,7 +222,7 @@ export function Film({ src }: { src: string }) {
     <details className={styles.stats} ref={panel} onToggle={snapshot}>
       <summary>Playback stats</summary>
       <div>{stats}</div>
-      <small>Native video totals since page load. Drop times are approximate. Updated on opening, pause and finish.</small>
+      <small>Native frame totals include startup. Drop times are approximate. Updated on opening, pause and finish.</small>
     </details>
     {error && <p role="alert">Playback unavailable. <a href="/showcase/transcript.txt">Read the transcript</a> or download the MP4 below.</p>}
   </>;

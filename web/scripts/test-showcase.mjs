@@ -90,6 +90,20 @@ try {
   assert.ok(after[0] > counters[0] && after[1] >= counters[1]);
   assert.equal(after[2], 1);
   assert.ok((await details.textContent()).includes(`${after[0]} total frames · ${after[1]} dropped`));
+  // On a cold desktop start the native fullscreen poster paints first. There
+  // must be no second click, change of speed, hidden seek or replacement video.
+  await player.evaluate(v => new Promise(resolve => {
+    v.addEventListener("seeked", () => resolve(true), { once: true });
+    v.currentTime = 0;
+  }));
+  await fullscreen.click();
+  await page.waitForFunction(() => document.fullscreenElement === document.querySelector("video"));
+  assert.ok(await player.evaluate(v => v.paused && v.currentTime === 0 && v.controls));
+  await page.waitForFunction(() => document.querySelector("video").currentTime > 0.2, null, { timeout: 12000 });
+  assert.ok(await player.evaluate(v => v.playbackRate === 1 && v.played.start(0) === 0 &&
+    document.fullscreenElement === v && v.getVideoPlaybackQuality().totalVideoFrames > 0));
+  await player.evaluate(v => v.pause());
+  await page.evaluate(() => document.exitFullscreen());
   assert.equal(await page.getByRole("navigation", { name: "Proofs in this film" }).getByRole("link").count(), 4);
   for (const width of [1366, 390]) {
     await page.setViewportSize({ width, height: 850 });
