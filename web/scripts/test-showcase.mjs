@@ -49,6 +49,28 @@ try {
   assert.match(summary, /1920 × 1080 · 1×/);
   assert.match(summary, /Seeks 1/);
   await page.getByText("Playback stats", { exact: true }).click();
+  // A fullscreen seek should leave the hidden chapter list alone until exit.
+  await player.evaluate(video => video.requestFullscreen());
+  await page.waitForFunction(() => document.fullscreenElement === document.querySelector("video"));
+  await player.evaluate(video => new Promise(resolve => {
+    video.addEventListener("seeked", () => resolve(true), { once: true });
+    video.currentTime = 183;
+  }));
+  assert.equal(await jump.getAttribute("aria-current"), "true");
+  await page.evaluate(() => document.exitFullscreen());
+  await page.waitForFunction(() => document.querySelector('button[aria-current="true"]')?.textContent.includes("Roadmap"));
+  await page.getByText("Playback stats", { exact: true }).click();
+  await details.getByText(/Seeks 2/).waitFor();
+  await page.getByText("Playback stats", { exact: true }).click();
+  await page.getByRole("button", { name: "Play fullscreen" }).click();
+  await page.waitForFunction(() => {
+    const video = document.querySelector("video");
+    return document.fullscreenElement === video.parentElement && video.currentTime > 183 && !video.paused;
+  });
+  await player.evaluate(video => video.pause());
+  await page.getByRole("button", { name: "Exit fullscreen" }).click();
+  await page.waitForFunction(() => !document.fullscreenElement);
+  assert.equal(await player.evaluate(video => video.controlsList.contains("nofullscreen")), false);
   assert.equal(await page.getByRole("navigation", { name: "Proofs in this film" }).getByRole("link").count(), 4);
   for (const width of [1366, 390]) {
     await page.setViewportSize({ width, height: 850 });
@@ -56,7 +78,7 @@ try {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
   }
   assert.deepEqual(errors, []);
-  console.log("PASS Chrome, first-click seek, both timed text tracks, four proofs, mobile and desktop");
+  console.log("PASS Chrome, one-click fullscreen entry and exit, native fullscreen seek, chapter sync, frame counters, both timed text tracks, four proofs, mobile and desktop");
 } finally {
   await browser.close();
   local?.close();

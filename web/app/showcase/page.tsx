@@ -3,6 +3,8 @@ import { ArrowUpRight } from "lucide-react";
 import { Film } from "./Film";
 import styles from "./showcase.module.css";
 
+const filmUrl = "/showcase/proof-circuit.mp4?v=58fb0efd";
+
 export const metadata = {
   title: "Proof Circuit in action / Rubric Protocol",
   description: "Watch a GNOT bounty move from a signed brief to a verified payout on Gno.land.",
@@ -20,8 +22,7 @@ export default function Showcase() {
     <div className="wrap">
       <div className="eyebrow">Rubric Protocol / Race replay</div>
       <h1>Proof Circuit <em>in action</em></h1>
-      <p>Follow a race engineer’s brief through escrow, evidence checks and payment. Then inspect a separate bounty paid on mainnet.</p>
-      <Film />
+      <Film src={filmUrl} />
       <h2>Check the receipts</h2>
       <nav aria-label="Proofs in this film" className={styles.proofs}>
         {proofs.map(([name, label, path]) => <Link href={path} key={path} prefetch={false}>
@@ -35,7 +36,7 @@ export default function Showcase() {
         <Link className="button primary" href="/demo" prefetch={false}>Try the guided demo</Link>
         <a href="/showcase/transcript.txt">Transcript</a>
         <a href="/showcase/credits.txt">Sources and credits</a>
-        <a href="/showcase/proof-circuit.mp4?v=a679b5e8" download>Download MP4 · 42 MB</a>
+        <a href={filmUrl} download>Download MP4 · 41 MB</a>
       </div>
     </div>
   </article>;

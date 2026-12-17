@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Maximize, Minimize } from "lucide-react";
 import styles from "./showcase.module.css";
 
 const chapters = [
@@ -9,8 +10,9 @@ const chapters = [
   [161, "Proof Explorer"], [182, "Roadmap"],
 ] as const;
 
-export function Film() {
+export function Film({ src }: { src: string }) {
   const video = useRef<HTMLVideoElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
   const chapter = useRef(0);
   const panel = useRef<HTMLDetailsElement>(null);
   const runs = useRef({ started: false, waits: 0, stalls: 0, seeks: 0, hidden: 0, pauses: 0 });
@@ -18,8 +20,10 @@ export function Film() {
   const [active, setActive] = useState(0);
   const [error, setError] = useState(false);
   const [ready, setReady] = useState(false);
+  const [canExpand, setCanExpand] = useState(false);
   const attach = useCallback((element: HTMLVideoElement | null) => {
     video.current = element;
+    if (element) setCanExpand(document.fullscreenEnabled);
     // Metadata may have arrived before React attached the event handlers.
     if (element && element.readyState >= 1) setReady(true);
   }, []);
@@ -34,12 +38,53 @@ export function Film() {
         (!connection?.effectiveType || connection.effectiveType === "4g")) {
       player.preload = "auto";
     }
-    function visibility() {
-      if (document.hidden && player && !player.paused) runs.current.hidden++;
-    }
+    const syncChapter = () => {
+      const next = chapters.findLastIndex(([at]) => player.currentTime >= at);
+      if (next !== chapter.current) {
+        chapter.current = next;
+        setActive(next);
+      }
+    };
+    // Both entry points hide the chapter list. Catch up once on exit, even after seeks.
+    const displayChanged = () => {
+      player.removeEventListener("timeupdate", syncChapter);
+      const expanded = !!stage.current && document.fullscreenElement === stage.current;
+      if (expanded) player.setAttribute("controlslist", "nofullscreen");
+      else player.removeAttribute("controlslist");
+      if (expanded || document.fullscreenElement === player || document.hidden) return;
+      player.addEventListener("timeupdate", syncChapter);
+      syncChapter();
+    };
+    const visibility = () => {
+      if (document.hidden && !player.paused) runs.current.hidden++;
+      displayChanged();
+    };
+    displayChanged();
+    document.addEventListener("fullscreenchange", displayChanged);
     document.addEventListener("visibilitychange", visibility);
-    return () => document.removeEventListener("visibilitychange", visibility);
+    return () => {
+      player.removeEventListener("timeupdate", syncChapter);
+      document.removeEventListener("fullscreenchange", displayChanged);
+      document.removeEventListener("visibilitychange", visibility);
+    };
   }, []);
+
+  async function playFullscreen() {
+    const screen = stage.current;
+    const player = video.current;
+    if (!screen || !player) return;
+    try {
+      await screen.requestFullscreen();
+      // Let the fullscreen layout paint before starting the media clock.
+      await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      if (document.fullscreenElement !== screen) return;
+    } catch {
+      // Embedded browsers can deny fullscreen. Keep inline playback available.
+      setCanExpand(false);
+    }
+    player.focus({ preventScroll: true });
+    if (player.paused) await player.play().catch(() => player.focus());
+  }
 
   // Read the browser's cumulative counters on demand. No polling, frame callbacks
   // or network reporting while the film is playing.
@@ -55,30 +100,33 @@ export function Film() {
     ].join("\n"));
   }
   return <>
+    <div className={styles.intro}>
+      <p>Follow a race engineer’s brief through escrow, evidence checks and payment. Then inspect a separate bounty paid on mainnet.</p>
+      {canExpand && <button className="button primary" disabled={!ready || error} onClick={playFullscreen}>
+        <Maximize aria-hidden size={16} /> Play fullscreen
+      </button>}
+    </div>
     <div className={styles.player}>
-      <video ref={attach} controls playsInline preload="metadata" poster="/showcase/cover.webp"
-        onLoadedMetadata={() => setReady(true)}
-        onPlaying={() => { runs.current.started = true; }}
-        onWaiting={() => { if (runs.current.started) runs.current.waits++; }}
-        onStalled={() => { if (runs.current.started) runs.current.stalls++; }}
-        onSeeking={() => { runs.current.seeks++; }}
-        onPause={e => {
-          if (!e.currentTarget.ended) runs.current.pauses++;
-          snapshot();
-        }}
-        onEnded={snapshot}
-        aria-label="Rubric Protocol project walkthrough" src="/showcase/proof-circuit.mp4?v=a679b5e8"
-        onTimeUpdate={e => {
-          const time = e.currentTarget.currentTime;
-          const next = chapters.findLastIndex(([at]) => time >= at);
-          if (chapter.current !== next) {
-            chapter.current = next;
-            setActive(next);
-          }
-        }} onError={() => setError(true)}>
-        <track kind="captions" label="English" srcLang="en" src="/showcase/en.vtt" />
-        <track kind="subtitles" label="हिन्दी" srcLang="hi" src="/showcase/hi.vtt" />
-      </video>
+      <div ref={stage} className={styles.screen}>
+        <video ref={attach} controls playsInline preload="metadata" poster="/showcase/cover.webp"
+          onLoadedMetadata={() => setReady(true)}
+          onPlaying={() => { runs.current.started = true; }}
+          onWaiting={() => { if (runs.current.started) runs.current.waits++; }}
+          onStalled={() => { if (runs.current.started) runs.current.stalls++; }}
+          onSeeking={() => { runs.current.seeks++; }}
+          onPause={e => {
+            if (!e.currentTarget.ended) runs.current.pauses++;
+            snapshot();
+          }}
+          onEnded={snapshot}
+          aria-label="Rubric Protocol project walkthrough" src={src} onError={() => setError(true)}>
+          <track kind="captions" label="English" srcLang="en" src="/showcase/en.vtt" />
+          <track kind="subtitles" label="हिन्दी" srcLang="hi" src="/showcase/hi.vtt" />
+        </video>
+        <button type="button" className={styles.exit} aria-label="Exit fullscreen" onClick={() => void document.exitFullscreen()}>
+          <Minimize aria-hidden size={18} />
+        </button>
+      </div>
       <div className={styles.chapters} role="group" aria-label="Film chapters">
         <h2>Chapters <small>03:24</small></h2>
         {chapters.map(([at, title], i) =>
