@@ -1,6 +1,7 @@
 import { chainHead, getSettings, network, realmStatus, scope } from "./chain";
 import { mainnetVerifierAddress } from "./gnokey";
 import { mainnetAutopayEnabled } from "./realm-context";
+import { resumeMainnetJobs } from "./mainnet-budget";
 import { indexBlocks } from "./receipts";
 import { acquireLease, checkpoint, dueSubmissions, heartbeat } from "./storage";
 import { backfillTasks } from "./task-index";
@@ -68,6 +69,7 @@ export async function runMonitor(work: MonitorWork = "both", slot?: MonitorSlot)
     const until = slot?.verifyUntil ?? Date.now() + 40_000;
     if (jobs.remaining === 0 || Date.now() >= until) deferred = true;
     else {
+      if (mainnet) await resumeMainnetJobs();
       for (const { task } of await dueSubmissions(key, jobs.remaining)) {
         if (Date.now() >= until) {
           deferred = true;

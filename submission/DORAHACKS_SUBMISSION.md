@@ -10,27 +10,29 @@ Mainnet realm or package path: gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4q
 
 Rubric Protocol — Proof Circuit
 
-Rubric locks a bounty and commits its acceptance criteria before work begins. A contributor signs a record of the work. The verifier checks each criterion and can refer uncertain results to a reviewer. The Gno realm enforces settlement. Anyone can compare the original agreement with the evidence, ruling and payment in Proof Explorer.
+How do a client and a contributor agree on what counts as done before money changes hands? Rubric seals the acceptance criteria when the creator funds a GNOT bounty. The worker commits the evidence. A verifier checks each criterion, and a Gno.land realm enforces the payout or refund. Uncertain evidence can go to an independent reviewer.
 
-The Onyx deployer uploaded the mainnet package at block 2,331,374. It passed GPAS and went live at block 2,332,292. The realm is available for inspection on Gnoweb with new deposits paused. The hosted application and the demonstrated payout use Onyx V25 testnet GNOT.
+Watch the demo with English or Hindi subtitles
+https://rubric-protocol-gnoland.vercel.app/showcase
 
-Mainnet upload receipt
-https://rpc.gno.land/tx?hash=0x936D22128574E1DC6E95E8753E7F51FC8CD30B7BF8EFD946983ACC515ED8B6C9
+Real mainnet example
+https://rubric-protocol-gnoland.vercel.app/mainnet/proof/702d950439034efc8ab51faa09479b03
+Adena funded a 0.001 GNOT bounty. The worker submitted an explanation of wet-weather tires using gnokey. Gemini evaluated it and the verifier signed the approval. The realm paid 980 ugnot for the work and 20 ugnot in fees. This test used project accounts. The worker and fee recipient shared an address. Gas and storage were separate.
 
-Mainnet activation receipt
-https://rpc.gno.land/tx?hash=0x6782B31D6D974E563F959BF530B090F6A742B9E37F1BB897E78DC1D3F361378D
+Open Proof Explorer and select Verify proof to compare the commitments and transaction receipts against the chain. The AI assessment runs off chain. The realm checks authority, deadlines and escrow rules.
 
-Onyx V25 realm
+Onyx V25 testnet deployment
 https://onyx.testnets.gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit/v25
 
-Open the showcase bounty and choose Verify proof to compare the receipts with Onyx.
-https://rubric-protocol-gnoland.vercel.app/v25/proof/6d8f3be8458c463e87a318e2d11e3d96
+Onyx reviewer panel and settlement
+https://rubric-protocol-gnoland.vercel.app/v25/proof/b72bec1d95ccd352981d48041568cbb5
 
-Try the guided simulation without a wallet.
+Try the simulation without a wallet
 https://rubric-protocol-gnoland.vercel.app/demo
 
-Source and verification instructions
+Public code, verification instructions and credits
 https://github.com/AtharvDhiman/rubric-protocol-gnoland
+https://rubric-protocol-gnoland.vercel.app/showcase/credits.txt
 ```
 
 ## Suggested fields
@@ -44,8 +46,9 @@ https://github.com/AtharvDhiman/rubric-protocol-gnoland
 | Project type | dApp with a Gno escrow realm and AI-assisted verification |
 | Source | [GitHub](https://github.com/AtharvDhiman/rubric-protocol-gnoland) |
 | Application | [Proof Circuit](https://rubric-protocol-gnoland.vercel.app/) |
+| Project film | [English and Hindi captions](https://rubric-protocol-gnoland.vercel.app/showcase) |
 | Interactive demo | [Practice without a wallet](https://rubric-protocol-gnoland.vercel.app/demo) |
-| Mainnet deployment | [Gnoweb](https://gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit) · New deposits paused |
+| Mainnet deployment | [Gnoweb](https://gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit) · Standard escrow up to 0.1 GNOT |
 | Testnet deployment | [Onyx V25 Gnoweb](https://onyx.testnets.gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit/v25) |
 | Testnet proof | [Showcase bounty](https://rubric-protocol-gnoland.vercel.app/v25/proof/6d8f3be8458c463e87a318e2d11e3d96) |
 

@@ -42,6 +42,30 @@ afterEach(() => {
 describe("dedicated mainnet wallet", () => {
   const seal = [...args, String(Math.floor(Date.now() / 1000) + 3600), "100000"];
   const quote = { ...mainnetNetwork, viewer: wallet, fee: 22_000, balance: 1_122_000, funding: true };
+  it("binds a human decision to the fresh held submission and never sends coins", async () => {
+    const { adena, request } = setup();
+    const review = { id, submission: digest };
+    const verdict = [id, digest, "c".repeat(64), "false", "100"];
+    adena.GetAccount.mockResolvedValue(account(wallet, "gnoland-1"));
+    for (const changed of [[...verdict.slice(0, 4), "99"], [...verdict, ""], [id, digest, "bad", "true", "100"],
+      [id, digest, digest, "yes", "100"]])
+      await expect(callRealm(mainnetNetwork, wallet, "RecordVerdict", changed, 0, quote.fee)).rejects.toThrow();
+    expect(request).not.toHaveBeenCalled();
+    for (const mismatch of [undefined, { ...review, id: "b".repeat(32) }, { ...review, submission: "d".repeat(64) }]) {
+      request.mockResolvedValueOnce(Response.json({ ...quote, funding: false, review: mismatch }));
+      await expect(callRealm(mainnetNetwork, wallet, "RecordVerdict", verdict, 0, quote.fee)).rejects.toThrow(/reviewer/);
+    }
+    expect(adena.DoContract).not.toHaveBeenCalled();
+    request.mockResolvedValueOnce(Response.json({ ...quote, funding: false, review }));
+    await callRealm(mainnetNetwork, wallet, "RecordVerdict", verdict, 0, quote.fee);
+    expect(request).toHaveBeenLastCalledWith("/api/mainnet/circuit?funds=1&viewer=" + wallet +
+      "&method=RecordVerdict&id=" + id + "&submission=" + digest, expect.anything());
+    expect(adena.DoContract).toHaveBeenCalledWith({
+      messages: [{ type: "/vm.m_call", value: { caller: wallet, pkg_path: mainnetNetwork.realm, func: "RecordVerdict",
+        args: verdict, send: "", max_deposit: "500000ugnot" } }],
+      networkInfo: { chainId: "gnoland-1", rpcUrl: mainnetNetwork.rpc },
+    });
+  });
   it("matches the reviewed transaction and checks preflight again without falling back to Onyx", async () => {
     const { adena, request } = setup();
     adena.GetAccount.mockResolvedValue(account(wallet, "gnoland-1"));

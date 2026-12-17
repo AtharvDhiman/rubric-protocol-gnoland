@@ -64,6 +64,7 @@ export function MainnetReceipt() {
       <ProofValue label="Realm" copyLabel="Copy mainnet realm path" value={realm} />
       <div className={styles.controls}>
         <Link href="/mainnet" className="button outline">Mainnet overview</Link>
+        <Link href="/mainnet/proof/702d950439034efc8ab51faa09479b03" className="button outline">Mainnet payout proof</Link>
         <button type="button" disabled={checking} onClick={() => void check()}>
           <ShieldCheck aria-hidden size={16} /> {checking ? "Checking…" : "Verify mainnet"}
         </button>

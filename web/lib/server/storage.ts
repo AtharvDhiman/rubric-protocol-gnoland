@@ -33,11 +33,28 @@ interface Database {
   transaction<T>(fn: (tx: Pick<Database, "run" | "rows">) => Promise<T>): Promise<T>;
 }
 
-const schema = `
+const mainnetLedger = `
     CREATE TABLE IF NOT EXISTS mainnet_signatures (
-      scope TEXT NOT NULL, task TEXT NOT NULL, slot INTEGER NOT NULL CHECK(slot BETWEEN 1 AND 3),
+      scope TEXT NOT NULL, task TEXT NOT NULL, slot INTEGER NOT NULL
+        CONSTRAINT mainnet_signatures_slot_v2 CHECK(slot BETWEEN 1 AND 11),
       reserved_at INTEGER NOT NULL, PRIMARY KEY (scope, task), UNIQUE (scope, slot)
-    ) STRICT;
+    ) STRICT;`;
+
+// Run under the same migration lock as schema creation. A deploy, rotation or
+// rollback must never recreate the production ledger or free a used attempt.
+const extendPostgresLedger = `
+  DO $ledger$
+  BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='mainnet_signatures'::regclass
+      AND conname='mainnet_signatures_slot_v2') THEN
+      ALTER TABLE mainnet_signatures
+        DROP CONSTRAINT mainnet_signatures_slot_check,
+        ADD CONSTRAINT mainnet_signatures_slot_v2 CHECK(slot BETWEEN 1 AND 11);
+    END IF;
+  END
+  $ledger$;`;
+
+const schema = mainnetLedger + `
     CREATE TABLE IF NOT EXISTS evidence (
       scope TEXT NOT NULL, task TEXT NOT NULL, kind TEXT NOT NULL,
       hash TEXT NOT NULL, body TEXT NOT NULL,
@@ -255,7 +272,7 @@ async function connect(): Promise<Database> {
       types: { getTypeParser: (oid, format) => (oid === 20 ? Number : types.getTypeParser(oid, format)) },
     });
     pool.on("error", () => console.error("Evidence database connection closed."));
-    const migration = schema.replaceAll("INTEGER", "BIGINT").replaceAll(" STRICT", "") +
+    const migration = schema.replaceAll("INTEGER", "BIGINT").replaceAll(" STRICT", "") + extendPostgresLedger +
       " ALTER TABLE evidence_manifests ADD COLUMN IF NOT EXISTS owner_wallet TEXT;";
     try {
       await pool.query(`BEGIN; SELECT pg_advisory_xact_lock(6571361901); ${migration} COMMIT;`);
@@ -305,6 +322,12 @@ async function connect(): Promise<Database> {
   // Older private rows have no trustworthy owner. Never assign them to the first reader.
   db.exec("BEGIN IMMEDIATE");
   try {
+    if (db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='mainnet_signatures' AND sql NOT LIKE '%mainnet_signatures_slot_v2%'").get())
+      db.exec(`ALTER TABLE mainnet_signatures RENAME TO mainnet_signatures_v1;
+        ${mainnetLedger}
+        INSERT INTO mainnet_signatures (scope, task, slot, reserved_at)
+          SELECT scope, task, slot, reserved_at FROM mainnet_signatures_v1;
+        DROP TABLE mainnet_signatures_v1;`);
     if (!db.prepare("SELECT 1 FROM pragma_table_info('evidence_manifests') WHERE name='owner_wallet'").get())
       db.exec("ALTER TABLE evidence_manifests ADD COLUMN owner_wallet TEXT");
     db.exec("COMMIT");
@@ -628,8 +651,9 @@ export async function dueSubmissions(scope: string, limit: number) {
   const now = Date.now();
   const { dialect } = await database();
   const quorum = dialect === "postgres" ? "t.body::jsonb->>'quorumThreshold'" : "json_extract(t.body,'$.quorumThreshold')";
-  // Migrate evidence from pre-queue deployments, while preserving existing completed attempts.
-  await run(`INSERT INTO verification_jobs(scope,task,status,queued_at,due_at,updated_at)
+  // Mainnet launched with an explicit queue. Importing evidence alone would
+  // accidentally enroll projects and advanced workflows in automatic payouts.
+  if (!scope.startsWith("gnoland-1:")) await run(`INSERT INTO verification_jobs(scope,task,status,queued_at,due_at,updated_at)
     SELECT e.scope,e.task,'queued',?,COALESCE(a.retry_at,?),? FROM evidence e
     LEFT JOIN attempts a ON a.scope=e.scope AND a.task=e.task
     WHERE e.scope=? AND e.kind='submission' AND (a.retry_at IS NULL OR a.retry_at < 8640000000000000)
@@ -657,7 +681,7 @@ export async function claimJob(scope: string, task: string) {
       return run("UPDATE verification_jobs SET lease_until=? WHERE scope=? AND task=? AND lease_token=? AND lease_until>?",
         time + jobLease, scope, task, token, time);
     },
-    finish: (status: "completed" | "retry" | "dead", detail: string, dueAt = 0) => {
+    finish: (status: "completed" | "retry" | "dead" | "budget_wait", detail: string, dueAt = 0) => {
       const time = Date.now();
       return run(`UPDATE verification_jobs SET status=?,detail=?,due_at=?,updated_at=?,lease_token=NULL,lease_until=NULL
         WHERE scope=? AND task=? AND lease_token=? AND lease_until>?`, status, detail, dueAt, time, scope, task, token, time);

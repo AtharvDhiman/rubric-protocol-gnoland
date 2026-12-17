@@ -1,0 +1,65 @@
+00:00   The radio call
+Rain on the track. One lap to decide. What do you tell the driver?
+
+00:05   The creative brief
+For a freelance writer, that radio call is a job. But how do you agree on what counts as good work before anyone gets paid?
+
+00:14   Proof Circuit
+This is Rubric Protocol. Proof Circuit turns a brief into a set of checks, with the reward held in escrow on Gno.land.
+
+00:22   The escrow workflow
+The creator locks the funds. The worker submits evidence. A verifier checks each requirement. Approval releases payment. If evidence is missing, a reviewer can step in.
+
+00:34   Onyx demo with two Adena wallets
+Watch a real run on the Onyx testnet. We used two Adena wallets we control, one for each side of the job.
+
+00:42   Acceptance rules
+The creator asks for the exact words, car twenty five. And in just one sentence, tell the driver to pit for wet tires, and say why.
+
+00:51   Seal the reward
+In Adena, the creator checks the amount and signs. The contract locks a tenth of a test GNOT alongside a fingerprint of those rules.
+
+01:01   The actual submission
+CAR 25, pit this lap for wet tires because the rain has soaked the track.
+
+01:07   The worker signs
+That was the actual submission. The writer signs from the second wallet. The contract records a fingerprint of that sentence.
+
+01:15   Literal and semantic checks
+A literal check finds the car number. Gemini examines the meaning. The call gives the driver an action and a reason, all in one sentence.
+
+01:25   Onyx settlement
+Both checks pass. The verifier signs the verdict, and the contract splits the reward. Ninety eight percent goes to the writer.
+
+01:34   A missing screenshot
+What if a screenshot is missing? In this separate test, a reviewer checked the image supplied later, then approved the payout.
+
+01:42   A disputed decision
+For disputed work, a panel can vote privately, then reveal. In this Onyx run, one vote kept the funds locked. The second released them.
+
+01:52   Mainnet evidence
+Now switch to Gno.land mainnet. Here is a different job, settled with real tokens using project accounts.
+
+02:01   The mainnet deposit
+The creator signed in Adena to fund a thousand micro GNOT. The task was to explain why wet tires work in heavy rain.
+
+02:10   The worker explains grip
+The worker submitted with the command line wallet. The key detail? Grooves channel water away, so the rubber can stay in contact with the road.
+
+02:20   The automated verdict
+Gemini accepted the explanation. The verifier recorded its decision on chain. You can check the evidence and the transaction that actually moved the funds.
+
+02:31   Two transfers
+Nine hundred eighty units for the work, and twenty for the protocol. In this test, both transfers went to the same project wallet. Network costs were separate.
+
+02:41   Verify the proof
+Open Proof Explorer to trace every step. Match the three transaction hashes against the public ledger, or download the proof and check it yourself.
+
+02:51   Beyond a single bounty
+Creators can draft a rubric with AI. Contributors can build a track record with verified work, and developers can use the software kit to read proofs.
+
+03:02   Roadmap
+Our roadmap starts with a limited mainnet rollout. Next, we want more independent reviewers, and broader evidence checks before raising the limits.
+
+03:12   Open the mainnet receipt
+From a single line of team radio to a payment anyone can verify. This is Proof Circuit, by Rubric Protocol.

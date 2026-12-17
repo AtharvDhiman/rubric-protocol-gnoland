@@ -24,7 +24,8 @@ import { recordProviderTelemetry } from "./storage-ops";
 import { judgeCutoff } from "../judge-resilience";
 import { capture } from "./receipts";
 import { isMainnetScope, verifierResources } from "./realm-context";
-import { mainnetBudget } from "./mainnet-budget";
+import { budgetWaitNote, mainnetBudget, resumeMainnetJobs } from "./mainnet-budget";
+import { standardMainnetTask } from "./mainnet-review";
 import { dailyLimit, hashPattern, idPattern, legacyPanelCommitSeconds, matchesRubric, matchesSubmission, parseRubric, parseSubmission,
   type RealmConfig, type Task } from "../circuit";
 import { hashVerdictHex } from "../hash";
@@ -60,7 +61,8 @@ export async function verify(id: string, judgeDeadlineMs = judgeCutoff()) {
   const lease = await acquireLease(verifierResources(key));
   if (!lease) return "A verifier run is already in progress.";
   try {
-    const job = await claimJob(key, id);
+    const job = await claimJob(key, id) ??
+      (isMainnetScope() && await resumeMainnetJobs(id) ? await claimJob(key, id) : null);
     if (!job) return (await jobStatus(key, id))?.detail || "The verification job is waiting.";
     async function renew() {
       return (await Promise.all([lease!.renew(), job!.renew()])).every(Boolean);
@@ -69,7 +71,9 @@ export async function verify(id: string, judgeDeadlineMs = judgeCutoff()) {
     try {
       const result = await evaluate(id, key, renew, job.tries, judgeDeadlineMs);
       const attempt = await judgeAttempt(key, id);
-      if (attempt?.retry_at === 8_640_000_000_000_000) {
+      if (isMainnetScope() && result === budgetWaitNote) {
+        await job.finish("budget_wait", result);
+      } else if (attempt?.retry_at === 8_640_000_000_000_000) {
         await job.finish("completed", result);
       } else {
         const status = job.tries >= maxJobAttempts ? "dead" : "retry";
@@ -167,13 +171,18 @@ async function evaluate(id: string, key: string, renew: () => Promise<boolean>, 
       await clearAttempt(key, id);
       return "This bounty uses independent on-chain verifier votes.";
     }
+    if (isMainnetScope() && !await standardMainnetTask(task)) {
+      await clearAttempt(key, id);
+      return "This workflow requires an independent settlement outside automatic verification.";
+    }
     const config = await getSettings();
     const now = await chainTime();
     if (now >= task.deadline + config.grace) {
       await clearAttempt(key, id);
       return "The verifier window closed. The poster may reclaim escrow.";
     }
-    if (attempt && attempt.retry_at > Date.now()) return attempt.note;
+    if (attempt && attempt.retry_at > Date.now() && !(isMainnetScope() && attempt.note === budgetWaitNote))
+      return attempt.note;
     const [rubric, submission] = await Promise.all([
       readEvidence(key, id, "rubric", task.rubricHash).then(parseRubric),
       readEvidence(key, id, "submission", task.submissionHash).then(parseSubmission),
@@ -194,8 +203,8 @@ async function evaluate(id: string, key: string, renew: () => Promise<boolean>, 
       if (budget.attempted || !budget.remaining) {
         const note = budget.attempted
           ? "An attempt is recorded. Check the mainnet receipt before any manual action."
-          : "The mainnet verification budget has been used. Automatic settlement is unavailable.";
-        await saveAttempt(key, id, note, 8_640_000_000_000_000, saved ?? undefined);
+          : budgetWaitNote;
+        await saveAttempt(key, id, note, budget.attempted ? 8_640_000_000_000_000 : 0, saved ?? undefined);
         return note;
       }
     }

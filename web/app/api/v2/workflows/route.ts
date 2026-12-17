@@ -10,6 +10,9 @@ import { mutationError, throttle } from "@/lib/server/request-policy";
 import { readEvidence, saveEvidence } from "@/lib/server/storage";
 import { capture } from "@/lib/server/receipts";
 import { fundingError } from "@/lib/server/dashboard";
+import { isMainnetScope } from "@/lib/server/realm-context";
+import { mainnetWorkflowDetails } from "@/lib/server/mainnet-workflow";
+import { manualFundingError } from "@/lib/mainnet-workflow";
 import type { Workflow } from "@/lib/workflow";
 
 export const runtime = "nodejs";
@@ -43,7 +46,8 @@ export async function GET(request: Request) {
     if (!version) return reply({ version, network: net });
     if (project) {
       const [milestones, config, now] = await Promise.all([getMilestones(project), getSettings(), chainTime()]);
-      return milestones ? reply({ version, network: net, config, fundingError: await fundingError(config), now, project: milestones })
+      return milestones ? reply({ version, network: net, config,
+        fundingError: isMainnetScope() ? manualFundingError(config) : await fundingError(config), now, project: milestones })
         : reply({ error: "Project not found." }, 404);
     }
     const [workflow, task, config, now, reviewer, quorumCapability] = await Promise.all([
@@ -57,10 +61,14 @@ export async function GET(request: Request) {
       if (!ref) return reply({ error: "Evidence is not committed by this workflow." }, 404);
       return reply({ content: await readEvidence(scope(), id, ref.kind, hash) });
     }
-    const panel = task?.panelSize && id ? await getPanel(id) : null;
-    const quorum = task?.quorumThreshold && id ? await getVerifierQuorum(id) : null;
-    return reply({ version, network: net, workflow, task, config, fundingError: await fundingError(config),
-      now, reviewer, panel, quorum, quorumCapability });
+    const [panel, quorum, details, blocked] = await Promise.all([
+      task?.panelSize && id ? getPanel(id) : null,
+      task?.quorumThreshold && id ? getVerifierQuorum(id) : null,
+      isMainnetScope() && task ? mainnetWorkflowDetails(task) : undefined,
+      isMainnetScope() ? manualFundingError(config) : fundingError(config),
+    ]);
+    return reply({ version, network: net, workflow, task, config, fundingError: blocked,
+      now, reviewer, panel, quorum, quorumCapability, ...(isMainnetScope() && { viewer, details }) });
   } catch {
     return reply({ error: "The workflow could not be read from the configured realm." }, 503);
   }
@@ -75,7 +83,8 @@ export async function POST(request: Request) {
   const input = z.strictObject({ id: z.string().regex(idPattern), content: z.string().max(16000),
     tx: z.string().regex(hashPattern).optional() }).safeParse(body.value);
   if (!input.success) return reply({ error: "Invalid evidence request." }, 400);
-  if (network().chainId === "gnoland-1") return reply({ error: "This network is read-only." }, 403);
+  if (network().chainId === "gnoland-1" && !isMainnetScope())
+    return reply({ error: "Use the dedicated mainnet workflow route." }, 403);
   const { id } = input.data;
   const content = parseSubmission(input.data.content);
   if (!content) return reply({ error: "Provide evidence text." }, 400);

@@ -4,15 +4,15 @@ import { type Task } from "../circuit";
 import { hashRubricHex, hashSubmissionHex, hashVerdictHex, sha256Bytes, toHex, type Rubric } from "../hash";
 import { transfers, verifyBundle } from "../proof";
 import { buildReviewedVerdict } from "../review";
-import { chainHead, chainTime, getSettings, getTask, isReviewer, network, scope, signSettlement } from "./chain";
+import { chainHead, chainTime, getBountyView, getSettings, getTask, isReviewer, network, scope, signSettlement } from "./chain";
 import { keyAddress, mainnetSignerMatches, signingKey, verifierConfigured } from "./gnokey";
-import { mainnetBudget, reserveMainnetAttempt } from "./mainnet-budget";
+import { budgetWaitNote, mainnetBudget, reserveMainnetAttempt, resumeMainnetJobs } from "./mainnet-budget";
 import { inMainnet } from "./realm-context";
 import { chain, realm } from "../mainnet-deployment.mjs";
 import { chainProof } from "./proof";
 import { capture } from "./receipts";
 import { runVerification } from "./verification-policy";
-import { dbRun, indexAnalytics, jobStatus, judgeAttempt, readEvidence, saveAttempt, saveEvidence } from "./storage";
+import { dbRun, dueSubmissions, indexAnalytics, jobStatus, judgeAttempt, readEvidence, saveAttempt, saveEvidence } from "./storage";
 import { authorized, verify } from "./verify";
 
 const gemini = vi.hoisted(() => vi.fn());
@@ -22,7 +22,7 @@ vi.mock("@google/genai", () => ({
 
 vi.mock("./chain", () => ({
   scope: vi.fn(), chainTime: vi.fn(), getTask: vi.fn(), getSettings: vi.fn(), signSettlement: vi.fn(),
-  network: vi.fn(), chainHead: vi.fn(), isReviewer: vi.fn(),
+  network: vi.fn(), chainHead: vi.fn(), isReviewer: vi.fn(), getBountyView: vi.fn(),
 }));
 vi.mock("./gnokey", () => ({ signingKey: vi.fn(), keyAddress: vi.fn(), verifierConfigured: vi.fn(), mainnetSignerMatches: vi.fn() }));
 vi.mock("./receipts", () => ({ capture: vi.fn() }));
@@ -61,7 +61,8 @@ async function makeDue(id: string) {
 beforeEach(() => {
   vi.resetAllMocks();
   vi.stubEnv("DATABASE_URL", "").stubEnv("POSTGRES_URL", "").stubEnv("RUBRIC_DB_PATH", ":memory:")
-    .stubEnv("VERCEL", "").stubEnv("GEMINI_API_KEY", "").stubEnv("ANTHROPIC_API_KEY", "");
+    .stubEnv("VERCEL", "").stubEnv("GEMINI_API_KEY", "").stubEnv("ANTHROPIC_API_KEY", "")
+    .stubEnv("RUBRIC_MAINNET_ATTEMPT_LIMIT", undefined);
   vi.mocked(scope).mockReturnValue(key);
   vi.mocked(chainTime).mockResolvedValue(100);
   vi.mocked(getSettings).mockResolvedValue({
@@ -81,6 +82,8 @@ describe("Settlement queue with an in-memory database and isolated signer", () =
     vi.mocked(scope).mockReturnValue(main);
     vi.mocked(mainnetSignerMatches).mockResolvedValue(true);
     const task = await fixture();
+    vi.mocked(getBountyView).mockResolvedValue("# Bounty `" + task.id + "`\n| State | SUBMITTED |\n" +
+      "| Criteria commitment | `" + task.rubricHash + "` |\n| Submission commitment | `" + task.submissionHash + "` |");
     await saveEvidence(main, task.id, "rubric", task.rubricHash, exact);
     await saveEvidence(main, task.id, "submission", task.submissionHash, "RELEASE");
     vi.mocked(signSettlement).mockImplementation(async (_, pending) => {
@@ -92,6 +95,53 @@ describe("Settlement queue with an in-memory database and isolated signer", () =
       expect(signSettlement).toHaveBeenCalledWith(verifier, expect.objectContaining({method:"RecordVerdict"}), task);
       expect(signingKey).not.toHaveBeenCalled();
       expect(await mainnetBudget(task.id)).toEqual({ attempted: true, remaining: 2 });
+      await verify(task.id);
+      expect(signSettlement).toHaveBeenCalledTimes(1);
+    });
+  });
+  it.each(["fresh", "legacy", "signed", "pending"])("resumes only unsigned budget waits after an increase (%s)", async kind => {
+    const main = chain + ":" + realm;
+    vi.stubEnv("RUBRIC_MAINNET_AUTOPAY", "enabled").stubEnv("RUBRIC_MAINNET_ATTEMPT_LIMIT", "0");
+    vi.mocked(scope).mockReturnValue(main);
+    vi.mocked(mainnetSignerMatches).mockResolvedValue(true);
+    const task = await fixture();
+    vi.mocked(getBountyView).mockResolvedValue("# Bounty `" + task.id + "`\n| State | SUBMITTED |\n" +
+      "| Criteria commitment | `" + task.rubricHash + "` |\n| Submission commitment | `" + task.submissionHash + "` |");
+    await saveEvidence(main, task.id, "rubric", task.rubricHash, exact);
+    await saveEvidence(main, task.id, "submission", task.submissionHash, "RELEASE");
+    vi.mocked(signSettlement).mockImplementation(async (_, pending) => {
+      await reserveMainnetAttempt(pending.args[0]);
+      throw new Error("Unknown outcome");
+    });
+    await inMainnet(async () => {
+      expect(await verify(task.id)).toBe(budgetWaitNote);
+      expect(await jobStatus(main, task.id)).toMatchObject({ status: "budget_wait", tries: 1 });
+      expect(await resumeMainnetJobs()).toBe(0);
+      expect(await verify(task.id)).toBe(budgetWaitNote);
+      expect(signSettlement).not.toHaveBeenCalled();
+      if (kind !== "fresh") {
+        await dbRun("UPDATE verification_jobs SET status='completed' WHERE scope=? AND task=?", main, task.id);
+        const pending = { tx, hash: tx, method: "RecordHold" as const, args: [task.id, task.submissionHash, tx] };
+        await saveAttempt(main, task.id, budgetWaitNote, 8_640_000_000_000_000, kind === "pending" ? pending : undefined);
+      }
+      vi.stubEnv("RUBRIC_MAINNET_ATTEMPT_LIMIT", "11");
+      if (kind === "signed") await reserveMainnetAttempt(task.id);
+      vi.stubEnv("RUBRIC_MAINNET_AUTOPAY", "disabled");
+      expect(await resumeMainnetJobs()).toBe(0);
+      vi.stubEnv("RUBRIC_MAINNET_AUTOPAY", "enabled");
+      if (kind === "signed" || kind === "pending") {
+        expect(await resumeMainnetJobs(task.id)).toBe(0);
+        await verify(task.id);
+        expect(signSettlement).not.toHaveBeenCalled();
+        return;
+      }
+      if (kind === "legacy") {
+        expect(await resumeMainnetJobs()).toBe(1);
+        expect(await dueSubmissions(main, 10)).toContainEqual({ task: task.id });
+      }
+      expect(await verify(task.id)).toContain("No automatic rebroadcast");
+      expect(await jobStatus(main, task.id)).toMatchObject({ status: "completed", tries: 2 });
+      expect(await resumeMainnetJobs(task.id)).toBe(0);
       await verify(task.id);
       expect(signSettlement).toHaveBeenCalledTimes(1);
     });

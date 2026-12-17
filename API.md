@@ -1,6 +1,6 @@
 # Public API and SDK
 
-The active deployment uses Onyx. Public bounty reads require no wallet. Private activity and writes to a wallet profile require an authenticated web session. Evidence publishing checks commitments on-chain. A web session cannot authorize an escrow transfer.
+The hosted app has separate mainnet and Onyx routes. Public bounty reads require no wallet. Private activity and writes to a wallet profile require an authenticated web session. Evidence publishing checks commitments on-chain. A web session cannot authorize an escrow transfer.
 
 ## Mainnet overview
 
@@ -14,6 +14,38 @@ Concurrent requests share verification and a successful result can be reused for
 
 The response includes `chain`, `realm`, `observedHeight`, `upload`, `activation`, `callable` and `paused`. While activation is `pending` or `rejected`, `callable` is false and `paused` is null. A `live` response adds `enablement` with the activation transaction hash, block height, index, time, verification flag, storage bytes and deposit in ugnot. The endpoint checks the storage event against both the transaction receipt and block results. Only a callable realm with a valid configuration returns a boolean pause state. HTTP 400 rejects parameters, 429 limits repeated requests and 503 means verification was inconclusive. The CLI uses the same checks.
 
+## Mainnet escrow and review
+
+The dedicated `/api/mainnet` routes pin chain `gnoland-1`, RPC `https://rpc.gno.land` and realm `gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4qda/proofcircuit`. The original Onyx package shares this path. Always bind proof and evidence lookups to the chain as well. IDs are 32 lowercase hexadecimal characters. Commitments and transaction hashes in JSON are 64 lowercase hexadecimal characters. Amounts use integer ugnot.
+
+The [standard AI payout](https://rubric-protocol-gnoland.vercel.app/mainnet/proof/702d950439034efc8ab51faa09479b03) has live mainnet receipts. The [operator walkthrough](docs/mainnet-workflows.md) describes the separately tested manual reviewer and workflow interfaces, including role requirements and current limits. These interfaces do not establish a live payment history for advanced workflows.
+
+| Request | Result |
+| --- | --- |
+| `GET /api/mainnet/circuit/health` | Database and realm status, standard funding restrictions, signer checks and shared budget. Compare `mainnet.attemptsLeft` with `mainnet.fundedAttempts`. Neither reserves a signature. |
+| `GET /api/mainnet/circuit?id=<id>&viewer=<wallet>` | Chain state, indexed receipts, evidence, wallet context and reviewer status. A viewer address only selects public data. |
+| `GET /api/mainnet/circuit?view=review&viewer=<wallet>` | Review queue. Open each bounty to check eligibility against the current submission, hold signer and deadline. |
+| `GET /api/mainnet/circuit?funds=1&viewer=<wallet>&method=RecordVerdict&id=<id>&submission=<hash>` | Standard review preflight. Returns the reviewed ID and submission under `review`, wallet balance and gas estimate. Use `funding=1` only for new standard funding. |
+| `POST /api/mainnet/circuit` | Accepts `rubric`, `submission`, `hold`, `review`, `challenge`, `receipt` and `recover`. Evidence must match chain commitments. Publishing a qualifying standard submission can queue verification. Manual workflow submissions do not invoke automatic settlement. |
+| `GET /api/mainnet/proof?id=<id>` | Proof bundle for the selected bounty. Add `&verify=1` for the chain reference. |
+
+For a human decision, first sign `RecordVerdict` in Adena. Publish a same-origin JSON body with `action` set to `review`, the bounty `id`, reviewer `address`, transaction hash `tx` and `value` containing a public `summary` and a `clauses` array. Each entry contains a zero-based `index`, boolean `passed` and public `reason`. The server rebuilds the verdict hash, checks the signer and terminal outcome, and verifies the supplied receipt against the expected transfers. Only passing every clause authorizes payout. A publication retry reuses the original signature's transaction hash.
+
+## Mainnet workflow APIs
+
+| Request | Result |
+| --- | --- |
+| `GET /api/mainnet/workflows?viewer=<wallet>` | Workflow and quorum capabilities, reviewer grant, terms, chain time and manual funding restrictions. A grant alone cannot establish independence. |
+| `GET /api/mainnet/workflows?id=<id>&viewer=<wallet>` | Task, participation, revisions, panel, quorum and commitment-checked details. For milestones, `details.projectId` identifies the parent and `details.unlocked` reflects sequential release. |
+| `GET /api/mainnet/workflows?project=<id>` | Project amount, release order and milestone tasks. Supply either `id` or `project`. |
+| `GET /api/mainnet/workflows?id=<id>&evidence=<hash>` | Text for a committed proposal or revision reference. A matching reference can still have unpublished text. |
+| `POST /api/mainnet/workflows` | Publish matching workflow text using `id`, `content` and optional `tx`. |
+| `POST /api/mainnet/workflows/funding` | Read-only preflight for `SealWorkflow`, `SealProject` or `SealWithQuorum`. Requires `caller`, `reviewer`, `method`, ordered string `args` and integer `amount`. Returns the checked call, mainnet identity, terms, chain time, reviewer status and funds. No signature or transfer occurs. |
+| `GET /api/mainnet/quorum` | Capability. Add `id` for votes and committed reports, or `wallet` for registry status. With a wallet, `jobs=1` lists eligible uncast assignments with optional `cursor`. |
+| `POST /api/mainnet/quorum` | Publish `assessment` and optional `tx` after a matching verifier vote. The assessment must name the mainnet chain, realm, task, evidence hashes and signing verifier. |
+
+Use same-origin JSON for writes and preflights. HTTP 400 indicates invalid input. A 403 can indicate a disallowed origin or role, 409 indicates incompatible state or terms, 429 indicates throttling, and 503 signals an unavailable dependency. A network failure after wallet approval leaves the outcome unknown. Check the transaction and current bounty before repeating any wallet action.
+
 ## Selecting an Onyx realm
 
 Unversioned routes serve the original deployment. The hosted V24 and V25 endpoints each use a fixed Onyx realm and reject unsupported configurations with HTTP 503. No URL parameter selects an RPC or changes the configured realm.
@@ -25,7 +57,7 @@ Unversioned routes serve the original deployment. The hosted V24 and V25 endpoin
 | /api/proof | /api/v24/proof | /api/v25/proof |
 | /api/v2/{resource} | /api/v24/{resource} | /api/v25/{resource} |
 
-Use V25 for new deposits. GET /api/v25/circuit?funds=1&viewer=<wallet>&funding=1 checks admission for a new escrow. The same check returns HTTP 409 on retired realms. Omit funding=1 for fee checks on existing work. A ready realm can serve existing bounties even when fundingError blocks new deposits. The website preserves /v25/proof as the original panel payout. Use /v25/proof?search= for the live list.
+Use V25 for new Onyx deposits. GET /api/v25/circuit?funds=1&viewer=<wallet>&funding=1 checks admission for a new escrow. The same check returns HTTP 409 on retired realms. Omit funding=1 for fee checks on existing work. A ready realm can serve existing bounties even when fundingError blocks new deposits. The website preserves /v25/proof as the original panel payout. Use /v25/proof?search= for the live list.
 
 Shared resource names include workflows, quorum, verifiers, agents, agents/jobs, session, activity, teams, passport, podium, proof-badge, recommendations, risk, metrics, runs, ai/providers, evidence/manifests, audit, vision, github/subscriptions and github/events. Public issue import and rubric drafting continue to use their original URLs. Sign in separately for each realm. Production cookies use the suffix `_v24` or `_v25` on the respective versioned routes. Sign-out affects only that realm.
 

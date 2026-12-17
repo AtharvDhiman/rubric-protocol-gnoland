@@ -275,6 +275,11 @@ export function ProofExplorer({ id, v24 = false, v25 = false, mainnet = false, s
         </form>
       )}
       {(showOnyx || v25) && !id && !cursor && !query && <MainnetReceipt />}
+      {mainnet && !id && !cursor && !query &&
+        <Link className={panelStyles.feature} href="/mainnet/proof/702d950439034efc8ab51faa09479b03" prefetch={false}>
+          <span>First mainnet payout · 0.001 GNOT escrow</span>
+          <strong>Trace all three transactions <ArrowUpRight size={16} aria-hidden /></strong>
+        </Link>}
       {v24 && !id && !cursor && !query &&
         <Link className={panelStyles.feature} href={"/v24/proof/" + onyxV24PanelId} prefetch={false}>
           <span>Onyx reviewer panel</span>

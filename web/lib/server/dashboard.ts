@@ -1,8 +1,10 @@
-import { dailyLimit, mainnetBountyCap, requiredFunds, type TaskView, type RealmConfig, type Receipt } from "../circuit";
+import { dailyLimit, mainnetBountyCap, requiredFunds, type Funds, type TaskView, type RealmConfig, type Receipt } from "../circuit";
 import { creator } from "../mainnet-deployment.mjs";
-import { mainnetBudget } from "./mainnet-budget";
+import { fundedAttempts, mainnetBudget } from "./mainnet-budget";
 import { confidenceThreshold, judgeConfigured, judgeModel } from "../verifier";
-import { chainHead, getStats, scope, walletFunds } from "./chain";
+import { chainHead, getStats, getTasks, scope, walletFunds } from "./chain";
+import { standardBounty } from "../mainnet-review";
+import { standardMainnetTask } from "./mainnet-review";
 import { mainnetAutopayEnabled, network, supportsOnyxV24, supportsOnyxV25, verifierResources } from "./realm-context";
 import { onyxV24Realm } from "../onyx-v24";
 import { isRetiredRealm, isV25Realm, v25FundingError } from "../realm-release";
@@ -131,7 +133,7 @@ async function verifierStatus(config: RealmConfig, refresh = false) {
       verifier ? walletFunds(config.verifier).catch(() => null) : null,
       mainnetBudget(),
     ]);
-    const funded = Boolean(budget.remaining && funds && funds.fee <= 20_000 && funds.balance >= 270_000);
+    const funded = fundedAttempts(budget.remaining, funds) > 0;
     return { signerMatches, funded, funds };
   }
   if (verifier && (refresh || !cached || cached.until < Date.now())) {
@@ -154,7 +156,7 @@ async function verifierStatus(config: RealmConfig, refresh = false) {
 // Only the admission of new escrow depends on this policy. Existing work must
 // still be recoverable, reviewable and payable after a release change.
 export async function fundingError(
-  config: RealmConfig, check?: "preflight" | { signerMatches: boolean; funded: boolean },
+  config: RealmConfig, check?: "preflight" | { signerMatches: boolean; funded: boolean; funds?: Funds | null },
 ): Promise<string | undefined> {
   const net = network();
   if (net.chainId === "gnoland-1") {
@@ -165,13 +167,31 @@ export async function fundingError(
       return "Mainnet funding is closed until the independent verifier and escrow terms are confirmed.";
     if (!mainnetAutopayEnabled() || !verifierConfigured() || !judgeConfigured())
       return "The mainnet verifier is not available for new bounties.";
-    const [{ remaining }, stats, status] = await Promise.all([
+    const capacity = await Promise.all([
       mainnetBudget(), getStats(), typeof check === "object" ? check : verifierStatus(config),
-    ]);
-    if (!remaining || remaining <= stats.open + stats.submitted)
-      return "The current mainnet verification budget cannot cover another bounty.";
+    ]).catch(() => null);
+    if (!capacity) return "Cannot confirm mainnet verification capacity. Refresh before funding.";
+    const [{ remaining }, stats, status] = capacity;
     if (!status.signerMatches) return "The mainnet signer does not match the contract verifier.";
-    if (!status.funded) return "The mainnet verifier's gas and storage reserve is unavailable.";
+    const funded = fundedAttempts(remaining, status.funds);
+    let pending = stats.open + stats.submitted;
+    if (pending && pending <= 12 && funded > 0 && pending >= funded) {
+      // The realm counts manually reviewed workflows too. Only discount known
+      // nonstandard tasks when the live rows account for every outstanding item.
+      // For larger or changing sets retain the conservative total.
+      const rows = (await getTasks(0).catch(() => [])).filter(t => t.status === "OPEN" || t.status === "SUBMITTED");
+      if (rows.length === pending && new Set(rows.map(t => t.id)).size === pending) {
+        const candidates = rows.filter(standardBounty);
+        // Milestones only expose their parent project in the canonical detail
+        // view. Count an inconclusive read against capacity.
+        pending = candidates.length < funded ? candidates.length :
+          (await Promise.all(candidates.map(t => standardMainnetTask(t).catch(() => true)))).filter(Boolean).length;
+      }
+    }
+    if (remaining <= pending)
+      return "The current mainnet verification budget cannot cover another bounty.";
+    if (!status.funded || funded <= pending)
+      return "The mainnet verifier needs more gas and storage reserve to cover another bounty.";
     return;
   }
   if (isRetiredRealm(net)) return "This realm is closed to new bounties. Use Onyx V25 for new work.";

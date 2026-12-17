@@ -48,6 +48,8 @@ export function validateHostedEnvironment(env) {
     throw new Error("Configure a private operator token for Onyx verification.");
   if (env.RUBRIC_MAINNET_AUTOPAY && !["enabled", "disabled"].includes(env.RUBRIC_MAINNET_AUTOPAY))
     throw new Error("Use enabled or disabled for RUBRIC_MAINNET_AUTOPAY.");
+  if (env.RUBRIC_MAINNET_ATTEMPT_LIMIT !== undefined && !/^(?:[0-9]|10|11)$/.test(env.RUBRIC_MAINNET_ATTEMPT_LIMIT))
+    throw new Error("RUBRIC_MAINNET_ATTEMPT_LIMIT must be a whole number from 0 to 11.");
   if (env.RUBRIC_MAINNET_AUTOPAY === "enabled" && !dedicatedMainnetAddress(env))
     throw new Error("Configure an independent production mainnet verifier for automatic settlement.");
 }

@@ -14,7 +14,7 @@ export function navigationPrefix(path: string, defaultV24: boolean) {
 
 export function scopedHref(prefix: string, target: string) {
   if (target.startsWith("/#")) return target;
-  if (prefix === "/mainnet" && !/^\/(?:circuit|proof)(?:[/?#]|$)/.test(target)) return target;
+  if (prefix === "/mainnet" && !/^\/(?:circuit|proof|workflows)(?:[/?#]|$)/.test(target)) return target;
   return prefix + target + (prefix === "/v25" && target === "/proof" ? "?search=" : "");
 }
 

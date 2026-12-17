@@ -30,6 +30,7 @@ const tools = [
 const mainnetLinks = [
   { href: "/mainnet", label: "Mainnet" },
   { href: "/mainnet/circuit", label: "Bounties" },
+  { href: "/mainnet/workflows", label: "Workflows" },
   { href: "/mainnet/proof", label: "Proof Explorer" },
   { href: "/mainnet#settings", label: "Contract" },
   { href: "/v25/circuit", label: "Onyx V25" },

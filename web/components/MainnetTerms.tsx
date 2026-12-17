@@ -1,14 +1,13 @@
-import { gnot, matchesRubric, requiredFunds, storageLimit, type Funds, type RealmConfig, type TaskView } from "@/lib/circuit";
+import { gnot, matchesRubric, requiredFunds, storageLimit, type Funds, type RealmConfig, type Receipt, type TaskView } from "@/lib/circuit";
+import { mainnetReviewError, standardBounty, validReviewArgs } from "@/lib/mainnet-review";
 import { mainnetNetwork } from "@/lib/realm-paths";
 import styles from "./BountyPreflight.module.css";
 
-export function standardBounty(task: TaskView) {
-  return !task.challenge && !task.quorumThreshold && !task.panelSize && !task.participation &&
-    !task.revisionLimit && !task.teamShares;
-}
+export { standardBounty };
 
 type MainnetCall = { method: string; signer: string; args: string[]; amount: number };
-type Context = { config: RealmConfig | null; serverTime: number; ready: boolean };
+type Context = { config: RealmConfig | null; serverTime: number; ready: boolean; reviewer?: boolean;
+  receipts?: Receipt[]; projectMilestone?: boolean };
 
 // Repeat these checks while the review dialog is open. A new block can
 // close a submission window or settle an escrow before the wallet opens.
@@ -25,8 +24,13 @@ export function mainnetCallError(call: MainnetCall, state: Context | undefined, 
     if (signer === config.verifier) return "The verifier cannot fund a bounty it would need to assess.";
     return;
   }
-  if (!task || task.id !== args[0] || amount !== 0 || !standardBounty(task))
+  if (!task || task.id !== args[0] || amount !== 0 || !standardBounty(task) || state.projectMilestone)
     return "Only standard mainnet bounties are supported here.";
+  if (method === "RecordVerdict") {
+    if (!validReviewArgs(args) || args[1] !== task.submissionHash)
+      return "Refresh the held submission before reviewing it.";
+    return mainnetReviewError(task, signer, state);
+  }
   if (method === "SubmitWork") {
     if (!matchesRubric(task, task.rubric)) return "Restore the original criteria before submitting work.";
     if (task.status !== "OPEN" || serverTime >= task.deadline)
@@ -70,16 +74,18 @@ export function MainnetTerms({ config, deadline, attempts }: {
   );
 }
 
-export function MainnetCosts({ method, funds, amount, bounty, config }: {
-  method: string; funds: Funds; amount: number; bounty: number; config: RealmConfig;
+export function MainnetCosts({ method, funds, amount, bounty, config, approved }: {
+  method: string; funds: Funds; amount: number; bounty: number; config: RealmConfig; approved?: boolean;
 }) {
   const fee = Math.floor(bounty * config.feeBps / 10_000);
+  const review = method === "RecordVerdict";
   return (
     <div className={styles.check}>
-      <strong>{method === "Seal" ? "Fund escrow" : method === "SubmitWork" ? "Publish work" : "Reclaim expired escrow"}</strong>
+      <strong>{review ? approved ? "Release escrow" : "Refund escrow" :
+        method === "Seal" ? "Fund escrow" : method === "SubmitWork" ? "Publish work" : "Reclaim expired escrow"}</strong>
       <dl className={styles.figures}>
         <div><dt>Send to escrow</dt><dd>{gnot(amount)} GNOT</dd></div>
-        {method === "Reclaim" ? <div><dt>Return to creator</dt><dd>{gnot(bounty)} GNOT</dd></div> : <>
+        {method === "Reclaim" || (review && !approved) ? <div><dt>Return to creator</dt><dd>{gnot(bounty)} GNOT</dd></div> : <>
           <div><dt>Worker on approval</dt><dd>{gnot(bounty - fee)} GNOT</dd></div>
           <div><dt>Fee on approval</dt><dd>{gnot(fee)} GNOT</dd></div>
         </>}

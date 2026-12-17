@@ -41,7 +41,7 @@ export function CircuitSearch({ prefix, onVisit }: { prefix: string; onVisit: ()
   const [active, setActive] = useState(0);
   const term = proofSearchValue(query);
   const matches: { title: string; href: string; icon: LucideIcon }[] = destinations
-    .filter(([, target]) => prefix !== "/mainnet" || /^\/(circuit|proof)(\?|$)/.test(target))
+    .filter(([, target]) => prefix !== "/mainnet" || /^\/(circuit|proof|workflows)(\?|$)/.test(target))
     .filter(([title, , tags]) => (title + " " + tags).toLowerCase().includes(term.toLowerCase()))
     .map(([title, target, , icon]) => ({
       title, href: scopedHref(target === "/circuit?view=create" ? creationPrefix : prefix, target), icon,
@@ -113,7 +113,7 @@ export function CircuitSearch({ prefix, onVisit }: { prefix: string; onVisit: ()
           </div>
           <div className={styles.scope}>
             {term ? "Results" : "Quick links"}
-            <span>{prefix ? "Onyx " + prefix.slice(1).toUpperCase() : "Proof Circuit"}</span>
+            <span>{prefix === "/mainnet" ? "Mainnet" : prefix ? "Onyx " + prefix.slice(1).toUpperCase() : "Proof Circuit"}</span>
           </div>
           <ul id={list} role="listbox" aria-label="Destinations">
             {matches.map(({ title, href, icon: Icon }, index) => (

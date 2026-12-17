@@ -1,0 +1,58 @@
+Rubric Protocol • Proof Circuit
+Atharv Dhiman
+English • 3:23.5 • 1080p60
+
+A writer drafts a one-line racing instruction. See how two project-controlled wallets use Adena on the live Onyx testnet. A second case follows a real Gno.land mainnet bounty through escrow, submission, a Gemini assessment and payment. The mainnet creator used Adena. The worker submitted with gnokey. Both the worker and fee payments went to the same project-controlled account. The example demonstrates a software test, not income. Network costs exceeded the reward.
+
+Mainnet proof
+https://rubric-protocol-gnoland.vercel.app/mainnet/proof/702d950439034efc8ab51faa09479b03
+
+Seal  •  Block 2,341,634
+https://rpc.gno.land/tx?hash=0xC7DFF10B56EC31EAE02E85C3CB567D88C23FFE6DE639C73C66F67BFCEF4FD922
+
+SubmitWork  •  Block 2,341,649
+https://rpc.gno.land/tx?hash=0xC4D86172D3442B29926FCDA13D5CD95ED140EF3F82C088401728A8DAC7DBB94B
+
+RecordVerdict  •  Block 2,341,657
+https://rpc.gno.land/tx?hash=0xA6E9499A652E714057A00C29DE7A24A16BDDDFB8B9CAE0051E39B0067B4CB474
+
+Onyx public receipts
+Two-wallet writing demo
+https://rubric-protocol-gnoland.vercel.app/v25/proof/6d8f3be8458c463e87a318e2d11e3d96
+Separate missing screenshot example
+https://rubric-protocol-gnoland.vercel.app/v24/proof/c71da121c4964185aec5e8afa42cea84
+Separate five-minute panel example
+https://rubric-protocol-gnoland.vercel.app/v25/proof/b72bec1d95ccd352981d48041568cbb5
+
+Project
+https://rubric-protocol-gnoland.vercel.app/
+https://github.com/AtharvDhiman/rubric-protocol-gnoland
+
+Chapters
+00:00  Car 25 on team radio
+00:05  The writing brief
+00:14  What Rubric does
+00:22  How the escrow works
+00:34  A live Onyx recording
+00:42  Two acceptance rules
+00:51  Fund the bounty in Adena
+01:01  The actual radio message
+01:07  Sign the evidence
+01:15  Check the text and meaning
+01:25  Onyx payout
+01:34  A missing screenshot
+01:42  A reviewer panel
+01:52  Mainnet proof
+02:01  Mainnet deposit
+02:10  Why wet tires work
+02:20  Signed verdict
+02:31  Mainnet payout and fee
+02:41  Verify the receipt
+02:51  Workbench and developer tools
+03:02  Roadmap
+03:12  Open the mainnet proof
+
+Credits
+Original project racing animation and music. Captured Rubric Protocol web pages and Adena transaction review screens, with time compressed. The on-screen driver instruments are illustrative. The engineer reads the actual Onyx work submission. Mainnet scenes use confirmed transaction records and the public Proof Explorer. Local synthetic narration and team radio use Kokoro-82M v1.0, hexgrad, Apache 2.0.
+https://huggingface.co/hexgrad/Kokoro-82M
+Fonts include Barlow Condensed, Space Grotesk and Consolas.

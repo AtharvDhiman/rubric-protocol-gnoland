@@ -4,7 +4,10 @@ import { bech32 } from "@scure/base";
 import type { CircuitNetwork, Funds } from "./circuit";
 import { addressPattern, gnot, hashPattern, idPattern, transactionHash, storageLimit, mainnetGasFee, mainnetBountyCap, notePurpose, requiredFunds } from "./circuit";
 import { assertRouteNetwork } from "./realm-paths";
+import { reviewAction, validReviewArgs } from "./mainnet-review";
 import { rpcOrigins } from "./server/rpc";
+import { allowedWorkflowAction, mainnetFundingPlan, type WorkflowCall, type WorkflowState } from "./mainnet-workflow";
+import { stableStringify } from "./hash";
 
 type Result = { status?: string; code?: number | string; type?: string; message?: string; data?: Record<string, unknown> };
 type Adena = {
@@ -90,7 +93,7 @@ export async function connectWallet(net: CircuitNetwork) {
   return currentAccount(net.chainId);
 }
 
-export async function checkFunds(net: CircuitNetwork, caller: string, amount: number, action?: { method: string; id: string }) {
+export async function checkFunds(net: CircuitNetwork, caller: string, amount: number, action?: ReturnType<typeof reviewAction>) {
   const mainnet = net.chainId === "gnoland-1";
   if (mainnet) {
     assertRouteNetwork(net, false, false, true);
@@ -114,7 +117,8 @@ export async function checkFunds(net: CircuitNetwork, caller: string, amount: nu
   const response = await fetch(endpoint + "?funds=1&viewer=" + caller + funding + operation, {
     cache: "no-store", signal: AbortSignal.timeout(16_000),
   }).catch(() => null);
-  const funds: (Funds & { chainId: string; realm: string; error?: string; viewer?: string; funding?: boolean }) | null =
+  const funds: (Funds & { chainId: string; realm: string; error?: string; viewer?: string; funding?: boolean;
+    review?: { id: string; submission: string } }) | null =
     await response?.json().catch(() => null);
   if (!response?.ok || !funds || !Number.isSafeInteger(funds.balance) || funds.balance < 0 ||
     !Number.isSafeInteger(funds.fee) || funds.fee <= 0 || !Number.isSafeInteger(requiredFunds(funds, amount, net.chainId)))
@@ -123,6 +127,9 @@ export async function checkFunds(net: CircuitNetwork, caller: string, amount: nu
     throw new Error("The circuit network or realm changed. Refresh and review before signing.");
   if (mainnet && (funds.fee !== mainnetGasFee || funds.viewer !== caller || funds.funding !== (amount > 0)))
     throw new Error("The mainnet wallet or fee quote could not be confirmed. Refresh and review before signing.");
+  if (mainnet && action?.method === "RecordVerdict" && (!action.submission ||
+      funds.review?.id !== action.id || funds.review.submission !== action.submission))
+    throw new Error("The mainnet reviewer or held submission could not be verified.");
   const required = requiredFunds(funds, amount, net.chainId);
   if (funds.balance < required)
     throw new Error(`Insufficient GNOT. Allow ${gnot(required)} GNOT including storage and gas reserves.`);
@@ -145,12 +152,13 @@ export async function callRealm(net: CircuitNetwork, caller: string, func: strin
       /^\d{10}$/.test(args[2]) && Number(args[2]) > now && Number(args[2]) <= now + 30 * 86400 &&
       args[3] === String(amount) && amount <= mainnetBountyCap) ||
       (func === "SubmitWork" && args.length === 2 && hashPattern.test(args[1]) && amount === 0) ||
+      (func === "RecordVerdict" && validReviewArgs(args) && amount === 0) ||
       (func === "Reclaim" && args.length === 1 && amount === 0);
     if (!valid || expectedFee !== mainnetGasFee) throw new Error("Invalid or unreviewed mainnet transaction.");
   }
   transactionPending = true;
   try {
-    const funds = await checkFunds(net, caller, amount, { method: func, id: args[0] });
+    const funds = await checkFunds(net, caller, amount, reviewAction(func, args));
     if (expectedFee !== undefined && expectedFee !== funds.fee)
       throw new Error("Gas fee changed. Review the transaction again.");
     if ((await currentAccount(net.chainId)) !== caller)
@@ -195,4 +203,64 @@ export async function signNote(net: CircuitNetwork, signer: string, data: string
   const proof = assertSuccess(await walletRequest(() => wallet.SignArbitrary!({ signer, data, purpose })));
   if ((await currentAccount(net.chainId)) !== signer) throw new Error("The active account changed. Sign in again.");
   return proof;
+}
+
+// Kept separate from callRealm so no generic caller gains access to money-moving
+// workflow methods. The private panel ballot stays in the browser until reveal.
+export async function callMainnetWorkflow(net: CircuitNetwork, input: WorkflowCall, snapshot: WorkflowState) {
+  if (transactionPending) throw new Error("A transaction is already waiting for Adena.");
+  net = { ...net };
+  const call = { ...input, args: [...input.args] };
+  const { caller, method, args, amount } = call;
+  const { task, config, now } = snapshot;
+  assertRouteNetwork(net, false, false, true);
+  assertRouteNetwork(snapshot.network, false, false, true);
+  if (!now || !config || !validGnoAddress(caller) || (amount > 0
+    ? !mainnetFundingPlan(call, config, now) : !allowedWorkflowAction(call, snapshot)))
+    throw new Error("Workflow terms, role, evidence or timing do not permit this action. Refresh mainnet state.");
+  const binding = (s: WorkflowState) => stableStringify({
+    config: s.config, task: s.task ?? null, workflow: s.workflow ?? null, panel: s.panel ?? null,
+    project: s.details?.projectId ?? "", quorum: s.quorum ?? null,
+  });
+  const expected = binding(snapshot);
+  const decision = method === "RecordVerdict" || method === "CastVerifierVote" ? args[3] :
+    method === "RevealPanelVote" ? args[1] : method === "FinalizeVerdict" ? String(task?.proposedApproved) : "";
+  const impact = amount ? "Manual workflow. No automatic AI payout. Reviewer authorization does not guarantee a decision." :
+    decision ? (decision === "true" ? "Approve payout" : "Refund creator") + " · May settle real escrow." :
+    ["CancelBounty", "Reclaim"].includes(method) ? "Refund escrow to the creator." : "This action changes public chain state.";
+  const exposure = storageLimit(amount, net.chainId);
+  const review = [method + " · gnoland-1 · real GNOT", net.realm, "Signer " + caller,
+    "Bounty or project " + args[0], impact,
+    ...(call.reviewer ? ["Independent reviewer check " + call.reviewer] : []),
+    ...(task && !amount ? ["Escrow " + gnot(task.amount) + " GNOT · Poster " + task.poster,
+      ...(task.worker ? ["Worker " + task.worker] : [])] : []),
+    ...(args.length > 1 ? ["Terms " + args.slice(1, method === "RevealPanelVote" ? -1 : undefined).join(" · ")] : []),
+    "Send " + gnot(amount) + " GNOT · Storage up to " + gnot(exposure) + " · Gas estimate " + gnot(mainnetGasFee),
+    "Check the final fee and recipient in Adena. Continue?"].join("\n");
+  if (!window.confirm(review)) throw new Error("Mainnet action cancelled.");
+  transactionPending = true;
+  try {
+    const endpoint = "/api/mainnet/workflows";
+    const [response, quote] = await Promise.all([
+      fetch(amount ? endpoint + "/funding" : endpoint + "?" + new URLSearchParams({ id: args[0], viewer: caller }), {
+        cache: "no-store", signal: AbortSignal.timeout(16000),
+        ...(amount ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(call) } : {}),
+      }),
+      amount ? null : checkFunds(net, caller, 0),
+    ]);
+    const latest: WorkflowState & { error?: string; call?: WorkflowCall; funds?: Funds } = await response.json();
+    if (!response.ok) throw new Error(latest.error || "Unable to verify the workflow.");
+    assertRouteNetwork(latest.network, false, false, true);
+    const funds = amount ? latest.funds : quote;
+    if (!latest.now || Math.abs(Date.now() / 1000 - latest.now) > 120 || !funds || funds.fee !== mainnetGasFee ||
+        !Number.isSafeInteger(funds.balance) || funds.balance < requiredFunds(funds, amount, net.chainId) ||
+        (amount ? !latest.config || !latest.reviewer || !latest.call || !mainnetFundingPlan(call, latest.config, latest.now) ||
+          stableStringify(call) !== stableStringify(latest.call) || stableStringify(config) !== stableStringify(latest.config) :
+          expected !== binding(latest) || !allowedWorkflowAction(call, latest)))
+      throw new Error("The mainnet workflow changed. Refresh and review the current terms.");
+    if (await currentAccount(net.chainId) !== caller) throw new Error("Reconnect the selected mainnet account before signing.");
+    return await send(net, caller, method, args, amount);
+  } finally {
+    transactionPending = false;
+  }
 }

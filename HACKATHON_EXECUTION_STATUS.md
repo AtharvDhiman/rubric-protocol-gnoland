@@ -2,11 +2,11 @@
 
 ## Release update · 17 December 2026 IST
 
-- **Mainnet.** The original Onyx deployer uploaded the realm at block 2,331,374. GPAS passed at 00:07:25 IST. The [activation transaction](https://rpc.gno.land/tx?hash=0x6782B31D6D974E563F959BF530B090F6A742B9E37F1BB897E78DC1D3F361378D) landed at block 2,332,292 at 01:07:26 IST. [Bootstrap and Gnoweb checks](submission/DEPLOYMENT_PROOFS.md) confirmed a live realm with new deposits paused.
-- **Application.** New bounties use Onyx V25. The [showcase proof](https://rubric-protocol-gnoland.vercel.app/v25/proof/6d8f3be8458c463e87a318e2d11e3d96) uses testnet GNOT.
-- **Portal.** Registration was confirmed at 00:10 IST. The portal showed **No Builds** and the Organizer Disclaimer still awaited owner acceptance. Submission and organizer selection remain unconfirmed.
-- **Video.** The 3:58 V7 showcase is local only (1080p, 60 fps). The tracked MP4 is an earlier walkthrough. See the [remaining steps](submission/FINAL_SUBMISSION_CHECKLIST.md) and [portal copy](submission/DORAHACKS_SUBMISSION.md).
-
+- [Mainnet proof](https://rubric-protocol-gnoland.vercel.app/mainnet/proof/702d950439034efc8ab51faa09479b03) confirms escrow, submission and a signed automatic verdict at blocks 2,341,634, 2,341,649 and 2,341,657.
+- [Verifier funding](https://rpc.gno.land/tx?hash=0x66C09250EC981DFFC4AC37EB3D769613C237594B03725B80D24DAC799ABC5513) added 1.9 GNOT with a 0.0035 GNOT gas fee. The updated ledger preserves all earlier reservations.
+- [Workflow and review controls](docs/mainnet-workflows.md) require authorized mainnet wallets. The recorded manual and panel payouts are on Onyx.
+- [Current film](https://rubric-protocol-gnoland.vercel.app/showcase) runs 203.5 seconds at 1080p60, with a separate mainnet example, historical Onyx captures and English and Hindi captions.
+- [Submission record](submission/FINAL_SUBMISSION_CHECKLIST.md) tracks the portal separately from deployment.
 ## Baseline on 14 December 2026
 
 The public repository started this execution at `e3dcb18`. Production Vercel already served a working Onyx application with Neon, Gemini and a confirmed Adena payout. The candidate realm, with native Gnoweb and a challenge window, had passed an isolated validator run. The mainnet path was absent and the deployment wallet was unfunded.

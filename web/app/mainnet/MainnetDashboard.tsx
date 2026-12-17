@@ -16,7 +16,7 @@ function Amount({ value }: { value: number }) {
   return <>{gnot(value)} <small>GNOT</small></>;
 }
 
-export function MainnetData({ report }: { report: MainnetOverview }) {
+export function MainnetData({ report, capacity }: { report: MainnetOverview; capacity?: string }) {
   const { stats, config, tasks } = report;
   const amounts = [
     ["In escrow", stats.locked], ["Paid to workers", stats.paid],
@@ -33,7 +33,7 @@ export function MainnetData({ report }: { report: MainnetOverview }) {
         <span><CheckCircle2 size={17} aria-hidden /> Realm live</span>
         <span data-paused={report.paused}><LockKeyhole size={16} aria-hidden />
           {report.paused ? "New deposits paused" : "Contract accepting deposits"}</span>
-        <span>Check wallet fees and verification availability in the circuit.</span>
+        <span>{capacity ?? "Check wallet fees and verification availability in the circuit."}</span>
       </div>
       <dl aria-label="Mainnet balances" className={styles.amounts}>
         {amounts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd><Amount value={value} /></dd></div>)}
@@ -89,7 +89,8 @@ export function MainnetData({ report }: { report: MainnetOverview }) {
             <div><dt>Challenge window (optional)</dt><dd>{config.challengeWindow / 3600} hours</dd></div>
             <div><dt>Review grace period</dt><dd>{config.grace / 86400} days</dd></div>
           </dl>
-          <p className={styles.storage}>The mainnet circuit offers standard bounties. Standard verdicts settle immediately without a challenge window or panel vote.</p>
+          <p className={styles.storage}>Standard verdicts settle immediately. Manage assignments, team splits,
+            milestones and disputed work in the <Link href="/mainnet/workflows">Workflow Garage</Link>.</p>
         </section>
       </div>
       <div className={styles.addresses}>
@@ -107,15 +108,37 @@ export function MainnetData({ report }: { report: MainnetOverview }) {
 
 export function MainnetDashboard() {
   const [report, setReport] = useState<MainnetOverview>();
+  const [capacity, setCapacity] = useState<string>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(true);
   const [auto, setAuto] = useState(true);
   const request = useRef<AbortController | null>(null);
+  const healthRequest = useRef<AbortController | null>(null);
 
   const load = useCallback(async () => {
     if (request.current) return;
     const controller = new AbortController();
     request.current = controller;
+    // The verifier can be offline while on-chain receipts remain available.
+    healthRequest.current?.abort();
+    const check = new AbortController();
+    healthRequest.current = check;
+    setCapacity("Checking verification budget…");
+    void fetch("/api/mainnet/circuit/health", {
+      cache: "no-store", signal: AbortSignal.any([check.signal, AbortSignal.timeout(18000)]),
+    }).then(async response => {
+      if (!response.ok) throw new Error();
+      const info = await response.json();
+      const budget = info?.mainnet;
+      if (info.network !== chain || info.realm !== realm || !budget?.keyVerified || !budget.verifierMatchesRealm ||
+          !Number.isSafeInteger(budget.fundedAttempts) || !Number.isSafeInteger(budget.attemptsLeft) ||
+          budget.fundedAttempts < 0 || budget.fundedAttempts > budget.attemptsLeft) throw new Error();
+      if (!check.signal.aborted) setCapacity(info.fundingError
+        ? "New automatic checks unavailable · " + info.fundingError
+        : "Shared AI checks · " + budget.fundedAttempts + " funded of " + budget.attemptsLeft + " remaining");
+    }).catch(() => {
+      if (!check.signal.aborted) setCapacity("AI verification availability unconfirmed");
+    });
     try {
       const response = await fetch("/api/mainnet/overview", {
         cache: "no-store", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(38000)]),
@@ -151,6 +174,7 @@ export function MainnetDashboard() {
     const first = window.setTimeout(() => void load(), 0);
     return () => {
       window.clearTimeout(first);
+      healthRequest.current?.abort();
       request.current?.abort();
       request.current = null;
     };
@@ -189,7 +213,7 @@ export function MainnetDashboard() {
           </button>
         </div>
       </div>
-      {report ? <MainnetData report={report} /> : error
+      {report ? <MainnetData report={report} capacity={capacity} /> : error
         ? <p role="alert" className={styles.error}>{error}</p>
         : <p className={styles.loading}>Verifying the upload, activation and current balances…</p>}
     </div>

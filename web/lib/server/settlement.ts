@@ -1,6 +1,7 @@
 import { addressPattern, type CircuitNetwork, type Task } from "../circuit";
 import { onyxV24Realm } from "../onyx-v24";
 import { onyxV25Realm, transfers } from "../proof";
+import { chain, realm } from "../mainnet-deployment.mjs";
 
 export type ChainEvent = {
   "@type": string;
@@ -26,7 +27,10 @@ export function matchSettlement(
   network: Pick<CircuitNetwork, "chainId" | "realm">, task: Task, feeBps: number, method: string, events: ChainEvent[],
 ) {
   const account = escrow.get(network.realm);
-  if (network.chainId !== "onyx-1" || !account || !terminal.has(method)) return undefined;
+  // The original Onyx and mainnet packages share a path and therefore the
+  // derived bank address. Later Onyx realms are not mainnet deployments.
+  const mainnet = network.chainId === chain && network.realm === realm;
+  if ((!mainnet && network.chainId !== "onyx-1") || !account || !terminal.has(method)) return undefined;
   const payments: ChainEvent[] = [];
   for (const event of events) {
     if (event["@type"] === "/bank.TransferEvent" && event.from === account) payments.push(event);

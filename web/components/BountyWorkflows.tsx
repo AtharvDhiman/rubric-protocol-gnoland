@@ -6,35 +6,27 @@ import { isRetiredRealm, v25FundingError } from "@/lib/realm-release";
 import { onyxV24Realm } from "@/lib/onyx-v24";
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { callRealm, connectWallet, validGnoAddress } from "@/lib/adena";
+import { callMainnetWorkflow, callRealm, connectWallet, validGnoAddress } from "@/lib/adena";
 import {
-  gnot, hashPattern, idPattern, parseSubmission, type CircuitNetwork, type RealmConfig, type Task,
+  gnot, hashPattern, idPattern, parseSubmission,
 } from "@/lib/circuit";
 import { hashSubmissionHex, hashVerdictHex, sha256Bytes, toHex } from "@/lib/hash";
-import { verifierAssessmentSchema, type VerifierQuorum } from "@/lib/quorum";
-import type { MilestoneProject, Panel, Workflow } from "@/lib/workflow";
+import { verifierAssessmentSchema } from "@/lib/quorum";
+import { isWorkflowTask, workflowReviewer, type WorkflowState as State } from "@/lib/mainnet-workflow";
+import { MainnetReviewerCheck, MainnetWorkflowControls, type WorkflowEvidence } from "./MainnetWorkflowControls";
 import { requestJson } from "@/lib/wallet-web";
 import { DashboardHeader } from "./DashboardHeader";
 import { PanelProgress, panelTiming } from "./PanelProgress";
 import { publishCircuit, WorkflowFunding } from "./WorkflowFunding";
 import { MilestoneProgressViz, QuorumProgressViz } from "./Visualizations";
 
-type State = {
-  version: string | null; network: CircuitNetwork; config?: RealmConfig; now?: number;
-  fundingError?: string;
-  task?: Task | null; workflow?: Workflow | null; panel?: Panel | null; project?: MilestoneProject;
-  reviewer?: boolean;
-  quorumCapability?: string | null;
-  quorum?: VerifierQuorum | null;
-};
 const timestamp = (seconds: number) => seconds ? new Date(seconds * 1000).toLocaleString() : "Awaiting chain state";
 
 function independentReviewer(state: State | null, address: string) {
-  const task = state?.task;
-  return Boolean(address && state?.version && state.network.chainId !== "gnoland-1" && state.reviewer && task &&
-    state.config && state.config.verifier !== address && state.config.feeRecipient !== address &&
-    task.proposedSigner !== address && !state.quorum?.members.includes(address) &&
-    task.poster !== address && task.worker !== address && !state.workflow?.shares.some(part => part.wallet === address));
+  if (!state?.version || !workflowReviewer(state, address)) return false;
+  if (state.network.chainId !== "gnoland-1") return true;
+  try { assertRouteNetwork(state.network, false, false, true); } catch { return false; }
+  return state.viewer === address && isWorkflowTask(state);
 }
 
 export function panelVoteAction(state: State | null, address: string) {
@@ -54,23 +46,26 @@ async function readWorkflow(endpoint: string, v24: boolean, v25: boolean, ref: s
   if (ref) query.set(project ? "project" : "id", ref);
   if (viewer) query.set("viewer", viewer);
   const result = await requestJson<State>(endpoint + "?" + query, { signal });
-  assertRouteNetwork(result.network, v24, v25);
+  const mainnet = endpoint === "/api/mainnet/workflows";
+  assertRouteNetwork(result.network, v24, v25, mainnet);
+  if (mainnet && result.version && !project && (result.viewer ?? "") !== viewer)
+    throw new Error("The selected wallet does not match the mainnet workflow.");
   if (ref && !project && result.version && result.task?.id !== ref)
     throw new Error("The chain returned a different bounty. Refresh before signing.");
   return result;
 }
 
-export function BountyWorkflows({ initialId }: { initialId: string }) {
-  const { api, prefix, circuitApi, v24, v25 } = useRealmPaths();
+export function BountyWorkflows({ initialId, initialProject = "" }: { initialId: string; initialProject?: string }) {
+  const { api, prefix, circuitApi, v24, v25, mainnet } = useRealmPaths();
   const endpoint = api + "/workflows";
   const [id, setId] = useState(initialId);
   const [state, setState] = useState<State | null>(null);
   const [address, setAddress] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
-  const [projectId, setProjectId] = useState("");
+  const [projectId, setProjectId] = useState(initialProject);
   const [openEvidence, setOpenEvidence] = useState<{ hash: string; text: string } | null>(null);
-  const [opened, setOpened] = useState({ id: initialId, project: false });
+  const [opened, setOpened] = useState({ id: initialProject || initialId, project: !!initialProject });
 
   async function refresh(ref: string, project: boolean, viewer = address) {
     setState(await readWorkflow(endpoint, v24, v25, ref, project, viewer));
@@ -78,13 +73,13 @@ export function BountyWorkflows({ initialId }: { initialId: string }) {
 
   useEffect(() => {
     const controller = new AbortController();
-    readWorkflow(endpoint, v24, v25, initialId, false, "", controller.signal)
+    readWorkflow(endpoint, v24, v25, initialProject || initialId, !!initialProject, "", controller.signal)
       .then(result => {
         if (!controller.signal.aborted) setState(result);
       })
       .catch(error => { if (!controller.signal.aborted) setNotice(error.message); });
     return () => controller.abort();
-  }, [initialId, endpoint, v24, v25]);
+  }, [initialId, initialProject, endpoint, v24, v25]);
 
   // A local timeout only triggers a new read. The realm clock decides the action.
   useEffect(() => {
@@ -124,15 +119,22 @@ export function BountyWorkflows({ initialId }: { initialId: string }) {
     });
   }
 
-  async function execute(method: string, args: string[], evidence?: string) {
+  async function sign(method: string, args: string[]) {
     if (!state || !task || !address) throw new Error("Connect Adena and load a bounty first.");
-    assertRouteNetwork(state.network, v24, v25);
+    assertRouteNetwork(state.network, v24, v25, mainnet);
     setNotice(`Review ${method} on ${state.network.chainId} in Adena.`);
-    const tx = await callRealm(state.network, address, method, [task.id, ...args]);
+    const params = [task.id, ...args];
+    return mainnet ? callMainnetWorkflow(state.network, { caller: address, method, args: params, amount: 0 }, state)
+      : callRealm(state.network, address, method, params);
+  }
+
+  async function execute(method: string, args: string[], evidence?: string, publication?: WorkflowEvidence) {
+    if (!task) throw new Error("Load a bounty first.");
+    const tx = await sign(method, args);
     setNotice(`Transaction ${tx} sent. Check the updated bounty state before signing again.`);
-    if (method === "SubmitRevision" || method === "CommitPanelVote" || method === "RevealPanelVote") {
+    if (publication || method === "SubmitRevision" || method === "CommitPanelVote" || method === "RevealPanelVote") {
       try {
-        await publishCircuit(circuitApi, method === "SubmitRevision"
+        await publishCircuit(circuitApi, publication ? { ...publication, id: task.id, tx, address } : method === "SubmitRevision"
           ? { action: "submission", id: task.id, value: evidence, tx }
           : { action: "receipt", id: task.id, tx });
       } catch {
@@ -145,7 +147,7 @@ export function BountyWorkflows({ initialId }: { initialId: string }) {
         setNotice(`Transaction ${tx} sent. Republish its evidence text once the commitment is visible.`);
       }
     }
-    await refresh(task.id, false);
+    await refresh(task.id, false).catch(() => setNotice(`Transaction ${tx} sent. Refresh chain state before signing again.`));
   }
 
   function submit(event: FormEvent<HTMLFormElement>, type: "apply" | "assign" | "request" | "revision" | "recover") {
@@ -234,7 +236,7 @@ export function BountyWorkflows({ initialId }: { initialId: string }) {
   const now = state?.now ?? 0;
   const panel = state?.panel;
   const selected = workflow?.selected === address;
-  const live = Boolean(state?.version && state.network.chainId !== "gnoland-1");
+  const live = Boolean(state?.version && (mainnet || state.network.chainId !== "gnoland-1"));
   const retired = !!state && isRetiredRealm(state.network);
   const fundingError = state?.fundingError || (state?.config && v25 ? v25FundingError(state.config) : undefined)
     || (state?.config?.paused ? "New bounties are paused." : undefined);
@@ -262,8 +264,8 @@ export function BountyWorkflows({ initialId }: { initialId: string }) {
       let tx: string | undefined;
       if (!publishOnly) {
         if (assessment.verifier !== address) throw new Error("Connect the wallet named in the report.");
-        tx = await callRealm(state.network, address, "CastVerifierVote", [
-          task.id, task.submissionHash, hashVerdictHex(assessment), String(assessment.approved), String(assessment.confidence),
+        tx = await sign("CastVerifierVote", [
+          task.submissionHash, hashVerdictHex(assessment), String(assessment.approved), String(assessment.confidence),
         ]);
       }
       try {
@@ -278,18 +280,32 @@ export function BountyWorkflows({ initialId }: { initialId: string }) {
   }
 
   return <div className="wrap dash">
-    <DashboardHeader label="VERSIONED ESCROW" title="Workflow Garage" description={retired
+    <DashboardHeader label={mainnet ? "MAINNET · REAL GNOT" : "VERSIONED ESCROW"} title="Workflow Garage" description={retired
       ? "Manage existing reservations, team shares and reviews on their original realm."
       : "Fund milestone projects, work with reservations and teams, or review a disputed bounty."}>
       {live && <button type="button" className="button outline" disabled={busy} onClick={() => void run(async () => {
         if (!state) return;
         const account = await connectWallet(state.network);
-        setAddress(account);
         await refresh(opened.id, opened.project, account);
+        setAddress(account);
       })}>{address ? `Reconnect ${address.slice(0, 9)}…${address.slice(-4)}` : "Connect Adena"}</button>}
     </DashboardHeader>
-    {state && <p className="muted">{state.network.chainId} · {state.network.realm || "No realm configured"}{state.network.chainId === "gnoland-1" && " · Read only"}</p>}
+    {mainnet && <section className="panel form">
+      <h2>Mainnet · Independent escrow</h2>
+      <p>Applications, invitations, team splits, milestones and revisions require independent decisions.
+        Existing panels can commit and reveal votes. New panels need automated proposals, which are disabled on mainnet.</p>
+      <p>Every transaction uses real GNOT. Confirm your role, storage deposit and final fee in Adena.</p>
+      <div className="actions"><Link href="/mainnet/circuit">Standard AI bounties</Link>
+        <Link href="/mainnet/proof">Proof Explorer</Link><Link href="/mainnet">Mainnet dashboard</Link></div>
+      <MainnetReviewerCheck />
+    </section>}
+    {state && <p className="muted artifact-digest">{state.network.chainId} · {state.network.realm || "No realm configured"}</p>}
     <p role="status">{notice || (!state ? "Checking the configured workflow realm…" : "")}</p>
+    {!state && notice && <button className="button outline" type="button" disabled={busy}
+      onClick={() => void run(async () => {
+        await refresh("", false);
+        setOpened({ id: "", project: false });
+      })}>Reload workflow search</button>}
     {retired ? <p className="message">New workflow funding has moved.{" "}
       <Link href="/v25/workflows">Open Onyx V25 workflows</Link>.</p>
       : fundingError && <p className="message">{fundingError}</p>}
@@ -341,14 +357,18 @@ export function BountyWorkflows({ initialId }: { initialId: string }) {
             }))}
           />
           <ol>{state.project.milestones.map(part => <li key={part.id}>
-            <Link href={`${prefix}/circuit?id=${part.id}`}>{part.status} · {gnot(part.amount)} GNOT</Link>
+            <Link href={`${prefix}/${mainnet ? "workflows" : "circuit"}?id=${part.id}`}>{part.status} · {gnot(part.amount)} GNOT</Link>
             <p>Due {timestamp(part.deadline)}</p>
           </li>)}</ol>
         </section>}
         {task && <section className="panel form">
           <h2>{workflow ? "Bounty workflow" : "Bounty"}</h2>
+          <p className="artifact-digest">{task.id}</p>
           <p>{task.status} · {gnot(task.amount)} GNOT · Due {timestamp(task.deadline)}</p>
           <Link href={`${prefix}/circuit?id=${task.id}`}>Open standard evidence and settlement controls</Link>
+          {mainnet && <MainnetWorkflowControls key={task.id + address + task.submissionHash} state={state}
+            address={address} busy={busy} onAction={(method, args, publication) =>
+              void run(() => execute(method, args, undefined, publication))} />}
           {quorum && <section className="form">
             <h3>Verifier quorum</h3>
             <QuorumProgressViz
@@ -367,7 +387,7 @@ export function BountyWorkflows({ initialId }: { initialId: string }) {
             <Link href={`${api}/quorum?id=${task.id}`}>Read committed verifier evidence</Link>
             {quorum.referable && live && address && <button className="button outline" type="button" disabled={busy}
               onClick={() => void run(async () => {
-                const tx = await callRealm(state.network, address, "ReferVerifierQuorum", [task.id]);
+                const tx = await sign("ReferVerifierQuorum", []);
                 if (tx) await publishCircuit(circuitApi, { action: "receipt", id: task.id, tx });
                 await refresh(task.id, false);
               })}>Refer to independent review</button>}
@@ -387,10 +407,10 @@ export function BountyWorkflows({ initialId }: { initialId: string }) {
           {workflow && <>
             <h3>{workflow.mode === "team" ? "Team escrow" : "Participation"}</h3>
             <p>{workflow.mode}</p>
-            {workflow.selected && <p><Link href={`${prefix}/passport/${workflow.selected}`}>{workflow.selected}</Link> ·
+            {workflow.selected && <p>{mainnet ? <code>{workflow.selected}</code> : <Link href={`${prefix}/passport/${workflow.selected}`}>{workflow.selected}</Link>} ·
               {workflow.accepted ? " accepted" : " awaiting acceptance"} until {timestamp(workflow.reservedUntil)}</p>}
             {workflow.applications.length > 0 && <ul className="form">{workflow.applications.map(app => <li key={app.wallet}>
-              <Link href={`${prefix}/passport/${app.wallet}`}>{app.wallet}</Link> · {app.status}
+              {mainnet ? <code>{app.wallet}</code> : <Link href={`${prefix}/passport/${app.wallet}`}>{app.wallet}</Link>} · {app.status}
               <button className="button outline" type="button" onClick={() => evidence(app.proposal)} disabled={busy}>Read proposal</button>
               {open && address && app.status === "pending" && (poster || app.wallet === address) &&
                 !(reserved && workflow.selected === app.wallet) && <button className="button outline" type="button"
@@ -417,7 +437,7 @@ export function BountyWorkflows({ initialId }: { initialId: string }) {
             {workflow.shares.length > 0 && <>
               <p>All invited contributors must accept their sealed shares before the lead can submit.</p>
               <ul>{workflow.shares.map(share => <li key={share.wallet}>
-                <Link href={`${prefix}/passport/${share.wallet}`}>{share.wallet}</Link> · {gnot(share.amount)} GNOT ·
+                {mainnet ? <code>{share.wallet}</code> : <Link href={`${prefix}/passport/${share.wallet}`}>{share.wallet}</Link>} · {gnot(share.amount)} GNOT ·
                 {workflow.teamAccepted.includes(share.wallet) ? " accepted" : " awaiting consent"}
               </li>)}</ul>
               {open && workflow.shares.some(share => share.wallet === address) &&
@@ -461,7 +481,7 @@ export function BountyWorkflows({ initialId }: { initialId: string }) {
           </>}
           {panel && <>
             <h3>Stewards Room</h3>
-            <PanelProgress panel={panel} task={task} observedAt={now} live passportBase={prefix + "/passport"} />
+            <PanelProgress panel={panel} task={task} observedAt={now} live passportBase={mainnet ? undefined : prefix + "/passport"} />
             {voteAction === "commit" &&
               <form key={"commit" + task.id + address} className="form" onSubmit={e => panelVote(e, false)}>
                 <label>Vote<select name="decision"><option value="approve">Approve payout</option><option value="reject">Refund escrow</option></select></label>

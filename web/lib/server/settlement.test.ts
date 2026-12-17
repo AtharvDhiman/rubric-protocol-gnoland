@@ -4,6 +4,7 @@ import { bech32 } from "@scure/base";
 import { describe, expect, it } from "vitest";
 import { parseBundle, verifyChainReference } from "../proof";
 import { onyxV24Realm } from "../onyx-v24";
+import { mainnetNetwork } from "../realm-paths";
 import { eventRecords, matchesProofEvent } from "./receipts";
 import { matchSettlement, type ChainEvent } from "./settlement";
 import type { Task } from "../circuit";
@@ -20,6 +21,25 @@ const event = (type: string, data: Record<string, string>): ChainEvent =>
   ({ "@type": "/tm.Event", pkg_path: realm, type, attrs: Object.entries(data).map(([key, value]) => ({ key, value })) });
 const verdict = (t: Task) => event("RecordVerdict", { id: t.id, reasoning: t.verdictHash, outcome: t.status });
 const match = (t: Task, payments: ChainEvent[]) => matchSettlement(network, t, 200, "RecordVerdict", [...payments, verdict(t)]);
+
+describe("Mainnet settlement", () => {
+  it("checks real-coin transfers from the exact deployed package and excludes Onyx upgrades", () => {
+    const source = bech32.encode("g", bech32.toWords(
+      createHash("sha256").update("pkgPath:" + mainnetNetwork.realm).digest().subarray(0, 20),
+    ));
+    for (const status of ["SETTLED", "REFUNDED"] as const) {
+      const reviewed = { ...task, status, method: "human" as const };
+      const events = [
+        ...status === "SETTLED" ? [payment(task.worker, 980000, source), payment(task.signer, 20000, source)]
+          : [payment(task.poster, task.amount, source)],
+        { ...verdict(reviewed), pkg_path: mainnetNetwork.realm },
+      ];
+      expect(matchSettlement(mainnetNetwork, reviewed, 200, "RecordVerdict", events)).toBe(true);
+      expect(matchSettlement(mainnetNetwork, reviewed, 200, "RecordVerdict", events.slice(1))).toBe(false);
+      expect(matchSettlement({ ...mainnetNetwork, realm }, reviewed, 200, "RecordVerdict", events)).toBeUndefined();
+    }
+  });
+});
 
 describe("Onyx transfer checks", () => {
   it.each(["v24", "v25"])("accepts only the %s realm bank account for its own settlement", version => {

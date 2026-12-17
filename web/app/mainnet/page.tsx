@@ -23,6 +23,7 @@ export default function MainnetPage() {
               <Link className="button primary" href="/mainnet/circuit">
                 Open mainnet circuit <ArrowRight size={16} aria-hidden />
               </Link>
+              <Link href="/mainnet/workflows">Workflow Garage <ArrowRight size={16} aria-hidden /></Link>
               <a href={`https://${realm}`} target="_blank" rel="noopener noreferrer">
                 Open realm <ArrowUpRight size={16} aria-hidden />
               </a>

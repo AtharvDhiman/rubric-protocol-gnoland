@@ -1,0 +1,273 @@
+WEBVTT
+
+1
+00:00:00.740 --> 00:00:01.935
+Rain on the track.
+
+2
+00:00:01.940 --> 00:00:03.136
+One lap to decide.
+
+3
+00:00:03.141 --> 00:00:04.817
+What do you tell the driver?
+
+4
+00:00:05.906 --> 00:00:09.147
+For a freelance writer,
+that radio call is a job.
+
+5
+00:00:09.152 --> 00:00:13.475
+But how do you agree on what counts
+as good work before anyone gets paid?
+
+6
+00:00:14.408 --> 00:00:16.154
+This is Rubric Protocol.
+
+7
+00:00:16.159 --> 00:00:19.149
+Proof Circuit turns a brief
+into a set of checks,
+
+8
+00:00:19.154 --> 00:00:21.974
+with the reward held
+in escrow on Gno.land.
+
+9
+00:00:23.021 --> 00:00:24.876
+The creator locks the funds.
+
+10
+00:00:24.881 --> 00:00:26.736
+The worker submits evidence.
+
+11
+00:00:26.741 --> 00:00:28.967
+A verifier checks each requirement.
+
+12
+00:00:28.972 --> 00:00:30.721
+Approval releases payment.
+
+13
+00:00:30.726 --> 00:00:33.803
+If evidence is missing,
+a reviewer can step in.
+
+14
+00:00:34.905 --> 00:00:37.453
+Watch a real run on the Onyx testnet.
+
+15
+00:00:37.458 --> 00:00:41.978
+We used two Adena wallets we control,
+one for each side of the job.
+
+16
+00:00:42.796 --> 00:00:46.270
+The creator asks for the
+exact words, car twenty five.
+
+17
+00:00:46.275 --> 00:00:51.141
+And in just one sentence, tell the driver
+to pit for wet tires, and say why.
+
+18
+00:00:52.000 --> 00:00:55.433
+In Adena, the creator checks
+the amount and signs.
+
+19
+00:00:55.438 --> 00:00:57.743
+The contract locks a tenth of a test GNOT
+
+20
+00:00:57.748 --> 00:01:00.336
+alongside a fingerprint of those rules.
+
+21
+00:01:01.472 --> 00:01:06.376
+CAR 25, pit this lap for wet tires
+because the rain has soaked the track.
+
+22
+00:01:07.404 --> 00:01:09.400
+That was the actual submission.
+
+23
+00:01:09.405 --> 00:01:11.874
+The writer signs from the second wallet.
+
+24
+00:01:11.879 --> 00:01:14.980
+The contract records a
+fingerprint of that sentence.
+
+25
+00:01:16.010 --> 00:01:18.429
+A literal check finds the car number.
+
+26
+00:01:18.434 --> 00:01:20.357
+Gemini examines the meaning.
+
+27
+00:01:20.362 --> 00:01:24.819
+The call gives the driver an action
+and a reason, all in one sentence.
+
+28
+00:01:25.901 --> 00:01:27.118
+Both checks pass.
+
+29
+00:01:27.123 --> 00:01:31.090
+The verifier signs the verdict, and
+the contract splits the reward.
+
+30
+00:01:31.095 --> 00:01:33.484
+Ninety eight percent goes to the writer.
+
+31
+00:01:34.549 --> 00:01:36.472
+What if a screenshot is missing?
+
+32
+00:01:36.477 --> 00:01:40.180
+In this separate test, a reviewer
+checked the image supplied later,
+
+33
+00:01:40.185 --> 00:01:41.762
+then approved the payout.
+
+34
+00:01:43.049 --> 00:01:46.930
+For disputed work, a panel can
+vote privately, then reveal.
+
+35
+00:01:46.935 --> 00:01:50.081
+In this Onyx run, one vote
+kept the funds locked.
+
+36
+00:01:50.086 --> 00:01:51.762
+The second released them.
+
+37
+00:01:53.127 --> 00:01:55.310
+Now switch to Gno.land mainnet.
+
+38
+00:01:55.315 --> 00:02:00.146
+Here is a different job, settled with
+real tokens using project accounts.
+
+39
+00:02:01.431 --> 00:02:05.464
+The creator signed in Adena to
+fund a thousand micro GNOT.
+
+40
+00:02:05.469 --> 00:02:09.440
+The task was to explain why
+wet tires work in heavy rain.
+
+41
+00:02:10.521 --> 00:02:13.534
+The worker submitted with
+the command line wallet.
+
+42
+00:02:13.539 --> 00:02:14.698
+The key detail?
+
+43
+00:02:14.703 --> 00:02:19.304
+Grooves channel water away, so the rubber
+can stay in contact with the road.
+
+44
+00:02:20.434 --> 00:02:22.671
+Gemini accepted the explanation.
+
+45
+00:02:22.676 --> 00:02:25.604
+The verifier recorded
+its decision on chain.
+
+46
+00:02:25.609 --> 00:02:30.434
+You can check the evidence and the
+transaction that actually moved the funds.
+
+47
+00:02:31.462 --> 00:02:35.465
+Nine hundred eighty units for the
+work, and twenty for the protocol.
+
+48
+00:02:35.470 --> 00:02:39.117
+In this test, both transfers
+went to the same project wallet.
+
+49
+00:02:39.122 --> 00:02:40.893
+Network costs were separate.
+
+50
+00:02:41.962 --> 00:02:44.533
+Open Proof Explorer to trace every step.
+
+51
+00:02:44.538 --> 00:02:48.097
+Match the three transaction
+hashes against the public ledger,
+
+52
+00:02:48.102 --> 00:02:50.892
+or download the proof
+and check it yourself.
+
+53
+00:02:51.893 --> 00:02:54.377
+Creators can draft a rubric with AI.
+
+54
+00:02:54.382 --> 00:02:57.907
+Contributors can build a track
+record with verified work,
+
+55
+00:02:57.912 --> 00:03:01.495
+and developers can use the
+software kit to read proofs.
+
+56
+00:03:02.514 --> 00:03:05.685
+Our roadmap starts with a
+limited mainnet rollout.
+
+57
+00:03:05.690 --> 00:03:08.415
+Next, we want more independent reviewers,
+
+58
+00:03:08.420 --> 00:03:11.813
+and broader evidence checks
+before raising the limits.
+
+59
+00:03:13.000 --> 00:03:17.380
+From a single line of team radio
+to a payment anyone can verify.
+
+60
+00:03:17.385 --> 00:03:20.653
+This is Proof Circuit, by Rubric Protocol.

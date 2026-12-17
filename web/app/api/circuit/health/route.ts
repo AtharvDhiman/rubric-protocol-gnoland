@@ -1,7 +1,7 @@
 import { realmStatus, getSettings, network, walletFunds } from "@/lib/server/chain";
 import { keyAddress, mainnetSignerMatches, mainnetVerifierAddress, signingKey, verifierConfigured } from "@/lib/server/gnokey";
 import { isMainnetScope } from "@/lib/server/realm-context";
-import { mainnetBudget } from "@/lib/server/mainnet-budget";
+import { attemptReserve, fundedAttempts, mainnetAttemptLimit, mainnetBudget } from "@/lib/server/mainnet-budget";
 import { checkDatabase } from "@/lib/server/storage";
 import { operator } from "@/lib/server/verify";
 import { runVerdict } from "@/lib/verifier";
@@ -24,11 +24,18 @@ export async function GET() {
   ]);
   const config = status === "active" ? await getSettings().catch(() => null) : null;
   const verifier = isMainnetScope() ? mainnetVerifierAddress() : undefined;
+  const [budget, funds] = await Promise.all([
+    isMainnetScope() && database === "connected" ? mainnetBudget() : null,
+    verifier && config?.verifier === verifier ? walletFunds(verifier).catch(() => null) : null,
+  ]);
   const mainnet = isMainnetScope() ? {
     verifier: verifier ?? null,
     keyVerified: !!verifier && await mainnetSignerMatches(verifier),
     verifierMatchesRealm: !!verifier && config?.verifier === verifier,
-    attemptsLeft: database === "connected" ? (await mainnetBudget()).remaining : null,
+    attemptLimit: mainnetAttemptLimit(),
+    attemptsLeft: budget?.remaining ?? null,
+    fundedAttempts: budget && funds ? fundedAttempts(budget.remaining, funds) : null,
+    reservePerAttemptUgnot: attemptReserve,
   } : undefined;
   return Response.json(
     {
@@ -39,7 +46,11 @@ export async function GET() {
       realmStatus: status,
       awaitingApproval: status === "pending",
       callable: Boolean(config),
-      fundingError: config ? await fundingError(config) : undefined,
+      fundingError: database !== "connected" ? "Verification storage unavailable." :
+        config ? await fundingError(config, mainnet ? {
+          signerMatches: mainnet.keyVerified && mainnet.verifierMatchesRealm,
+          funded: (mainnet.fundedAttempts ?? 0) > 0, funds,
+        } : undefined) : undefined,
       verifierConfigured: verifierConfigured(),
       geminiConfigured: Boolean(process.env.GEMINI_API_KEY),
     },

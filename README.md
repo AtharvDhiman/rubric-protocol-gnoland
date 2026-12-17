@@ -16,6 +16,20 @@ Mainnet realm or package path: `gno.land/r/g1nq9yancgvdp3xqwwzchnl39hd9qluq87dj4
 
 Select **Verify mainnet** in [Proof Explorer](https://rubric-protocol-gnoland.vercel.app/proof#mainnet) or run `node scripts/verify-mainnet.mjs` from the repository root. This read-only check compares both transactions with their blocks, verifies their hashes and results, checks the storage deposit and reads the current pause state. See the [release record](MAINNET_READINESS.md) for verification details.
 
+## Follow the first mainnet payout
+
+[Watch the 3:24 film](https://rubric-protocol-gnoland.vercel.app/showcase) with English or Hindi subtitles. [Open the same bounty](https://rubric-protocol-gnoland.vercel.app/mainnet/proof/702d950439034efc8ab51faa09479b03) and select **Verify proof**. The creator funded 0.001 GNOT using Adena. The worker submitted with gnokey. Gemini evaluated the explanation of wet-weather tires off chain. The verifier signed the approval. The realm sent 980 ugnot to the worker and 20 ugnot to the fee recipient in separate transfers. Both addresses belonged to the same project wallet for this test. Network costs were separate.
+
+| Signed call | Mainnet block |
+| --- | --- |
+| [Seal](https://rpc.gno.land/tx?hash=0xC7DFF10B56EC31EAE02E85C3CB567D88C23FFE6DE639C73C66F67BFCEF4FD922) | 2,341,634 |
+| [SubmitWork](https://rpc.gno.land/tx?hash=0xC4D86172D3442B29926FCDA13D5CD95ED140EF3F82C088401728A8DAC7DBB94B) | 2,341,649 |
+| [RecordVerdict](https://rpc.gno.land/tx?hash=0xA6E9499A652E714057A00C29DE7A24A16BDDDFB8B9CAE0051E39B0067B4CB474) | 2,341,657 |
+
+Run `node scripts/verify-mainnet-payout.mjs` on Node 22+ to compare the public evidence hashes, signed calls, inclusion and bank transfers with mainnet. No wallet is needed. This verifies what the signer recorded, not the accuracy of a model's judgment.
+
+The [review queue](https://rubric-protocol-gnoland.vercel.app/mainnet/circuit?view=review) requires independent on-chain authorization. The [Workflow Garage](https://rubric-protocol-gnoland.vercel.app/mainnet/workflows) covers teams, assignment, revisions, milestones, quorum and dispute actions. See the [operator guide](docs/mainnet-workflows.md) for the distinction between live standard settlement and locally tested workflow controls. New panel creation remains off on the hosted mainnet signer.
+
 ## Verified Onyx testnet transactions
 
 **15 December 2026 · V25 now accepts new bounties**
@@ -142,7 +156,7 @@ Review the [audit](docs/FINAL_AUDIT_REPORT.md), [test results](TEST_REPORT.md), 
 
 [Production app](https://rubric-protocol-gnoland.vercel.app/) · [Guided demo](https://rubric-protocol-gnoland.vercel.app/demo) · [Proof Explorer](https://rubric-protocol-gnoland.vercel.app/proof)
 
-[Hackathon submission packet](submission/DORAHACKS_SUBMISSION.md) · [Captioned walkthrough](submission/demo-video.mp4) · [Execution status](HACKATHON_EXECUTION_STATUS.md)
+[Hackathon submission packet](submission/DORAHACKS_SUBMISSION.md) · [Project film](https://rubric-protocol-gnoland.vercel.app/showcase) · [Archival walkthrough](submission/demo-video.mp4) · [Execution status](HACKATHON_EXECUTION_STATUS.md)
 
 Use **Verify Proof** to recheck the current task and successful transaction receipts against trusted RPC reads. Download a bundle to rehash its criteria, submission and verdict offline with `npm run verify:proof -- path/to/proof.json` from `web`. The explorer also checks signatures on hold notes and public review requests. Proof verification establishes integrity and settlement. It relies on the chain RPC and authorized decision makers. The [local settlement example](docs/local-proof-example.json) came from a completed payout on the development validator. Select **Load a local validator example** in [Proof Explorer](https://rubric-protocol-gnoland.vercel.app/proof) to verify a separate [signed refund proof](web/public/examples/local-review-proof.json).
 

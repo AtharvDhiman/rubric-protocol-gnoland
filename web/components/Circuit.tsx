@@ -16,6 +16,8 @@ import preflight from "./BountyPreflight.module.css";
 import styles from "./Circuit.module.css";
 import { assertRouteNetwork as assertNetwork, mainnetNetwork, realmPaths } from "@/lib/realm-paths";
 import { mainnetCallError, MainnetCosts, MainnetTerms, standardBounty } from "./MainnetTerms";
+import { MainnetDecision, MainnetReview } from "./MainnetReview";
+import { mainnetReviewError, reviewAction } from "@/lib/mainnet-review";
 import { isRetiredRealm, onyxV25Realm, v25FundingError } from "@/lib/realm-release";
 import { onyxV24Realm } from "@/lib/onyx-v24";
 import { checkFunds, connectWallet, currentAccount, callRealm, signNote, UnknownTransactionError } from "@/lib/adena";
@@ -58,6 +60,7 @@ import {
   validateReviewHoldReason,
   reviewHoldHash,
   validateDecision,
+  type ReviewDecision,
 } from "@/lib/review";
 
 type State = Partial<Report> & {
@@ -73,6 +76,7 @@ type State = Partial<Report> & {
   ready: boolean;
   fundingError?: string;
   mainnetAttemptsLeft?: number;
+  projectMilestone?: boolean;
   realmStatus?: "active" | "pending" | "rejected" | "unavailable" | "misconfigured";
   nextCursor?: string | null;
   onChainTotal?: number;
@@ -128,7 +132,7 @@ export function Circuit({ v24 = false, v25 = false, mainnet = false }: { v24?: b
   const router = useRouter();
   const id = params.get("id");
   const requestedView = params.get("view") ?? "grid";
-  const view = id ? "detail" : mainnet && !["grid", "mine", "create", "stats", "monitor"].includes(requestedView)
+  const view = id ? "detail" : mainnet && !["grid", "mine", "create", "stats", "monitor", "review"].includes(requestedView)
     ? "grid" : requestedView;
   const page = Math.max(0, Number(params.get("page")) || 0);
   const [read, setRead] = useState<{ key: string; data?: State; error?: string }>();
@@ -168,6 +172,7 @@ export function Circuit({ v24 = false, v25 = false, mainnet = false }: { v24?: b
     args: string[];
     rubric?: Rubric;
     submission?: string;
+    decision?: ReviewDecision;
   } | null>(null);
   function link(key: string, value: string) {
     const next = new URLSearchParams(filters);
@@ -332,8 +337,15 @@ export function Circuit({ v24 = false, v25 = false, mainnet = false }: { v24?: b
         if (mainnet && evidence.action === "receipt" &&
             (result.task?.id !== evidence.id || result.task.status !== "REFUNDED" || result.task.method !== "expiry"))
           throw new Error("Waiting for the mainnet reclaim receipt.");
+        if (mainnet && evidence.action === "review" &&
+            (result.task?.id !== evidence.id || result.task.method !== "human" || result.task.signer !== evidence.address ||
+              !result.task.verdict || !["SETTLED", "REFUNDED"].includes(result.task.status)))
+          throw new Error("Waiting for the signed review and mainnet outcome.");
         remember(null);
         setNotice(evidence.action === "receipt" ? `Reclaim confirmed on mainnet. Transaction ${evidence.tx}`
+          : mainnet && evidence.action === "review" ?
+            `Mainnet ${result.task.status === "SETTLED" ? "payout" : "refund"} confirmed. ` +
+              (evidence.tx ? "Transaction " + evidence.tx : "Open the public proof to check receipts.")
           : "Evidence published. Its hash matches the on-chain commitment." + (evidence.tx ? " Transaction " + evidence.tx : ""));
         return;
       } catch (error) {
@@ -388,7 +400,7 @@ export function Circuit({ v24 = false, v25 = false, mainnet = false }: { v24?: b
         (now < workflow.revisionUntil || args[3] === "true"))
         throw new Error("A revision is pending. After its deadline only a rejection is allowed without resubmission.");
     }
-    const funds = await checkFunds(net, address, amount, mainnet ? { method, id: args[0] } : undefined);
+    const funds = await checkFunds(net, address, amount, mainnet ? reviewAction(method, args) : undefined);
     setRiskAccepted(false);
     setPreview({
       funds,
@@ -398,6 +410,7 @@ export function Circuit({ v24 = false, v25 = false, mainnet = false }: { v24?: b
       args,
       rubric: evidence?.action === "rubric" ? (evidence.value as Rubric) : undefined,
       submission: mainnet && evidence?.action === "submission" ? String(evidence.value) : undefined,
+      decision: mainnet && evidence?.action === "review" ? evidence.value as ReviewDecision : undefined,
     });
     const accepted = await new Promise<boolean>((resolve) => {
       decision.current = resolve;
@@ -551,7 +564,7 @@ export function Circuit({ v24 = false, v25 = false, mainnet = false }: { v24?: b
   const receipt = state?.receipts?.find((r) => r.task === id && r.hash === params.get("tx"));
   const holdReceipt = state?.receipts?.find((r) => r.task === id && r.method === "RecordHold");
   const isSealedVerifier = Boolean(state?.quorum?.members.includes(address));
-  const standard = !mainnet || !!task && standardBounty(task);
+  const standard = !mainnet || !!task && standardBounty(task) && !state?.projectMilestone;
   const reviewError = mainnet && preview && mainnetCallError(preview, state, task);
   const workerError = mainnet && task && mainnetCallError({
     signer: address, method: "SubmitWork", args: [task.id], amount: 0,
@@ -564,7 +577,9 @@ export function Circuit({ v24 = false, v25 = false, mainnet = false }: { v24?: b
     state?.config &&
     ((task.status === "OPEN" && now >= task.deadline) ||
       (["SUBMITTED", "HELD", "DISPUTED"].includes(task.status) && now >= task.deadline + state.config.grace));
-  const reviewable =
+  const mainnetHold = mainnet && standard && task?.status === "HELD";
+  const reviewReason = mainnetHold && state ? mainnetReviewError(task, address, state) : undefined;
+  const reviewable = mainnet ? mainnetHold && !reviewReason :
     advanced &&
     task &&
     state?.reviewer &&
@@ -605,9 +620,11 @@ export function Circuit({ v24 = false, v25 = false, mainnet = false }: { v24?: b
             </>}
             <Digest label="Call arguments" value={preview.args.join(" · ")} />
             {mainnet ? <>
+              {preview.decision && task && state?.config && <MainnetDecision task={task} config={state.config}
+                decision={preview.decision} approved={preview.args[3] === "true"} />}
               {state?.config && <MainnetCosts method={preview.method} funds={preview.funds} amount={preview.amount}
-                bounty={preview.amount || task?.amount || 0} config={state.config} />}
-              {state?.config && preview.method !== "Reclaim" && <MainnetTerms
+                bounty={preview.amount || task?.amount || 0} config={state.config} approved={preview.args[3] === "true"} />}
+              {state?.config && !["Reclaim", "RecordVerdict"].includes(preview.method) && <MainnetTerms
                 config={state.config} attempts={state.mainnetAttemptsLeft}
                 deadline={preview.method === "Seal" ? Number(preview.args[2]) : task?.deadline} />}
               {(reviewError || preview.amount > 0 && fundingError) &&
@@ -705,14 +722,14 @@ export function Circuit({ v24 = false, v25 = false, mainnet = false }: { v24?: b
         {!version && net?.chainId === "onyx-1" && net.realm + "/v24" === onyxV24Realm && (
           <Link href="/v24/circuit">Onyx V24</Link>
         )}
-        {!mainnet && <>
+        {mainnet ? <Link href="/mainnet/workflows">Workflows</Link> : <>
           <Link href={prefix + "/verifiers"}>Verifiers</Link>
           <Link href={prefix + "/safety-car"}>Safety Car</Link>
           <Link href={prefix + "/garage"}>Agent Garage</Link>
           <Link href={prefix + "/workflows"}>Workflows</Link>
           {version && <Link href={prefix + "/teams"}>Teams</Link>}
-          <Link aria-current={view === "review" ? "page" : undefined} href={circuitPath + "?view=review"}>Review</Link>
         </>}
+        <Link aria-current={view === "review" ? "page" : undefined} href={circuitPath + "?view=review"}>Review</Link>
       </CircuitTools>
       <div className={`wallet-help ${styles.resources}`}>
         <a href="https://adena.app/">Get Adena ↗</a> {walletChain === "onyx-1" && <a href="https://faucet.gno.land/">Get test GNOT ↗</a>}
@@ -981,7 +998,8 @@ export function Circuit({ v24 = false, v25 = false, mainnet = false }: { v24?: b
             <Link className="eyebrow" href={proofPath+"/"+task.id}>Open public proof ↗</Link>
             {!readOnly && standard && state.config && <TaskGuidance task={task} address={address} now={now} config={state.config}
               reviewable={!!reviewable} sealedVerifier={isSealedVerifier} />}
-            {!standard && <p className={preflight.hint}>This bounty uses an advanced workflow. Only standard mainnet bounties can be signed here.</p>}
+            {!standard && <p className={preflight.hint}>This bounty uses an advanced workflow.{" "}
+              <Link href={`/mainnet/workflows?id=${task.id}`}>Open workflow controls</Link></p>}
             <div className="facts">
               <span>
                 Poster <code>{short(task.poster)}</code>
@@ -1220,7 +1238,27 @@ export function Circuit({ v24 = false, v25 = false, mainnet = false }: { v24?: b
               <p>{note.reason}</p><code>{note.signer}</code><small>{new Date(note.time).toLocaleString()}</small>
             </div>)}
           </section>}
-          {reviewable && task.status === "HELD" && net && (
+          {mainnetHold && state.config && <MainnetReview task={task} config={state.config} reason={reviewReason} />}
+          {mainnetHold && (!holdReceipt || !task.hold) && (
+            <form className="panel form" onSubmit={event => {
+              event.preventDefault();
+              const data = new FormData(event.currentTarget);
+              void action(async () => {
+                if (!task.hold) await publish({ action: "recover", id: task.id, value: {
+                  rubric: null, submission: null, verdict: null, hold: String(data.get("holdReason")).trim(),
+                }});
+                if (!holdReceipt) await publish({ action: "receipt", id: task.id, value: null,
+                  tx: String(data.get("holdTx")).trim().toLowerCase().replace(/^0x/, "") });
+                setNotice("Checked the supplied evidence against mainnet. No transaction was signed.");
+              });
+            }}>
+              <h3>Restore hold evidence</h3>
+              {!task.hold && <label>Original public referral reason<textarea required name="holdReason" maxLength={600} /></label>}
+              {!holdReceipt && <label>RecordHold transaction hash<input required name="holdTx" pattern="(0x)?[0-9a-fA-F]{64}" /></label>}
+              <button className="button outline" disabled={busy}>Check existing hold</button>
+            </form>
+          )}
+          {!mainnet && reviewable && task.status === "HELD" && net && (
             <form
               className="panel form"
               onSubmit={(event) => {
@@ -1251,7 +1289,7 @@ export function Circuit({ v24 = false, v25 = false, mainnet = false }: { v24?: b
             </form>
           )}
           {reviewable && (
-            <form className="panel form" onSubmit={human} key={task.status}>
+            <form className="panel form" onSubmit={human} key={[task.id, task.submissionHash, task.status, address].join(":")}>
               <h2>Independent review</h2>
               {visual && task.submission && <ImageCheck text={task.submission} />}
               {task.status === "SUBMITTED" ? (
@@ -1286,12 +1324,12 @@ export function Circuit({ v24 = false, v25 = false, mainnet = false }: { v24?: b
                   </label>
                 </>
               )}
-              <WalletCheck address={address} funds={state.funds} />
+              <WalletCheck address={address} funds={state.funds} chainId={walletChain} />
               <button
                 className="button primary"
                 disabled={busy || !!signingShortfall || (task.status !== "SUBMITTED" && (!task.rubric || !task.submission))}
               >
-                {task.status === "SUBMITTED" ? "Sign hold" : "Sign verdict"}
+                {mainnet ? "Preview mainnet decision" : task.status === "SUBMITTED" ? "Sign hold" : "Sign verdict"}
               </button>
             </form>
           )}

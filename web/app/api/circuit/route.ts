@@ -15,6 +15,8 @@ import {
 } from "@/lib/circuit";
 import { verifyBundle, type ProofBundle } from "@/lib/proof";
 import { hashVerdictHex } from "@/lib/hash";
+import { mainnetReviewError, standardBounty } from "@/lib/mainnet-review";
+import { freshMainnetReview, needsVerification, standardMainnetTask } from "@/lib/server/mainnet-review";
 import { buildReviewedVerdict, challengeHash, decisionApproves, reviewHoldHash, validateDecision, validateReviewHoldReason } from "@/lib/review";
 import {
   chainHead,
@@ -35,7 +37,7 @@ import {
 import { fundingError, health, queue, selectTasks } from "@/lib/server/dashboard";
 import { projectTask, warmTaskIndex, chainTaskCount } from "@/lib/server/task-index";
 import { verifiedNote } from "@/lib/server/notes";
-import { capture, matchesProofEvent } from "@/lib/server/receipts";
+import { capture, confirmReceipts, matchesProofEvent } from "@/lib/server/receipts";
 import {
   checkDatabase,
   enqueue,
@@ -46,6 +48,7 @@ import {
   indexAnalytics,
   taskPage,
   receiptsForTasks,
+  putReceipt,
   heartbeat,
   receipts,
   holdNotes,
@@ -156,11 +159,24 @@ export async function GET(request: Request) {
       const mainnet = net.chainId === "gnoland-1";
       if (mainnet && !isMainnetScope()) return error("Use the dedicated mainnet route.", 403);
       const method = params.get("method");
+      let review: { id: string; submission: string } | undefined;
       if (mainnet && method !== null) {
-        if (!id || !["Seal","SubmitWork","Reclaim"].includes(method) || (method === "Seal") !== funding)
+        if (!id || !["Seal","SubmitWork","Reclaim","RecordVerdict"].includes(method) || (method === "Seal") !== funding)
           return error("Invalid mainnet action.", 400);
         const [task, time, settings] = await Promise.all([getTask(id), chainTime(), getSettings()]);
         if (funding && task) return error("A bounty with this ID already exists.", 409);
+        if (method === "RecordVerdict") {
+          if (!task || task.id !== id || task.status !== "HELD" || params.get("submission") !== task.submissionHash)
+            return error("Refresh the held submission before signing.", 409);
+          if (!await isReviewer(viewer)) return error("An authorized reviewer is required.", 403);
+          const [view, history, fresh] = await Promise.all([expand(task), receipts(scope(), id), freshMainnetReview(task)]);
+          if (!fresh) return error("Refresh mainnet and check that this is a standard bounty.", 409);
+          const reason = mainnetReviewError(view, viewer, {
+            config: settings, reviewer: true, serverTime: Math.max(Date.now() / 1000, time), receipts: history,
+          });
+          if (reason) return error(reason, 409);
+          review = { id, submission: task.submissionHash };
+        }
         if (method === "SubmitWork" && (!task || task.status !== "OPEN" || task.poster === viewer ||
             time >= task.deadline || viewer === settings.verifier || task.quorumThreshold || task.panelSize ||
             task.challenge || task.revisionLimit || task.participation && task.participation !== "open"))
@@ -179,7 +195,7 @@ export async function GET(request: Request) {
       const quote = await walletFunds(viewer);
       if (mainnet && quote.fee > mainnetGasFee) return error("Mainnet gas has exceeded the wallet estimate.", 409);
       return reply({ ...quote, chainId: net.chainId, realm: net.realm,
-        ...(mainnet ? { fee: mainnetGasFee, viewer, funding } : {}) });
+        ...(mainnet ? { fee: mainnetGasFee, viewer, funding, review } : {}) });
     }
     const [now, config, stats, detail, reviewer, funds] = await Promise.all([
       chainTime(),
@@ -213,11 +229,13 @@ export async function GET(request: Request) {
       page, cursor: cursor ?? undefined,
     });
     const records = await Promise.all(indexed.tasks.map(expand));
-    const [quorum, workflow, panel, history] = await Promise.all([
+    const [quorum, workflow, panel, history, standard] = await Promise.all([
       detail?.quorumThreshold ? getVerifierQuorum(detail.id) : null,
       detail?.revisionLimit ? getWorkflow(detail.id) : null,
       detail?.panelSize ? getPanel(detail.id) : null,
       detail ? receipts(scope(), detail.id) : isMine ? receiptsForTasks(scope(), records.map(t => t.id)) : [],
+      isMainnetScope() && detail && standardBounty(detail) && ["OPEN", "HELD", "SUBMITTED"].includes(detail.status)
+        ? standardMainnetTask(detail) : undefined,
     ]);
     const events = detail ? history.filter(r => matchesProofEvent(detail, r, workflow, quorum, panel)) : history;
     const activity = isMine && viewer ? selectTasks(records, new URLSearchParams("view=mine"), viewer, events,
@@ -233,6 +251,7 @@ export async function GET(request: Request) {
       reviewer,
       funds: isMainnetScope() && funds ? { ...funds, fee: Math.max(funds.fee, mainnetGasFee) } : funds,
       ...(isMainnetScope() ? { mainnetAttemptsLeft: (await mainnetBudget()).remaining } : {}),
+      ...(standard === false ? { projectMilestone: true } : {}),
       task: detail ? await expand(detail) : null,
       ...(quorum ? { quorum } : {}),
       ...(panel ? { panel } : {}),
@@ -278,7 +297,7 @@ export async function POST(request: Request) {
   const parsed = command.safeParse(body.value);
   if (!parsed.success) return error("Invalid request.", 400);
   const { action, id, address, value } = parsed.data;
-  if (isMainnetScope() && !["rubric", "submission", "receipt", "recover"].includes(action))
+  if (isMainnetScope() && !["rubric", "submission", "receipt", "recover", "review", "hold", "challenge"].includes(action))
     return error("This action is unavailable on the mainnet circuit.", 403);
   if ((["verify","monitor","retry"].includes(action)) && !operator(request))
     return error("Operator authorization required.", 401);
@@ -292,6 +311,7 @@ export async function POST(request: Request) {
     }
     const task = await getTask(id!);
     if (!task) return error("Wait for the task to be confirmed on Gno.land.", 409);
+    if (task.id !== id) return error("The realm returned a different bounty.", 409);
     const key = scope();
     if (action === "note" || action === "dispute") {
       if (!address || task.status !== "HELD" || (await chainTime()) >= task.deadline + (await getSettings()).grace)
@@ -327,7 +347,7 @@ export async function POST(request: Request) {
         const content = evidence.data[check.field];
         await saveEvidence(key, task.id, kind, check.digest, kind === "rubric" ? parseRubric(content)
           : kind === "submission" ? parseSubmission(content) : content);
-        if (check.field==="submission" && task.status==="SUBMITTED" && !task.quorumThreshold) await enqueue(key,task.id);
+        if (check.field==="submission" && await needsVerification(task)) await enqueue(key,task.id);
       }
     }
     if (action === "rubric") {
@@ -346,10 +366,10 @@ export async function POST(request: Request) {
     if (action === "submission") {
       const submission = parseSubmission(value);
       if (!matchesSubmission(task, submission)) return error("Work does not match the committed hash.", 409);
-      const saved = await saveEvidence(key, task.id, "submission", task.submissionHash, submission);
       // Revisions remain with the reviewer. Replaying evidence after settlement
       // must not create a new verifier job or consume a provider request.
-      const needsVerifier = task.status === "SUBMITTED" && !task.quorumThreshold;
+      const needsVerifier = await needsVerification(task);
+      const saved = await saveEvidence(key, task.id, "submission", task.submissionHash, submission);
       if (needsVerifier) await enqueue(key, task.id);
       // The verifier handles visual referrals and deterministic checks without model credentials.
       if (needsVerifier && saved && process.env.VERCEL === "1" && verifierConfigured()) {
@@ -366,7 +386,11 @@ export async function POST(request: Request) {
       }
     }
     if (action === "hold" || action === "review") {
-      if (!address || !(await isReviewer(address)) || address === task.poster || address === task.worker)
+      // For a completed mainnet review, the realm's signed human verdict is
+      // authoritative even if the reviewer has since lost their permission.
+      const signedReview = isMainnetScope() && action === "review";
+      if (!address || (!signedReview && !(await isReviewer(address))) || address === task.poster || address === task.worker ||
+          task.teamShares?.some(part => part.wallet === address))
         return error("An independent reviewer is required.", 403);
       if (action === "hold") {
         const reason = typeof value === "string" ? value.trim() : "";
@@ -388,11 +412,24 @@ export async function POST(request: Request) {
         });
         if (hashVerdictHex(verdict) !== task.verdictHash)
           return error("Verdict does not match the signed commitment.", 409);
+        if (signedReview) {
+          const revised = !task.holdHash && !task.disputeHash && (task.revisionLimit ?? 0) > 0 &&
+            (await getWorkflow(task.id))?.revisions.at(-1)?.after === task.submissionHash;
+          if (task.status !== (verdict.approved ? "SETTLED" : "REFUNDED") || task.confidence !== verdict.confidence ||
+              (!task.holdHash && !task.disputeHash && !revised) || !task.submissionHash || !task.worker)
+            return error("The confirmed mainnet outcome does not match this review.", 409);
+          if (parsed.data.tx) {
+            const events = await confirmReceipts(task, parsed.data.tx, null, null, (await getSettings()).feeBps);
+            const payment = events.find(row => row.method === "RecordVerdict" && row.transfersMatch === true);
+            if (!payment) return error("Waiting for a matching mainnet payment receipt.", 409);
+            await putReceipt(key, payment);
+          }
+        }
         await saveEvidence(key, task.id, "verdict", task.verdictHash, verdict);
       }
     }
     await projectTask(task, key);
-    if (parsed.data.tx) {
+    if (parsed.data.tx && !(isMainnetScope() && action === "review")) {
       const found = await capture(task, parsed.data.tx).catch(() => false);
       if (action === "receipt" && !found) return error("Transaction does not match this task.", 409);
     }

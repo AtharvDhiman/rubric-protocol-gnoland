@@ -4,10 +4,13 @@ import { BountyDraft } from "@/components/BountyDraft";
 import { FundingPreview, WalletCheck } from "@/components/BountyPreflight";
 import { Circuit } from "@/components/Circuit";
 import { mainnetCallError, MainnetCosts, MainnetTerms, standardBounty } from "@/components/MainnetTerms";
+import { MainnetDecision, MainnetReview } from "@/components/MainnetReview";
 import { Certificate } from "@/components/ProofExplorer";
 import { bountyQuote } from "@/lib/bounty-preflight";
 import { mainnetBountyCap, mainnetGasFee, type RealmConfig, type TaskView } from "@/lib/circuit";
-import { hashRubricHex } from "@/lib/hash";
+import { hashRubricHex, hashSubmissionHex } from "@/lib/hash";
+import { creator } from "@/lib/mainnet-deployment.mjs";
+import { reviewHoldHash } from "@/lib/review";
 import { mainnetNetwork } from "@/lib/realm-paths";
 import type { ProofBundle } from "@/lib/proof";
 import Mainnet from "./page";
@@ -46,9 +49,10 @@ describe("mainnet circuit navigation", () => {
     expect(html(<Mainnet />)).toContain('href="/mainnet/circuit"');
     const grid = html(<Circuit mainnet />);
     expect(grid).toContain("Real GNOT");
-    for (const path of ["/mainnet", "/mainnet/proof", "/mainnet/circuit?view=create", "/mainnet/circuit?view=mine"])
+    for (const path of ["/mainnet", "/mainnet/proof", "/mainnet/circuit?view=create", "/mainnet/circuit?view=mine",
+      "/mainnet/workflows", "/mainnet/circuit?view=review"])
       expect(grid).toContain('href="' + path + '"');
-    expect(grid).not.toMatch(/Onyx|test GNOT|\/v25|\/v24|workflows|safety-car|garage|verifiers|view=review/);
+    expect(grid).not.toMatch(/Onyx|test GNOT|\/v25|\/v24|safety-car|garage|verifiers/);
     const listing = html(await Proofs({ searchParams: Promise.resolve({ search: " Lap time " }) }));
     expect(listing).toContain('action="/mainnet/proof"');
     expect(listing).toContain('value="Lap time"');
@@ -81,6 +85,42 @@ describe("mainnet circuit navigation", () => {
 });
 
 describe("mainnet wallet review", () => {
+  it("rechecks held evidence, roles and expiry while reviewing a manual decision", () => {
+    const wallet = (letter: string) => "g1" + letter.repeat(38);
+    const hold = "Inspect telemetry", submission = "Lap time 1:40";
+    const held: TaskView = { ...task, status: "HELD", worker: wallet("a"), poster: wallet("c"),
+      hold, holdHash: reviewHoldHash(hold), submission, submissionHash: hashSubmissionHex(submission) };
+    const terms = { ...config, paused: true, admin: creator, feeRecipient: creator, verifier: wallet("d") };
+    const holder = wallet("e"), reviewer = wallet("f");
+    const context = { ...state, config: terms, reviewer: true,
+      receipts: [{ task: id, commitment: held.holdHash, signer: holder, method: "RecordHold",
+        height: 1, time: 1, hash: "a".repeat(64) }] };
+    const call = { method: "RecordVerdict", signer: reviewer, amount: 0,
+      args: [id, held.submissionHash, "b".repeat(64), "true", "100"] };
+    expect(mainnetCallError(call, context, held)).toBeUndefined();
+    for (const signer of [held.worker, held.poster, terms.verifier, terms.admin, holder, ""])
+      expect(mainnetCallError({ ...call, signer }, context, held)).toBeTruthy();
+    for (const change of [{ reviewer: false }, { receipts: [] }, { serverTime: task.deadline + terms.grace },
+      { projectMilestone: true }, { config: { ...terms, feeRecipient: wallet("z") } }])
+      expect(mainnetCallError(call, { ...context, ...change }, held)).toBeTruthy();
+    for (const change of [{ submission: "stale" }, { hold: "stale" }, { rubric: null }, { challenge: true },
+      { submissionHash: "d".repeat(64) }, { status: "SUBMITTED" as const }])
+      expect(mainnetCallError(call, context, { ...held, ...change })).toBeTruthy();
+    const panel = html(<MainnetReview task={held} config={terms} />);
+    expect(panel).toContain("Manual review uses no AI attempts");
+    expect(html(<MainnetReview task={held} config={terms} reason="Not authorized" />)).not.toContain("Ready for your review");
+    for (const approved of [true, false]) {
+      const decision = { clauses: [{ index: 0, passed: approved, reason: "Timing sheet" }], summary: "Public review" };
+      const preview = html(<MainnetDecision task={held} config={terms} decision={decision} approved={approved} />);
+      expect(preview).toContain(approved ? held.worker : held.poster);
+      expect(preview).not.toContain(approved ? held.poster : held.worker);
+      expect(preview).toContain("Timing sheet");
+      const costs = html(<MainnetCosts method="RecordVerdict" funds={funds} amount={0} bounty={held.amount}
+        config={terms} approved={approved} />);
+      expect(costs).toContain(approved ? "Release escrow" : "Refund escrow");
+      expect(costs.includes("Fee on approval")).toBe(approved);
+    }
+  });
   it("distinguishes escrow, fee, storage, gas and the creator or worker shortfall", () => {
     const review = (call: typeof seal) => html(<MainnetCosts {...call} funds={funds} bounty={task.amount} config={config} />);
     for (const text of ["0.1 GNOT", "0.098 GNOT", "0.002 GNOT", "1 GNOT", "0.022 GNOT", "1.122 GNOT", "real GNOT"])

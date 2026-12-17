@@ -5,7 +5,7 @@ import { assertRouteNetwork } from "@/lib/realm-paths";
 import { isRetiredRealm } from "@/lib/realm-release";
 import { useState, type FormEvent } from "react";
 import { gnot, maxDeposit, parseRubric, toUgnot, type CircuitNetwork, type RealmConfig } from "@/lib/circuit";
-import { callRealm, checkFunds, UnknownTransactionError, validGnoAddress } from "@/lib/adena";
+import { callMainnetWorkflow, callRealm, checkFunds, UnknownTransactionError, validGnoAddress } from "@/lib/adena";
 import { categories, hashRubricHex } from "@/lib/hash";
 import { requestJson } from "@/lib/wallet-web";
 import { panelDuration } from "./PanelProgress";
@@ -55,7 +55,7 @@ export function WorkflowFunding({
   fundingError?: string;
   onFunded: (id: string, project: boolean, message: string) => void;
 }) {
-  const { circuitApi, v24, v25 } = useRealmPaths();
+  const { circuitApi, v24, v25, mainnet } = useRealmPaths();
   const retired = isRetiredRealm(network);
   const [mode, setMode] = useState("selection");
   const [count, setCount] = useState(2);
@@ -77,7 +77,7 @@ export function WorkflowFunding({
     let transaction: string | undefined;
     let saved = false;
     try {
-      assertRouteNetwork(network, v24, v25);
+      assertRouteNetwork(network, v24, v25, mainnet);
       if (retired || fundingError || config.paused)
         throw new Error(fundingError || "New bounties are paused.");
       if (localStorage.getItem(recoveryKey))
@@ -135,14 +135,20 @@ export function WorkflowFunding({
         args.push(mode, String(revisions), String(until), revisions ? value("revisionReasons") : "",
           shares.map(part => `${part.account}:${part.ugnot}`).join(","));
       }
-      const funds = await checkFunds(network, wallet, total);
-      if (!window.confirm(`Fund ${length} ${length === 1 ? "bounty" : "milestones"} on ${network.chainId}?\n${network.realm}\nEscrow ${gnot(total)} GNOT · Gas reserve ${gnot(funds.fee)} GNOT · Storage cap ${gnot(maxDeposit)} GNOT\nConfirm the final fee in Adena.`))
+      const reviewer = value("reviewer");
+      if (mainnet && (!independent(reviewer) || reviewer === config.admin || !fields.has("manualReview")))
+        throw new Error("Confirm an independent mainnet reviewer is available before funding.");
+      const funds = mainnet ? undefined : await checkFunds(network, wallet, total);
+      if (funds && !window.confirm(`Fund ${length} ${length === 1 ? "bounty" : "milestones"} on ${network.chainId}?\n${network.realm}\nEscrow ${gnot(total)} GNOT · Gas reserve ${gnot(funds.fee)} GNOT · Storage cap ${gnot(maxDeposit)} GNOT\nConfirm the final fee in Adena.`))
         throw new Error("Funding cancelled.");
       // Only this account and realm can pick up this draft. Never sign again during recovery.
       localStorage.setItem(recoveryKey, JSON.stringify({ id, project, milestones }));
       saved = true;
       setMessage("Review the escrow transaction in Adena.");
-      transaction = await callRealm(network, wallet, method, args, total, funds.fee);
+      transaction = mainnet
+        ? await callMainnetWorkflow(network, { caller: wallet, method, args, amount: total, reviewer },
+          { version: "rubric-workflow-v1", network, config, now })
+        : await callRealm(network, wallet, method, args, total, funds?.fee);
       localStorage.setItem(recoveryKey, JSON.stringify({ id, project, milestones, transaction }));
       setMessage(`Checking transaction ${transaction} and publishing the criteria…`);
       for (const entry of milestones)
@@ -163,7 +169,7 @@ export function WorkflowFunding({
     if (busy) return;
     setBusy(true);
     try {
-      assertRouteNetwork(network, v24, v25);
+      assertRouteNetwork(network, v24, v25, mainnet);
       const previous = JSON.parse(localStorage.getItem(recoveryKey) || "null");
       if (!previous) throw new Error("No saved funding draft is available on this device.");
       for (const item of previous.milestones)
@@ -179,20 +185,22 @@ export function WorkflowFunding({
   return <section className="panel form">
     <h2>{retired ? "Existing workflow recovery" : "Fund a bounty or milestone project"}</h2>
     {!retired && <form className="form" onSubmit={fund}>
+      {mainnet && <p>Real escrow · Maximum {gnot(config.maxBounty)} GNOT across all stages. Each approved bounty pays
+        a {config.feeBps / 100}% fee. Check gas and storage in Adena. Use the standard circuit for automated AI verdicts.</p>}
       <label>Participation or escrow type<select value={mode} onChange={e => setMode(e.target.value)} disabled={busy}>
         <option value="selection">Open applications with creator selection</option>
         <option value="invitation">Invitation and protected reservation</option>
         <option value="open">Open to any worker</option>
         <option value="team">Team with exact payout splits</option>
         <option value="milestones">Milestone project</option>
-        <option value="panel">Bounty with a fixed dispute panel</option>
+        {!mainnet && <option value="panel">Bounty with a fixed dispute panel</option>}
         {quorumAvailable && <option value="quorum">Bounty with independent verifier signatures</option>}
       </select></label>
       <label>Category<select name="category">{categories.map(category => <option key={category}>{category}</option>)}</select></label>
       {project && <>
         <label>Milestones<select value={count} onChange={e => setCount(Number(e.target.value))}>{[2, 3, 4, 5, 6].map(n => <option key={n}>{n}</option>)}</select></label>
         <label><input type="checkbox" name="sequential" defaultChecked /> Previous milestone must settle before the next submission</label>
-        <label><input type="checkbox" name="challenge" /> Give automated proposals a challenge window</label>
+        {!mainnet && <label><input type="checkbox" name="challenge" /> Give automated proposals a challenge window</label>}
       </>}
       {Array.from({ length: project ? count : 1 }, (_, i) => <fieldset className="form" key={i}>
         <legend>{project ? `Milestone ${i + 1}` : "Sealed terms"}</legend>
@@ -221,6 +229,15 @@ export function WorkflowFunding({
         <label>Allowed reasons<select name="revisionReasons"><option value="both">Evidence or requirements</option><option value="evidence">Evidence</option><option value="requirements">Requirements</option></select></label>
         <p>Escrow with revisions requires an independent reviewer’s final decision.</p>
       </details>}
+      {mainnet && <fieldset className="form">
+        <legend>Independent review</legend>
+        <p>{mode === "quorum" ? "Three registered verifiers vote. A dispute or failed quorum needs independent review." :
+          "An authorized reviewer must place submitted work on hold and decide each payout or refund."}
+          {" "}The reviewer address checks availability only. It does not reserve a reviewer or guarantee settlement.
+          Unresolved work can be reclaimed by the creator after the deadline plus {config.grace / 86400} days.</p>
+        <label>Authorized reviewer wallet<input name="reviewer" required maxLength={40} autoComplete="off" /></label>
+        <label><input type="checkbox" name="manualReview" required /> I have arranged independent review and understand that real GNOT may stay locked.</label>
+      </fieldset>}
       <button type="submit" className="button primary" disabled={busy || config.paused || !!fundingError}>{busy ? "Waiting for confirmation…" : "Approve terms and fund in Adena"}</button>
     </form>}
     <details>
@@ -229,7 +246,7 @@ export function WorkflowFunding({
       <div className="actions">
         <button type="button" className="button outline" disabled={busy} onClick={restore}>Publish saved criteria</button>
         <button type="button" className="button outline" disabled={busy} onClick={() => {
-          const saved = localStorage.getItem(recoveryKey) ?? localStorage.getItem("rubric.workflow-recovery");
+          const saved = localStorage.getItem(recoveryKey) ?? (!mainnet && localStorage.getItem("rubric.workflow-recovery"));
           if (!saved) { setMessage("No saved draft is available on this device."); return; }
           const link = document.createElement("a");
           const url = URL.createObjectURL(new Blob([saved], { type: "application/json" }));

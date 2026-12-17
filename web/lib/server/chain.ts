@@ -132,6 +132,7 @@ export async function walletFunds(address: string) {
 }
 
 export const getTask = (id: string) => render(`task/${id}`, taskSchema.nullable());
+export const getBountyView = (id: string) => queryText("vm/qrender", network().realm + ":bounty/" + id);
 export const getWorkflow = (id: string) => render(`workflow/${id}`, workflowSchema.nullable());
 export const getMilestones = (id: string) => render(`milestones/${id}`, projectSchema.nullable());
 export const getPanel = (id: string) => render(`panel/${id}`, panelSchema.nullable());
